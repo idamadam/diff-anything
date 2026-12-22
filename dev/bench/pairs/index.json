@@ -1,0 +1,65 @@
+[
+  {
+    "name": "dashboard",
+    "split": "tune",
+    "width": 1100,
+    "changes": 9,
+    "decisions": 4
+  },
+  {
+    "name": "table",
+    "split": "tune",
+    "width": 760,
+    "changes": 6,
+    "decisions": 4
+  },
+  {
+    "name": "reorder",
+    "split": "tune",
+    "width": 560,
+    "changes": 7,
+    "decisions": 3
+  },
+  {
+    "name": "theme",
+    "split": "tune",
+    "width": 720,
+    "changes": 5,
+    "decisions": 4
+  },
+  {
+    "name": "nudge-copy",
+    "split": "tune",
+    "width": 520,
+    "changes": 4,
+    "decisions": 3
+  },
+  {
+    "name": "subtle",
+    "split": "held-out",
+    "width": 380,
+    "changes": 6,
+    "decisions": 3
+  },
+  {
+    "name": "mobile-checkout",
+    "split": "held-out",
+    "width": 390,
+    "changes": 6,
+    "decisions": 3
+  },
+  {
+    "name": "empty-state",
+    "split": "held-out",
+    "width": 640,
+    "changes": 6,
+    "decisions": 4
+  },
+  {
+    "name": "nav-header",
+    "split": "held-out",
+    "width": 1000,
+    "changes": 13,
+    "decisions": 4
+  }
+]

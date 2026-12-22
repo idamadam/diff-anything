@@ -1,0 +1,14 @@
+{
+  "name": "diff-anything",
+  "owner": {
+    "name": "Idam Adam"
+  },
+  "description": "The Diff Anything skill.",
+  "plugins": [
+    {
+      "name": "diff-anything",
+      "source": "./",
+      "description": "Visual diff skill: before and after pictures of UI, design, copy, documents and drawings, with every change marked and named."
+    }
+  ]
+}

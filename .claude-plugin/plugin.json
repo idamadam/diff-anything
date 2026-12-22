@@ -1,0 +1,22 @@
+{
+  "name": "diff-anything",
+  "version": "1.0.0",
+  "description": "Visual diff skill: before and after pictures of UI, design, copy, documents and drawings, with every change marked and named.",
+  "author": {
+    "name": "Idam Adam",
+    "url": "https://idamadam.com"
+  },
+  "homepage": "https://github.com/idamadam/diff-anything",
+  "repository": "https://github.com/idamadam/diff-anything",
+  "license": "MIT",
+  "keywords": [
+    "visual-diff",
+    "before-after",
+    "design-review",
+    "html-diff",
+    "ui",
+    "pull-request",
+    "agent-skills"
+  ],
+  "displayName": "Diff Anything"
+}

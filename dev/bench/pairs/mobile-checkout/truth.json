@@ -1,0 +1,101 @@
+{
+  "name": "mobile-checkout",
+  "split": "held-out",
+  "width": 390,
+  "summary": "Checkout gains a promo code and discount, the pay button docks to the bottom and names the amount, and the secure-payment line is dropped.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "A promo code can be entered, and its discount shows up in the price breakdown and the total",
+      "keys": [
+        "promo_block",
+        "discount_row",
+        "total_text"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "The pay button docks to the bottom of the screen and says exactly what you will pay",
+      "keys": [
+        "cta_wrap_css",
+        "cta_label"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "The reassurance that payments are secure is gone, right where people decide to pay",
+      "keys": [
+        "trust_line"
+      ],
+      "suspicious": true
+    }
+  ],
+  "changes": [
+    {
+      "key": "promo_block",
+      "what": "Promo code card",
+      "element": "a new card under Order summary",
+      "property": "added",
+      "before": "",
+      "after": "<div class=\"card\"><h2>Promo code</h2><div class=\"promo\"><div class=\"in\">WELCOME10</div><button class=\"ap\">Applied</button></div></div>",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "discount_row",
+      "what": "Discount line",
+      "element": "a new green line under Subtotal",
+      "property": "added",
+      "before": "",
+      "after": "<div class=\"line save\"><span>Promo WELCOME10</span><span>&minus;$8.40</span></div>",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "total_text",
+      "what": "Total",
+      "element": "the bold total at the bottom of the price card",
+      "property": "text",
+      "before": "$84.00",
+      "after": "$75.60",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "trust_line",
+      "what": "Secure-payment line",
+      "element": "the small padlock line under the price card",
+      "property": "removed",
+      "before": "<div class=\"trust\"><span class=\"lock\"></span>Payments are encrypted and processed securely.</div>",
+      "after": "",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_wrap_css",
+      "what": "Primary button position",
+      "element": "the dark button and the area around it",
+      "property": "position",
+      "before": "margin-top:4px;padding:0 16px 24px",
+      "after": "margin-top:auto;padding:12px 16px 28px;background:#fff;border-top:1px solid #e6e8ec;box-shadow:0 -4px 14px rgba(16,24,40,.06)",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_label",
+      "what": "Primary button label",
+      "element": "the dark button",
+      "property": "text",
+      "before": "Continue",
+      "after": "Pay $75.60",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    }
+  ]
+}

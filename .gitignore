@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+# Compare pages, made by examples/render.sh
+/examples/*.html
+!/examples/*-before.html
+!/examples/*-after.html
+compare.html
+compare.png

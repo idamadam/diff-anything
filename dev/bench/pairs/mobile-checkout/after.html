@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Checkout</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;color:#1f2430;background:#f6f7f9;-webkit-font-smoothing:antialiased;width:390px}
+.phone{width:390px;min-height:780px;display:flex;flex-direction:column;background:#f6f7f9}
+.bar{height:52px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;background:#fff;border-bottom:1px solid #e6e8ec}
+.body{padding:16px}
+.card{background:#fff;border:1px solid #e6e8ec;border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;font-weight:600}
+.item{display:flex;gap:12px;align-items:center;padding:8px 0}
+.thumb{width:44px;height:44px;border-radius:10px;flex:none}
+.item .n{font-size:14px;font-weight:500}
+.item .q{font-size:12px;color:#7b8291}
+.item .p{margin-left:auto;font-size:14px;font-variant-numeric:tabular-nums}
+.line{display:flex;justify-content:space-between;font-size:14px;color:#4a5263;padding:4px 0}
+.line.save{color:#12805c}
+.line.total{font-size:16px;font-weight:650;color:#1f2430;border-top:1px solid #f0f1f4;margin-top:6px;padding-top:10px}
+.promo{display:flex;gap:8px}
+.promo .in{flex:1;height:40px;border:1px solid #d0d5dd;border-radius:10px;padding:0 12px;display:flex;align-items:center;font-size:14px;color:#2b3140;font-weight:600;letter-spacing:.04em}
+.promo .ap{height:40px;padding:0 14px;border-radius:10px;border:1px solid #d0d5dd;background:#fff;font-family:inherit;font-size:14px;font-weight:600;color:#12805c}
+.trust{display:flex;align-items:center;gap:8px;font-size:12px;color:#6b7280;padding:4px 2px}
+.lock{width:12px;height:10px;border-radius:2px;background:#8a91a0;position:relative;margin-top:4px}
+.lock::before{content:"";position:absolute;left:2px;top:-6px;width:8px;height:8px;border:2px solid #8a91a0;border-bottom:0;border-radius:5px 5px 0 0;box-sizing:border-box}
+.cta{margin-top:auto;padding:12px 16px 28px;background:#fff;border-top:1px solid #e6e8ec;box-shadow:0 -4px 14px rgba(16,24,40,.06)}
+.cta button{width:100%;height:50px;border:0;border-radius:12px;background:#1f2a5c;color:#fff;font-size:16px;font-weight:600;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="bar">Checkout</div>
+  <div class="body">
+    <div class="card">
+      <h2>Order summary</h2>
+      <div class="item"><span class="thumb" style="background:#e8d5c4"></span><div><div class="n">Linen throw, oat</div><div class="q">Qty 1</div></div><span class="p">$58.00</span></div>
+      <div class="item"><span class="thumb" style="background:#c9d8c5"></span><div><div class="n">Stoneware mug, sage</div><div class="q">Qty 2</div></div><span class="p">$26.00</span></div>
+    </div>
+    <div class="card"><h2>Promo code</h2><div class="promo"><div class="in">WELCOME10</div><button class="ap">Applied</button></div></div>
+    <div class="card">
+      <div class="line"><span>Subtotal</span><span>$84.00</span></div>
+      <div class="line save"><span>Promo WELCOME10</span><span>&minus;$8.40</span></div>
+      <div class="line"><span>Shipping</span><span>Free</span></div>
+      <div class="line total"><span>Total</span><span>$75.60</span></div>
+    </div>
+    
+  </div>
+  <div class="cta"><button>Pay $75.60</button></div>
+</div>
+</body>
+</html>

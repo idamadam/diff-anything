@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;color:#1f2430;background:#f6f7f9;-webkit-font-smoothing:antialiased;width:560px}
+.wrap{width:560px;padding:24px}
+h1{font-size:20px;margin:0 0 18px;font-weight:650}
+.sections{display:flex;flex-direction:column;gap:20px}
+.sec h2{margin:0 0 8px 4px;font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em}
+.box{background:#fff;border:1px solid #e6e8ec;border-radius:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border-top:1px solid #f0f1f4}
+.row:first-child{border-top:0}
+.lbl{font-size:14px;font-weight:500}
+.hint{font-size:12px;color:#7b8291;margin-top:2px}
+.sw{width:36px;height:20px;border-radius:999px;background:#d4d8df;position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.2)}
+.sw.on{background:#3b82f6}
+.sw.on::after{left:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Settings</h1>
+  <div class="sections">
+    <section class="sec" style="order:1">
+      <h2>Notifications</h2>
+      <div class="box">
+        <div class="row"><div><div class="lbl">Email digest</div><div class="hint">A summary of mentions and replies, every Monday</div></div><span class="sw on"></span></div>
+        <div class="row"><div><div class="lbl">Push notifications</div><div class="hint">Alerts on your phone for direct messages</div></div><span class="sw on"></span></div>
+        <div class="row"><div><div class="lbl">Show when I'm online</div><div class="hint">Teammates see a green dot next to your name</div></div><span class="sw on"></span></div>
+        <div class="row"><div><div class="lbl">Sounds</div><div class="hint">Play a chime when a message arrives</div></div><span class="sw"></span></div>
+      </div>
+    </section>
+    <section class="sec" style="order:2">
+      <h2>Privacy</h2>
+      <div class="box">
+        <div class="row"><div><div class="lbl">Read receipts</div><div class="hint">Let people know when you have seen their message</div></div><span class="sw on"></span></div>
+        <div class="row"><div><div class="lbl">Profile visible to guests</div><div class="hint">People outside your workspace can see your profile</div></div><span class="sw"></span></div>
+      </div>
+    </section>
+    <section class="sec" style="order:3">
+      <h2>Account</h2>
+      <div class="box">
+        <div class="row"><div><div class="lbl">Email address</div><div class="hint">sam.reyes@example.com</div></div><span class="hint">Change</span></div>
+        <div class="row"><div><div class="lbl">Two-step sign-in</div><div class="hint">Use an authenticator app when you sign in</div></div><span class="sw on"></span></div>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

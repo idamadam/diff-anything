@@ -1,0 +1,101 @@
+{
+  "name": "subtle",
+  "split": "held-out",
+  "width": 380,
+  "summary": "Small refinements to a sign-up form: stronger labels, clearer helper text, a bit more room and a taller button, but the field borders get too faint.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "Field borders get two shades lighter, likely below the 3:1 contrast a field edge needs",
+      "keys": [
+        "input_border"
+      ],
+      "suspicious": true
+    },
+    {
+      "id": "d2",
+      "say": "Text reads more clearly: heavier labels, darker helper text, and a placeholder that hints at a work address",
+      "keys": [
+        "label_weight",
+        "helper_color",
+        "email_placeholder"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "A little more room: rows sit slightly further apart and the button is a comfier tap target",
+      "keys": [
+        "field_gap",
+        "button_height"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "key": "input_border",
+      "what": "Input border colour",
+      "element": "the outline of the three text fields",
+      "property": "border colour",
+      "before": "#d0d5dd",
+      "after": "#e4e7ec",
+      "decision": "d1",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "label_weight",
+      "what": "Field label weight",
+      "element": "the three field labels",
+      "property": "font weight",
+      "before": "500",
+      "after": "600",
+      "decision": "d2",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "field_gap",
+      "what": "Gap between form rows",
+      "element": "the spacing between each row of the form",
+      "property": "gap",
+      "before": "16px",
+      "after": "18px",
+      "decision": "d3",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "helper_color",
+      "what": "Helper text colour",
+      "element": "the grey hints under Work email and Password",
+      "property": "colour",
+      "before": "#98a2b3",
+      "after": "#858d9d",
+      "decision": "d2",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "email_placeholder",
+      "what": "Email placeholder",
+      "element": "the placeholder inside Work email",
+      "property": "text",
+      "before": "you@example.com",
+      "after": "name@company.example.com",
+      "decision": "d2",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "button_height",
+      "what": "Button height",
+      "element": "the Create account button",
+      "property": "height",
+      "before": "40px",
+      "after": "44px",
+      "decision": "d3",
+      "subtle": true,
+      "occurrences": 1
+    }
+  ]
+}

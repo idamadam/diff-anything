@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ledgerly - Overview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;color:#1f2430;background:#f6f7f9;-webkit-font-smoothing:antialiased;width:1100px}
+.app{width:1100px;display:grid;grid-template-columns:208px 892px;min-height:720px}
+.side{background:#f9fafb;border-right:1px solid #e6e8ec;padding:20px 14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;margin:0 8px 24px}
+.logo{width:26px;height:26px;border-radius:7px;background:#4f6bed}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#4a5263;text-decoration:none;font-size:14px;margin-bottom:2px}
+.nav a.on{background:#eef1fd;color:#2f45c5;font-weight:600}
+.ico{width:14px;height:14px;border-radius:4px;background:currentColor;opacity:.35;flex:none}
+.main{padding:24px 28px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{font-size:22px;margin:0;font-weight:650}
+.search{width:240px;height:34px;border:1px solid #dfe2e8;border-radius:8px;background:#fff;color:#9aa1ae;font-size:13px;display:flex;align-items:center;padding:0 12px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:20px}
+.tile{background:#fff;border:1px solid #e6e8ec;border-radius:12px;padding:16px 18px}
+.tile .k{font-size:13px;color:#6b7280}
+.tile .v{font-size:28px;font-weight:650;margin:6px 0 4px}
+.tile .d{font-size:12px;color:#12805c}
+.tile--hero{background:#1f2a5c;border-color:#1f2a5c;color:#fff}
+.tile--hero .k{color:#c5cbf0}
+.tile--hero .d{color:#8ee0bd}
+.panels{display:grid;grid-template-columns:500px 1fr;gap:16px}
+.card{background:#fff;border:1px solid #e6e8ec;border-radius:12px;padding:16px 18px}
+.card h2{font-size:14px;margin:0 0 14px;font-weight:600;display:flex;justify-content:space-between;align-items:center;height:22px}
+.range{font-size:12px;font-weight:500;color:#4a5263;border:1px solid #dfe2e8;border-radius:6px;padding:2px 8px}
+.chart{height:200px;display:flex;align-items:flex-end;gap:8px;border-bottom:1px solid #e6e8ec}
+.chart span{flex:1;background:#4f6bed;border-radius:4px 4px 0 0}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:#9aa1ae;margin-top:6px}
+.act{list-style:none;margin:0;padding:0}
+.act li{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #f0f1f4;font-size:13px;line-height:1.35}
+.act li:first-child{border-top:0;padding-top:0}
+.av{width:28px;height:28px;border-radius:50%;flex:none}
+.act .t{margin-left:auto;font-size:12px;color:#c3c7cf;white-space:nowrap;padding-left:8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo"></span>Ledgerly</div>
+    <nav class="nav">
+      <a class="on" href="#"><span class="ico"></span>Overview</a>
+      <a href="#"><span class="ico"></span>Customers</a>
+      <a href="#"><span class="ico"></span>Invoices</a>
+      <a href="#"><span class="ico"></span>Insights</a>
+      <a href="#"><span class="ico"></span>Payouts</a>
+      <a href="#"><span class="ico"></span>Settings</a>
+    </nav>
+  </aside>
+  <main class="main">
+    <div class="top"><h1>Overview</h1><div class="search">Search customers or invoices</div></div>
+    <section class="tiles">
+      <div class="tile"><div class="k">Active users</div><div class="v">2,418</div><div class="d">+6.2% vs last month</div></div>
+      <div class="tile tile--hero"><div class="k">Monthly revenue</div><div class="v">48,210</div><div class="d">+11.4% vs last month</div></div>
+      <div class="tile"><div class="k">Open invoices</div><div class="v">37</div><div class="d">5 due this week</div></div>
+    </section>
+    <section class="panels">
+      <div class="card">
+        <h2>Revenue by month<span class="range">Last 12 months</span></h2>
+        <div class="chart"><span style="height:38%"></span><span style="height:52%"></span><span style="height:44%"></span><span style="height:61%"></span><span style="height:57%"></span><span style="height:70%"></span><span style="height:64%"></span><span style="height:78%"></span><span style="height:72%"></span><span style="height:85%"></span><span style="height:80%"></span><span style="height:92%"></span></div>
+        <div class="axis"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
+      </div>
+      <div class="card">
+        <h2>Recent activity</h2>
+        <ul class="act">
+          <li><span class="av" style="background:#f4b183"></span><span>Mara Lindqvist approved invoice 2041</span><span class="t">2m ago</span></li>
+          <li><span class="av" style="background:#9fc5e8"></span><span>Ravi Okafor added 3 seats to Northwind</span><span class="t">18m ago</span></li>
+          <li><span class="av" style="background:#b6d7a8"></span><span>Payout of 4,820.00 sent to Juniper Co.</span><span class="t">1h ago</span></li>
+          <li><span class="av" style="background:#d5a6bd"></span><span>Elena Brandt changed the billing email</span><span class="t">3h ago</span></li>
+          <li><span class="av" style="background:#ffe599"></span><span>Trial started for Larkspur Studio</span><span class="t">5h ago</span></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

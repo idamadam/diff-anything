@@ -1,0 +1,190 @@
+{
+  "name": "nav-header",
+  "split": "held-out",
+  "width": 1000,
+  "summary": "The header reorders and renames its links and gets a solid call to action; the hero headline gets bigger and bolder, gains a badge, and sits on a soft gradient.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "Docs moves up next to Product, and Customers is renamed Stories and moves to the end",
+      "keys": [
+        "nav_pricing_order",
+        "nav_customers_order",
+        "nav_docs_order",
+        "nav_customers_label"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "The header button becomes a solid purple pill that says Start free",
+      "keys": [
+        "cta_label",
+        "cta_bg",
+        "cta_fg",
+        "cta_border",
+        "cta_radius"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "The hero gets louder: a bigger, bolder headline with a news badge above it",
+      "keys": [
+        "badge",
+        "hero_size",
+        "hero_weight"
+      ]
+    },
+    {
+      "id": "d4",
+      "say": "The flat grey hero background becomes a soft purple-to-white gradient",
+      "keys": [
+        "hero_bg"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "key": "nav_pricing_order",
+      "what": "Pricing link position",
+      "element": "the Pricing link in the header",
+      "property": "order",
+      "before": "2",
+      "after": "3",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "nav_customers_order",
+      "what": "Customers link position",
+      "element": "the Customers link in the header",
+      "property": "order",
+      "before": "3",
+      "after": "4",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "nav_docs_order",
+      "what": "Docs link position",
+      "element": "the Docs link in the header",
+      "property": "order",
+      "before": "4",
+      "after": "2",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "nav_customers_label",
+      "what": "Customers link label",
+      "element": "the Customers link in the header",
+      "property": "text",
+      "before": "Customers",
+      "after": "Stories",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_label",
+      "what": "Header button label",
+      "element": "the button at the top right",
+      "property": "text",
+      "before": "Get started",
+      "after": "Start free",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_bg",
+      "what": "Header button fill",
+      "element": "the button at the top right",
+      "property": "background",
+      "before": "transparent",
+      "after": "#7c3aed",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_fg",
+      "what": "Header button text colour",
+      "element": "the button at the top right",
+      "property": "colour",
+      "before": "#7c3aed",
+      "after": "#ffffff",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_border",
+      "what": "Header button border",
+      "element": "the button at the top right",
+      "property": "border colour",
+      "before": "#c9b5f7",
+      "after": "#7c3aed",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cta_radius",
+      "what": "Header button corners",
+      "element": "the button at the top right",
+      "property": "radius",
+      "before": "8px",
+      "after": "999px",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "hero_bg",
+      "what": "Hero background",
+      "element": "the big area behind the headline",
+      "property": "background",
+      "before": "#f6f7f9",
+      "after": "linear-gradient(180deg, #f5f0ff 0%, #ffffff 100%)",
+      "decision": "d4",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "badge",
+      "what": "Announcement badge",
+      "element": "a new pill above the headline",
+      "property": "added",
+      "before": "",
+      "after": "<div class=\"badge\">New: summaries in 14 languages</div>",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "hero_size",
+      "what": "Headline size",
+      "element": "the big headline",
+      "property": "font size",
+      "before": "40px",
+      "after": "52px",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "hero_weight",
+      "what": "Headline weight",
+      "element": "the big headline",
+      "property": "font weight",
+      "before": "600",
+      "after": "750",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    }
+  ]
+}

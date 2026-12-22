@@ -1,0 +1,76 @@
+{
+  "name": "nudge-copy",
+  "split": "tune",
+  "width": 520,
+  "summary": "A vague one-line update is rewritten as three specific sentences, and the attachment and button now say exactly what they are.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "The vague one-sentence update becomes three short sentences that each state one change",
+      "keys": [
+        "message_body"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "The attachment says which version it is and that changes are highlighted",
+      "keys": [
+        "attachment_title",
+        "attachment_meta"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "The button names the action, Approve changes, instead of a generic Review",
+      "keys": [
+        "button_label"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "key": "message_body",
+      "what": "Assistant message",
+      "element": "the assistant's reply text",
+      "property": "text",
+      "before": "I've gone ahead and taken a look at everything you sent over and made a number of updates to the plan that should hopefully address most of the concerns that came up, so let me know what you think whenever you get a chance.",
+      "after": "I moved the launch review to Thursday at 2pm. Design QA now happens the day before, on Wednesday. The contractor budget drops from $12k to $9k.",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "attachment_title",
+      "what": "Attachment title",
+      "element": "the name on the PDF card",
+      "property": "text",
+      "before": "Updated plan",
+      "after": "Launch plan v3 &ndash; changes highlighted",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "attachment_meta",
+      "what": "Attachment page count",
+      "element": "the small grey line under the PDF name",
+      "property": "text",
+      "before": "PDF &middot; 2 pages",
+      "after": "PDF &middot; 3 pages",
+      "decision": "d2",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "button_label",
+      "what": "Primary button label",
+      "element": "the blue button under the attachment",
+      "property": "text",
+      "before": "Review",
+      "after": "Approve changes",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    }
+  ]
+}

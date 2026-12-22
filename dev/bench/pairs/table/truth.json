@@ -1,0 +1,107 @@
+{
+  "name": "table",
+  "split": "tune",
+  "width": 760,
+  "summary": "The invoices table gets leaner: the Owner column goes, rows tighten, amounts right-align, Customer becomes Client, and Pending turns blue.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "The table gets leaner: the Owner column goes and rows tighten up",
+      "keys": [
+        "owner_display",
+        "cell_pad_y"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "Customer is renamed Client",
+      "keys": [
+        "head_customer"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "Amounts right-align so the figures line up by place value",
+      "keys": [
+        "amount_align"
+      ]
+    },
+    {
+      "id": "d4",
+      "say": "Pending turns from amber to blue, so it now reads as informational rather than needing attention",
+      "keys": [
+        "pending_bg",
+        "pending_fg"
+      ],
+      "suspicious": true
+    }
+  ],
+  "changes": [
+    {
+      "key": "head_customer",
+      "what": "Second column header",
+      "element": "the header of the second column",
+      "property": "text",
+      "before": "Customer",
+      "after": "Client",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "owner_display",
+      "what": "Owner column",
+      "element": "the third column, Owner",
+      "property": "removed",
+      "before": "table-cell",
+      "after": "none",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "cell_pad_y",
+      "what": "Row height (cell vertical padding)",
+      "element": "every row in the table",
+      "property": "padding",
+      "before": "14px",
+      "after": "8px",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "amount_align",
+      "what": "Amount alignment",
+      "element": "the Amount column, header and figures",
+      "property": "alignment",
+      "before": "left",
+      "after": "right",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "pending_bg",
+      "what": "Pending pill background",
+      "element": "the two Pending status pills",
+      "property": "background",
+      "before": "#fff4d6",
+      "after": "#e8f0ff",
+      "decision": "d4",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "pending_fg",
+      "what": "Pending pill text colour",
+      "element": "the two Pending status pills",
+      "property": "colour",
+      "before": "#8a5a00",
+      "after": "#2952cc",
+      "decision": "d4",
+      "subtle": false,
+      "occurrences": 1
+    }
+  ]
+}

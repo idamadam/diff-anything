@@ -1,0 +1,143 @@
+{
+  "name": "dashboard",
+  "split": "tune",
+  "width": 1100,
+  "summary": "Revenue becomes the headline tile, the chart gets more presence, and Reports is renamed Insights; activity timestamps fade along the way.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "Reports is renamed Insights, and the sidebar sits on a faint grey so it reads as chrome",
+      "keys": [
+        "nav_reports_label",
+        "sidebar_bg"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "Revenue becomes the headline number: the dark emphasis moves from Active users to Monthly revenue",
+      "keys": [
+        "tile_users_class",
+        "tile_revenue_class"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "The chart gets more presence: taller, in the brand blue, bars closer together, with its range labelled",
+      "keys": [
+        "chart_height",
+        "chart_gap",
+        "chart_bar_color",
+        "chart_range"
+      ]
+    },
+    {
+      "id": "d4",
+      "say": "Activity timestamps fade to a grey that is likely too faint to read",
+      "keys": [
+        "activity_time_color"
+      ],
+      "suspicious": true
+    }
+  ],
+  "changes": [
+    {
+      "key": "sidebar_bg",
+      "what": "Sidebar background",
+      "element": "the side navigation panel",
+      "property": "background",
+      "before": "#ffffff",
+      "after": "#f9fafb",
+      "decision": "d1",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "nav_reports_label",
+      "what": "Nav item label",
+      "element": "the fourth item in the side nav",
+      "property": "text",
+      "before": "Reports",
+      "after": "Insights",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "tile_users_class",
+      "what": "Active users tile emphasis",
+      "element": "the first stat tile, Active users",
+      "property": "state",
+      "before": "tile tile--hero",
+      "after": "tile",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "tile_revenue_class",
+      "what": "Monthly revenue tile emphasis",
+      "element": "the second stat tile, Monthly revenue",
+      "property": "state",
+      "before": "tile",
+      "after": "tile tile--hero",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "chart_range",
+      "what": "Range label on chart",
+      "element": "the top right of the Revenue by month card",
+      "property": "added",
+      "before": "",
+      "after": "<span class=\"range\">Last 12 months</span>",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "chart_height",
+      "what": "Chart height",
+      "element": "the bar chart",
+      "property": "height",
+      "before": "160px",
+      "after": "200px",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "chart_gap",
+      "what": "Gap between chart bars",
+      "element": "the bars in the chart",
+      "property": "gap",
+      "before": "12px",
+      "after": "8px",
+      "decision": "d3",
+      "subtle": true,
+      "occurrences": 1
+    },
+    {
+      "key": "chart_bar_color",
+      "what": "Chart bar colour",
+      "element": "the bars in the chart",
+      "property": "background",
+      "before": "#c7cdd8",
+      "after": "#4f6bed",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "activity_time_color",
+      "what": "Timestamp colour",
+      "element": "the times at the right of each activity row",
+      "property": "colour",
+      "before": "#8a91a0",
+      "after": "#c3c7cf",
+      "decision": "d4",
+      "subtle": true,
+      "occurrences": 1
+    }
+  ]
+}

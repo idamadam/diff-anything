@@ -1,0 +1,112 @@
+{
+  "name": "reorder",
+  "split": "tune",
+  "width": 560,
+  "summary": "Privacy moves above Notifications, online status moves into Privacy, and section titles drop the small caps.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "Privacy comes first, above Notifications",
+      "keys": [
+        "notif_order",
+        "privacy_order"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "Show when I'm online is a privacy choice, so it moves from Notifications into Privacy",
+      "keys": [
+        "notif_items",
+        "privacy_items"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "Section titles drop the small all-caps style for larger sentence case",
+      "keys": [
+        "title_size",
+        "title_transform",
+        "title_tracking"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "key": "notif_order",
+      "what": "Notifications section position",
+      "element": "the Notifications section",
+      "property": "order",
+      "before": "1",
+      "after": "2",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "privacy_order",
+      "what": "Privacy section position",
+      "element": "the Privacy section",
+      "property": "order",
+      "before": "2",
+      "after": "1",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "notif_items",
+      "what": "Notifications items",
+      "element": "the rows inside Notifications (Show when I'm online leaves)",
+      "property": "moved",
+      "before": "        <div class=\"row\"><div><div class=\"lbl\">Email digest</div><div class=\"hint\">A summary of mentions and replies, every Monday</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Push notifications</div><div class=\"hint\">Alerts on your phone for direct messages</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Show when I'm online</div><div class=\"hint\">Teammates see a green dot next to your name</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Sounds</div><div class=\"hint\">Play a chime when a message arrives</div></div><span class=\"sw\"></span></div>",
+      "after": "        <div class=\"row\"><div><div class=\"lbl\">Email digest</div><div class=\"hint\">A summary of mentions and replies, every Monday</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Push notifications</div><div class=\"hint\">Alerts on your phone for direct messages</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Sounds</div><div class=\"hint\">Play a chime when a message arrives</div></div><span class=\"sw\"></span></div>",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "privacy_items",
+      "what": "Privacy items",
+      "element": "the rows inside Privacy (Show when I'm online arrives first)",
+      "property": "moved",
+      "before": "        <div class=\"row\"><div><div class=\"lbl\">Read receipts</div><div class=\"hint\">Let people know when you have seen their message</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Profile visible to guests</div><div class=\"hint\">People outside your workspace can see your profile</div></div><span class=\"sw\"></span></div>",
+      "after": "        <div class=\"row\"><div><div class=\"lbl\">Show when I'm online</div><div class=\"hint\">Teammates see a green dot next to your name</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Read receipts</div><div class=\"hint\">Let people know when you have seen their message</div></div><span class=\"sw on\"></span></div>\n        <div class=\"row\"><div><div class=\"lbl\">Profile visible to guests</div><div class=\"hint\">People outside your workspace can see your profile</div></div><span class=\"sw\"></span></div>",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "title_size",
+      "what": "Section title size",
+      "element": "the three section titles",
+      "property": "font size",
+      "before": "11px",
+      "after": "13px",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "title_transform",
+      "what": "Section title case",
+      "element": "the three section titles",
+      "property": "text transform",
+      "before": "uppercase",
+      "after": "none",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "title_tracking",
+      "what": "Section title letter spacing",
+      "element": "the three section titles",
+      "property": "letter spacing",
+      "before": "0.06em",
+      "after": "0",
+      "decision": "d3",
+      "subtle": true,
+      "occurrences": 1
+    }
+  ]
+}

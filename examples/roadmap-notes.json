@@ -1,0 +1,14 @@
+{
+  "headline": "Ledgerly 2027 roadmap: Bank feeds shipped, Multi-currency slips to Q3 and is at risk, SSO added",
+  "summary": "Bank feeds is done and Invoice reminders has started. Audit log moves up to Q2 with a new owner.",
+  "notes": [
+    { "changes": [1, 2], "title": "Progress",
+      "say": "Bank feeds is now Shipped, and Invoice reminders has moved from Planned to In progress." },
+    { "changes": [5, 6], "title": "Multi-currency",
+      "say": "Pushed from Q2 to Q3 and now flagged At risk. Payroll export and Mobile receipts only shifted to make room." },
+    { "changes": [3, 4], "title": "Audit log",
+      "say": "Pulled forward from Q3 to Q2, and the owner changes from Maya to Priya." },
+    { "changes": [7], "title": "SSO",
+      "say": "New in Q4, owned by Sam." }
+  ]
+}

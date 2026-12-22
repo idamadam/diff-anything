@@ -1,0 +1,106 @@
+{
+  "name": "empty-state",
+  "split": "held-out",
+  "width": 640,
+  "summary": "The empty search state gets a fitting illustration, copy that says what to try, a second way forward, and more breathing room.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "The empty-inbox picture becomes a magnifying glass, so it reads as no search results",
+      "keys": [
+        "illustration"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "The headline echoes the search, and the body says exactly what to try next",
+      "keys": [
+        "headline",
+        "body"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "A second way forward: search all orders, beside Clear filters",
+      "keys": [
+        "secondary_action"
+      ]
+    },
+    {
+      "id": "d4",
+      "say": "Everything gets more room to breathe",
+      "keys": [
+        "card_pad",
+        "stack_gap"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "key": "illustration",
+      "what": "Illustration",
+      "element": "the picture at the top of the card",
+      "property": "image",
+      "before": "<div class=\"illo\"><div style=\"position:absolute;left:30px;top:44px;width:100px;height:56px;border:3px solid #9aa4b8;border-top:0;border-radius:0 0 12px 12px;background:#eef1f6\"></div><div style=\"position:absolute;left:52px;top:64px;width:56px;height:14px;border-radius:7px;background:#d5dbe6\"></div><div style=\"position:absolute;left:58px;top:18px;width:44px;height:30px;border-radius:4px;background:#fff;border:2px solid #c3cad8\"></div></div>",
+      "after": "<div class=\"illo\"><div style=\"position:absolute;left:34px;top:22px;width:70px;height:70px;border-radius:50%;border:8px solid #6d7cf0;background:#eef0ff\"></div><div style=\"position:absolute;left:96px;top:90px;width:40px;height:12px;border-radius:6px;background:#6d7cf0;transform:rotate(45deg);transform-origin:left center\"></div><div style=\"position:absolute;left:132px;top:20px;width:10px;height:10px;border-radius:2px;background:#f5b94c;transform:rotate(45deg)\"></div><div style=\"position:absolute;left:20px;top:100px;width:8px;height:8px;border-radius:50%;background:#7cc8a4\"></div></div>",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "headline",
+      "what": "Headline",
+      "element": "the bold line under the picture",
+      "property": "text",
+      "before": "Nothing here",
+      "after": "No orders match &ldquo;blue ceramic&rdquo;",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "body",
+      "what": "Body text",
+      "element": "the grey paragraph under the headline",
+      "property": "text",
+      "before": "There are no items to show right now.",
+      "after": "Try a shorter search, check the spelling, or clear the Shipped filter to see orders from every status.",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "secondary_action",
+      "what": "Secondary button",
+      "element": "a new button beside Clear filters",
+      "property": "added",
+      "before": "",
+      "after": "<button class=\"btn\">Search all orders</button>",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "card_pad",
+      "what": "Card padding",
+      "element": "the space inside the card around everything",
+      "property": "padding",
+      "before": "32px",
+      "after": "56px 48px",
+      "decision": "d4",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "stack_gap",
+      "what": "Gap between stacked items",
+      "element": "the spacing between picture, headline, text and buttons",
+      "property": "gap",
+      "before": "12px",
+      "after": "20px",
+      "decision": "d4",
+      "subtle": false,
+      "occurrences": 1
+    }
+  ]
+}

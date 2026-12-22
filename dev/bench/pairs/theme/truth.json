@@ -1,0 +1,95 @@
+{
+  "name": "theme",
+  "split": "tune",
+  "width": 720,
+  "summary": "The accent moves from indigo to teal and corners get rounder across the screen; the main button is reworded, and the Overdue flag quietly disappears.",
+  "decisions": [
+    {
+      "id": "d1",
+      "say": "The accent moves from indigo to teal everywhere it appears",
+      "keys": [
+        "accent",
+        "accent_soft"
+      ]
+    },
+    {
+      "id": "d2",
+      "say": "Corners get rounder across cards, the button and the notice",
+      "keys": [
+        "base_radius"
+      ]
+    },
+    {
+      "id": "d3",
+      "say": "The main button says Start a project instead of New project",
+      "keys": [
+        "cta_label"
+      ]
+    },
+    {
+      "id": "d4",
+      "say": "The Overdue flag on Mobile app refresh disappears, probably by accident",
+      "keys": [
+        "overdue_badge"
+      ],
+      "suspicious": true
+    }
+  ],
+  "changes": [
+    {
+      "key": "accent",
+      "what": "Accent colour",
+      "element": "every accent: the main button, active tab text and underline, notice link, four category tags, four progress fills, four Open links",
+      "property": "colour",
+      "before": "#4f46e5",
+      "after": "#0f8b8d",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 7
+    },
+    {
+      "key": "accent_soft",
+      "what": "Soft accent tint",
+      "element": "the notice strip background and the four category tag backgrounds",
+      "property": "background",
+      "before": "#eef0ff",
+      "after": "#e3f4f4",
+      "decision": "d1",
+      "subtle": false,
+      "occurrences": 2
+    },
+    {
+      "key": "base_radius",
+      "what": "Base corner radius",
+      "element": "the four cards, the main button and the notice strip",
+      "property": "radius",
+      "before": "6px",
+      "after": "12px",
+      "decision": "d2",
+      "subtle": false,
+      "occurrences": 3
+    },
+    {
+      "key": "cta_label",
+      "what": "Main button label",
+      "element": "the button at the top right",
+      "property": "text",
+      "before": "New project",
+      "after": "Start a project",
+      "decision": "d3",
+      "subtle": false,
+      "occurrences": 1
+    },
+    {
+      "key": "overdue_badge",
+      "what": "Overdue flag",
+      "element": "the red Overdue tag on the Mobile app refresh card",
+      "property": "removed",
+      "before": "<span class=\"late\">Overdue</span>",
+      "after": "",
+      "decision": "d4",
+      "subtle": false,
+      "occurrences": 1
+    }
+  ]
+}

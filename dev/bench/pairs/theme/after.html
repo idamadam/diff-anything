@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Projects</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;color:#1f2430;background:#f6f7f9;-webkit-font-smoothing:antialiased;width:720px}
+.wrap{width:720px;padding:24px}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:20px;margin:0;font-weight:650}
+.btn{background:#0f8b8d;color:#fff;border:0;border-radius:12px;padding:9px 14px;font-size:14px;font-weight:600;font-family:inherit}
+.tabs{display:flex;gap:20px;border-bottom:1px solid #e6e8ec;margin-bottom:16px}
+.tabs a{font-size:14px;color:#6b7280;text-decoration:none;padding:8px 0;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs a.on{color:#0f8b8d;border-bottom-color:#0f8b8d;font-weight:600}
+.notice{background:#e3f4f4;color:#1f2430;border-radius:12px;padding:10px 14px;font-size:13px;margin-bottom:16px}
+.notice a{color:#0f8b8d;font-weight:600;text-decoration:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:#fff;border:1px solid #e6e8ec;border-radius:12px;padding:16px}
+.ch{display:flex;gap:6px;margin-bottom:10px}
+.tag{font-size:11px;font-weight:600;color:#0f8b8d;background:#e3f4f4;border-radius:999px;padding:2px 8px}
+.late{font-size:11px;font-weight:600;color:#b42318;background:#fdeceb;border-radius:999px;padding:2px 8px}
+.card h3{font-size:15px;margin:0 0 4px;font-weight:600}
+.meta{font-size:12px;color:#7b8291;margin-bottom:12px}
+.bar{height:6px;background:#eef0f3;border-radius:999px;overflow:hidden}
+.bar span{display:block;height:100%;background:#0f8b8d;border-radius:999px}
+.foot{display:flex;justify-content:space-between;font-size:12px;color:#6b7280;margin-top:8px}
+.foot a{color:#0f8b8d;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1>Projects</h1><button class="btn">Start a project</button></div>
+  <nav class="tabs"><a class="on" href="#">Active</a><a href="#">Planned</a><a href="#">Archived</a></nav>
+  <div class="notice">Weekly check-ins are due Friday. <a href="#">Write yours</a></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><span class="tag">Design</span></div><h3>Mobile app refresh</h3><div class="meta">Due Nov 28 &middot; 6 people</div><div class="bar"><span style="width:64%"></span></div><div class="foot"><span>64% complete</span><a href="#">Open</a></div></div>
+    <div class="card"><div class="ch"><span class="tag">Platform</span></div><h3>Billing migration</h3><div class="meta">Due Dec 12 &middot; 4 people</div><div class="bar"><span style="width:41%"></span></div><div class="foot"><span>41% complete</span><a href="#">Open</a></div></div>
+    <div class="card"><div class="ch"><span class="tag">Content</span></div><h3>Help centre rewrite</h3><div class="meta">Due Dec 3 &middot; 3 people</div><div class="bar"><span style="width:88%"></span></div><div class="foot"><span>88% complete</span><a href="#">Open</a></div></div>
+    <div class="card"><div class="ch"><span class="tag">Sales</span></div><h3>Partner onboarding</h3><div class="meta">Due Jan 16 &middot; 5 people</div><div class="bar"><span style="width:22%"></span></div><div class="foot"><span>22% complete</span><a href="#">Open</a></div></div>
+  </div>
+</div>
+</body>
+</html>

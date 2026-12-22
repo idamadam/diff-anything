@@ -1,0 +1,251 @@
+[
+ {
+  "name": "message",
+  "about": "A notification message, restyled and reworded",
+  "width": 520,
+  "before": "../../../examples/message-before.html",
+  "after": "../../../examples/message-after.html"
+ },
+ {
+  "name": "pricing",
+  "about": "A pricing card with four changes",
+  "width": 420,
+  "before": "../../../examples/pricing-before.html",
+  "after": "../../../examples/pricing-after.html"
+ },
+ {
+  "name": "pricing-with-notes",
+  "about": "The pricing card, with the author's own notes",
+  "width": 420,
+  "before": "../../../examples/pricing-before.html",
+  "after": "../../../examples/pricing-after.html",
+  "notes": "../../../examples/pricing-notes.json"
+ },
+ {
+  "name": "pricing-stacked",
+  "about": "The pricing card, before above after",
+  "width": 420,
+  "before": "../../../examples/pricing-before.html",
+  "after": "../../../examples/pricing-after.html",
+  "options": [
+   "--stack"
+  ]
+ },
+ {
+  "name": "settings",
+  "about": "A settings panel with fourteen changes",
+  "width": 420,
+  "before": "../../../examples/settings-before.html",
+  "after": "../../../examples/settings-after.html"
+ },
+ {
+  "name": "settings-with-notes",
+  "about": "The settings panel, with the author's own notes",
+  "width": 420,
+  "before": "../../../examples/settings-before.html",
+  "after": "../../../examples/settings-after.html",
+  "notes": "../../../examples/settings-notes.json"
+ },
+ {
+  "name": "sign-up-form",
+  "about": "A sign-up form with six small refinements",
+  "width": 380,
+  "before": "../../bench/pairs/subtle/before.html",
+  "after": "../../bench/pairs/subtle/after.html"
+ },
+ {
+  "name": "sign-up-form-with-bands",
+  "about": "The sign-up form, with spacing bands drawn",
+  "width": 380,
+  "before": "../../bench/pairs/subtle/before.html",
+  "after": "../../bench/pairs/subtle/after.html",
+  "options": [
+   "--bands"
+  ]
+ },
+ {
+  "name": "checkout",
+  "about": "A mobile checkout screen",
+  "width": 390,
+  "before": "../../bench/pairs/mobile-checkout/before.html",
+  "after": "../../bench/pairs/mobile-checkout/after.html"
+ },
+ {
+  "name": "reorder",
+  "about": "A list whose items are reordered",
+  "width": 560,
+  "before": "../../bench/pairs/reorder/before.html",
+  "after": "../../bench/pairs/reorder/after.html"
+ },
+ {
+  "name": "reorder-fitted",
+  "about": "The reordered list, fitted to 900 wide",
+  "width": 560,
+  "before": "../../bench/pairs/reorder/before.html",
+  "after": "../../bench/pairs/reorder/after.html",
+  "options": [
+   "--fit",
+   "900"
+  ]
+ },
+ {
+  "name": "empty-state",
+  "about": "An empty state",
+  "width": 640,
+  "before": "../../bench/pairs/empty-state/before.html",
+  "after": "../../bench/pairs/empty-state/after.html"
+ },
+ {
+  "name": "nudge-copy",
+  "about": "A nudge whose wording is rewritten",
+  "width": 520,
+  "before": "../../bench/pairs/nudge-copy/before.html",
+  "after": "../../bench/pairs/nudge-copy/after.html"
+ },
+ {
+  "name": "theme",
+  "about": "A panel switched from light to dark",
+  "width": 720,
+  "before": "../../bench/pairs/theme/before.html",
+  "after": "../../bench/pairs/theme/after.html"
+ },
+ {
+  "name": "table",
+  "about": "A data table",
+  "width": 760,
+  "before": "../../bench/pairs/table/before.html",
+  "after": "../../bench/pairs/table/after.html"
+ },
+ {
+  "name": "table-notes-beside",
+  "about": "The data table, with annotations kept beside it",
+  "width": 760,
+  "before": "../../bench/pairs/table/before.html",
+  "after": "../../bench/pairs/table/after.html",
+  "options": [
+   "--side"
+  ]
+ },
+ {
+  "name": "nav-header",
+  "about": "A wide navigation header",
+  "width": 1000,
+  "before": "../../bench/pairs/nav-header/before.html",
+  "after": "../../bench/pairs/nav-header/after.html"
+ },
+ {
+  "name": "dashboard",
+  "about": "A wide dashboard",
+  "width": 1100,
+  "before": "../../bench/pairs/dashboard/before.html",
+  "after": "../../bench/pairs/dashboard/after.html"
+ },
+ {
+  "name": "prompt",
+  "about": "A prompt for a model, edited",
+  "width": 520,
+  "before": "prompt-before.html",
+  "after": "prompt-after.html"
+ },
+ {
+  "name": "recipe",
+  "about": "A recipe, edited",
+  "width": 440,
+  "before": "recipe-before.html",
+  "after": "recipe-after.html"
+ },
+ {
+  "name": "contract",
+  "about": "A contract clause, edited",
+  "width": 560,
+  "before": "contract-before.html",
+  "after": "contract-after.html"
+ },
+ {
+  "name": "seating-plan",
+  "about": "A seating plan written as boxes",
+  "width": 600,
+  "before": "seating-html-before.html",
+  "after": "seating-html-after.html"
+ },
+ {
+  "name": "seating-plan-drawing",
+  "about": "The seating plan as a drawing",
+  "width": 600,
+  "before": "seating-svg-before.html",
+  "after": "seating-svg-after.html"
+ },
+ {
+  "name": "calendar",
+  "about": "A week calendar",
+  "width": 600,
+  "before": "calendar-days-before.html",
+  "after": "calendar-days-after.html"
+ },
+ {
+  "name": "calendar-with-notes",
+  "about": "The week calendar, with the author's own notes",
+  "width": 600,
+  "before": "calendar-days-before.html",
+  "after": "calendar-days-after.html",
+  "notes": "calendar-notes.json"
+ },
+ {
+  "name": "calendar-grid",
+  "about": "The week calendar on a time grid",
+  "width": 600,
+  "before": "calendar-before.html",
+  "after": "calendar-after.html"
+ },
+ {
+  "name": "chart",
+  "about": "A bar chart written as boxes",
+  "width": 560,
+  "before": "chart-label-before.html",
+  "after": "chart-label-after.html"
+ },
+ {
+  "name": "chart-with-notes",
+  "about": "The bar chart, with the author's own notes",
+  "width": 560,
+  "before": "chart-label-before.html",
+  "after": "chart-label-after.html",
+  "notes": "chart-notes.json"
+ },
+ {
+  "name": "chart-drawing",
+  "about": "The bar chart as a drawing",
+  "width": 560,
+  "before": "chart-before.html",
+  "after": "chart-after.html"
+ },
+ {
+  "name": "chart-drawing-grouped",
+  "about": "The bar chart as a drawing with grouped shapes",
+  "width": 560,
+  "before": "chart-g-before.html",
+  "after": "chart-g-after.html"
+ },
+ {
+  "name": "roadmap",
+  "about": "A roadmap board",
+  "width": 720,
+  "before": "roadmap-before.html",
+  "after": "roadmap-after.html"
+ },
+ {
+  "name": "roadmap-with-notes",
+  "about": "The roadmap board, with the author's own notes",
+  "width": 720,
+  "before": "roadmap-before.html",
+  "after": "roadmap-after.html",
+  "notes": "roadmap-notes.json"
+ },
+ {
+  "name": "roadmap-with-badges",
+  "about": "The roadmap board with status badges",
+  "width": 720,
+  "before": "roadmap-badge-before.html",
+  "after": "roadmap-badge-after.html"
+ }
+]

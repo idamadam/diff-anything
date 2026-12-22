@@ -1,0 +1,27 @@
+{
+  "headline": "Team plan: annual pricing, a 14-day trial, and a softer card",
+  "notes": [
+    {
+      "changes": [
+        2,
+        3
+      ],
+      "title": "Price",
+      "say": "The price drops because billing moves to annual, so it is not a like-for-like cut."
+    },
+    {
+      "changes": [
+        6
+      ],
+      "say": "Guest access is gone from the plan. Was that intended?",
+      "title": "Guest access"
+    },
+    {
+      "changes": [
+        7
+      ],
+      "title": "Button",
+      "say": "Now the brand indigo and fully rounded, and it offers the trial."
+    }
+  ]
+}

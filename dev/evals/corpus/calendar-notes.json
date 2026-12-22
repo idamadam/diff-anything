@@ -1,0 +1,10 @@
+{
+  "headline": "Week of 12 January: Maya's 1:1 moves to Wednesday, and Friday gets a customer visit",
+  "notes": [
+    { "changes": [4], "title": "1:1 Maya", "properties": ["Moved"], "values": false, "say": "Moves from Tuesday to Wednesday, still at 11:00." },
+    { "changes": [3], "title": "Vendor call", "say": "Cancelled." },
+    { "changes": [1, 2], "title": "Focus time", "properties": ["Height"], "values": false, "say": "Monday's block grows from two hours to three." },
+    { "changes": [6], "title": "Customer visit", "say": "New on Friday, 10:00 to 12:00." },
+    { "changes": [5], "title": "Friday standup", "say": "Dropped to make way for the visit." }
+  ]
+}

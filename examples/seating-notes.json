@@ -1,0 +1,9 @@
+{
+  "headline": "Level 3 seating: Priya and Sam join, and the kitchen gives up space for a phone booth",
+  "notes": [
+    { "changes": [1, 2], "title": "Phone booth", "properties": ["Height"], "values": false, "say": "Carved out of the bottom half of the kitchen." },
+    { "changes": [5, 8], "title": "Priya and Sam", "say": "New starters. Sam's desk is new too." },
+    { "changes": [3, 7], "title": "Ravi and Tomas", "properties": ["Moved"], "values": false, "say": "Ravi takes Tomas's desk, and Tomas moves down beside Mara." },
+    { "changes": [4, 6], "title": "Free desks", "properties": ["Moved"], "values": false, "say": "Down from three to two." }
+  ]
+}

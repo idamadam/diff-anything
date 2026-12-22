@@ -1,0 +1,9 @@
+{
+  "headline": "Signups: Q4 came in at 71, and the target rises to 75",
+  "notes": [
+    { "changes": [4, 5], "title": "Q4", "properties": ["Height"], "values": false, "say": "Up from 58 to 71." },
+    { "changes": [2, 3], "title": "Q3", "properties": ["Height"], "values": false, "say": "Revised from 61 to 64." },
+    { "changes": [6], "title": "Q1 next year", "say": "New column, at 78." },
+    { "changes": [1], "title": "Target", "say": "Raised from 60 to 75." }
+  ]
+}

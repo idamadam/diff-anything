@@ -1,0 +1,20 @@
+{
+  "name": "diff-anything",
+  "interface": {
+    "displayName": "Diff Anything"
+  },
+  "plugins": [
+    {
+      "name": "diff-anything",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
