@@ -126,8 +126,8 @@ The line goes in to the thing itself where it can get there over empty
 ground. Where words or another part are in the way it stops at a dot on
 the edge of the picture, level with the place. Only what was removed is
 annotated on the before side. A change of shape or spacing has a small
-close-up beside it: purple is the space now, the dashed line is where the
-edge was. A note of yours about something that was
+close-up beside it, before on the left and after on the right, with the
+space shaded purple. A note of yours about something that was
 replaced (one thing removed, another added) reads once, beside the after.
 
 **It is tuned for one isolated piece:** a message, a card, a form, a panel,

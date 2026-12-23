@@ -92,6 +92,11 @@ PASTE THE AFTER HTML HERE
   .note-text { flex: none; }
   .window { position: relative; flex: none; overflow: hidden; border-radius: 8px; background: #fff; }
   .window::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px #e4e4e9; }
+  .window { width: 160px; display: flex; }
+  .pane { position: relative; flex: 1 1 0; overflow: hidden; }
+  .pane + .pane { box-shadow: -1px 0 0 #d4d4da; z-index: 1; }
+  .window::after { z-index: 2; }
+  .window text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
   .window .view, .window svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
   .window iframe { position: absolute; left: 0; top: 0; pointer-events: none; }
   /* A change to something inside the thing a callout is about: one line under it. */
@@ -2711,7 +2716,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
 (async function () {
   // The page's own measures, in its pixels: the white round the picture, how far under a callout's top its line
   // meets it, the room between two callouts, and how far a line keeps from words and things it does not belong to.
-  const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 104;
+  const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 160, PANE = 80;
   // Everything painted on a side, as boxes in that side's own pixels: each line of words, and each element with
   // a surface or an edge of its own. Worked out once a side.
   const seen = {};
@@ -2826,7 +2831,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     fit();
     await Promise.all([DiffAnything.settle(before), DiffAnything.settle(after)]);
 
-    const rendering = frames.after.srcdoc || "<!doctype html>" + after.document.documentElement.outerHTML;
+    const renderings = {};
+    for (const side of ["before", "after"]) renderings[side] = frames[side].srcdoc || "<!doctype html>" + frames[side].contentWindow.document.documentElement.outerHTML;
     DiffAnything.clear(before); DiffAnything.clear(after);
     const recorded = { before: DiffAnything.record(before), after: DiffAnything.record(after) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: after.innerWidth, height: after.innerHeight });
@@ -2841,7 +2847,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const beside = (fit) => (fit - PAD * 2 - settings.gap - room - 40) / (width * 2);
       if (beside(settings.fit) < 0.55 && beside(Math.max(settings.fit, 1100)) >= 0.5) settings.fit = Math.max(settings.fit, 1100);
     }
-    const besideNotes = (settings.fit - PAD * 2 - settings.gap - room - lanes(result.notes.length)) / (width * 2);
+    // Close-ups need a wider column. Where the notes go is decided without them, so like pieces still come out alike.
+    if (result.notes.length <= 12 && result.notes.some(shapeOnly)) { settings.margin += 44; board.querySelector(".margin").style.width = settings.margin + "px"; }
+    const besideNotes = (settings.fit - PAD * 2 - settings.gap - (settings.margin + settings.gap + 8) - lanes(result.notes.length)) / (width * 2);
     const alone = Math.min(1, (settings.fit - PAD * 2 - settings.gap) / (width * 2));
     // The notes go beside the pair while the piece stays readable that way.
     // Otherwise the pair is for comparing, as large as it fits, and the
@@ -2896,7 +2904,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         (result.missing ? " A written note names a change that is not in this comparison (" + result.missing.join(", ") + "), so it may be incomplete here." : "")
       : "No visible change.";
 
-    if (board.windows) await fillWindows(board.windows, rendering);
+    if (board.windows) await fillWindows(board.windows, renderings);
 
     // Rects are for drawing; the data an agent reads does without them.
     const boards = [...document.querySelectorAll(".board")];
@@ -3456,151 +3464,170 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     return node;
   }
 
-  // A close-up for a note that is only about shape or spacing: the after side enlarged at the place, the change
-  // shaded on it and a dashed line where the edge was. Everything else reads well enough without one.
+  function shapeOnly(note) {
+    const names = note.rows.map((row) => row.property || note.title);
+    return !note.written && note.kind === "changed" && !(note.inner || []).length && names.length > 0 && names.every((name) => /^(Radius|Padding|Margin|Gap|Row gap|Column gap|Height|Width|Shadow)$/.test(name));
+  }
+
+  // A close-up for a note that is only about shape or spacing: the same place on both sides, enlarged alike and
+  // lined up on the same edge, before on the left and after on the right, so the change is the step between them.
   function closeUp(note, byNumber, frames, lead) {
-    const WIDE = 2;
-    const SHAPE = /^(Radius|Padding|Margin|Gap|Row gap|Column gap|Height|Width|Shadow)$/;
+    if (!shapeOnly(note)) return null;
     const names = new Set(note.rows.map((row) => row.property || note.title));
-    if (note.written || note.kind !== "changed" || (note.inner || []).length || !names.size || ![...names].every((name) => SHAPE.test(name))) return null;
     const has = (...list) => list.some((name) => names.has(name));
-    const recorded = board.recorded;
     const number = (value) => parseFloat(value) || 0;
     const EDGES = ["Top", "Right", "Bottom", "Left"];
     const measure = (own) => {
-      const view = own.ownerDocument.defaultView, style = view.getComputedStyle(own), box = own.getBoundingClientRect();
-      return { x: box.left, y: box.top, width: box.width, height: box.height,
-        radius: Math.min(/%/.test(style.borderTopRightRadius) ? number(style.borderTopRightRadius) / 100 * box.width : number(style.borderTopRightRadius), box.width / 2, box.height / 2),
+      const style = own.ownerDocument.defaultView.getComputedStyle(own), box = own.getBoundingClientRect();
+      return { own, x: box.left, y: box.top, width: box.width, height: box.height,
+        radius: Math.min(/%/.test(style.borderTopLeftRadius) ? number(style.borderTopLeftRadius) / 100 * box.width : number(style.borderTopLeftRadius), box.width / 2, box.height / 2),
         line: EDGES.map((edge) => number(style["border" + edge + "Width"])), pad: EDGES.map((edge) => number(style["padding" + edge])), margin: EDGES.map((edge) => number(style["margin" + edge])),
         kids: [...own.children].map((kid) => kid.getBoundingClientRect()).filter((kid) => kid.width > 0 && kid.height > 0) };
     };
     // Of several alike it shows the one its line goes to.
-    let now = null, was = null, own = null, shown = null;
+    let sides = null, shown = null;
     for (const n of lead === undefined ? note.changes : [lead, ...note.changes]) {
       const change = byNumber.get(n);
-      const [old, fresh] = change ? [recorded.before.elements.get(change.beforeId), recorded.after.elements.get(change.afterId)] : [];
+      const [old, fresh] = change ? [board.recorded.before.elements.get(change.beforeId), board.recorded.after.elements.get(change.afterId)] : [];
       if (!old || !fresh || !old.isConnected || !fresh.isConnected || !change.details.some((detail) => names.has(detail.property))) continue;
-      own = fresh; shown = n; now = measure(fresh); was = measure(old);
+      sides = [measure(old), measure(fresh)]; shown = n;
       break;
     }
-    if (!own || !now.width || !now.height) return null;
+    if (!sides || sides.some((side) => !side.width || !side.height)) return null;
+    const [was, now] = sides;
 
-    // What to look at, and what to draw over it, in the piece's own pixels.
-    const shade = [], dashes = [];
-    let want = null, keep = null;
-    const [x, y, w, h] = [now.x, now.y, now.width, now.height];
-    const corner = (deep) => { const tall = Math.max(26, deep + 16), wide = tall * 1.5; return { x: x + w - wide + 6, y: y - 6, width: wide, height: tall }; };
-    if (has("Gap", "Row gap", "Column gap") && now.kids.length > 1) {
-      const [a, b] = now.kids, down = b.top >= a.bottom - 1, along = !down && b.left >= a.right - 1;
+    // For each side the corner of the window, in that side's own pixels, and what is shaded or outlined there.
+    // Both windows are one size, so both sides are enlarged alike.
+    let size = null, at = null, strips = null;
+    const start = (side, strip) => Math.max(strip.x, Math.min(strip.x + strip.width - 20, side.kids.length ? Math.min(...side.kids.map((kid) => kid.left)) : strip.x)) - 5;
+    if (has("Gap", "Row gap", "Column gap") && sides.every((side) => side.kids.length > 1)) {
+      const down = sides.every(({ kids: [a, b] }) => b.top >= a.bottom - 1), along = sides.every(({ kids: [a, b] }) => b.left >= a.right - 1);
       if (!down && !along) return null;
-      for (let at = 1; at < now.kids.length; at += 1) {
-        const [one, two] = [now.kids[at - 1], now.kids[at]];
-        if (down && two.top > one.bottom) shade.push({ x: Math.min(one.left, two.left), y: one.bottom, width: Math.max(one.right, two.right) - Math.min(one.left, two.left), height: two.top - one.bottom });
-        if (along && two.left > one.right) shade.push({ x: one.right, y: Math.min(one.top, two.top), width: two.left - one.right, height: Math.max(one.height, two.height) });
-      }
-      const gap = shade[0]; if (!gap) return null;
-      const tall = down ? Math.max(38, gap.height + 28) : Math.max(36, gap.width * 0.8 + 20);
-      want = { width: tall * WIDE, height: tall, x: down ? gap.x - 5 : gap.x + gap.width / 2 - tall * WIDE / 2, y: gap.y + gap.height / 2 - tall / 2 };
-      // Between two things side by side, level with the smaller one, so both are in view.
-      if (along) { const small = a.height <= b.height ? a : b; want.y = small.top + small.height / 2 - tall / 2; }
-      keep = down ? gap : null;
+      strips = sides.map((side) => {
+        const [a, b] = side.kids;
+        return down ? { x: Math.min(a.left, b.left), y: a.bottom, width: Math.max(a.right, b.right) - Math.min(a.left, b.left), height: b.top - a.bottom, flat: true }
+          : { x: a.right, y: Math.min(a.top, b.top), width: b.left - a.right, height: Math.max(a.height, b.height), level: a.height <= b.height ? a.top + a.height / 2 : b.top + b.height / 2 };
+      });
     } else if (has("Margin")) {
-      const at = [2, 0, 1, 3].find((side) => Math.abs(now.margin[side] - was.margin[side]) > 0.4);
-      if (at === undefined) return null;
-      const [size, old] = [now.margin[at], was.margin[at]], most = Math.max(size, old, 1);
-      const strip = (deep) => at === 2 ? { x, y: y + h, width: w, height: deep } : at === 0 ? { x, y: y - deep, width: w, height: deep } : at === 1 ? { x: x + w, y, width: deep, height: h } : { x: x - deep, y, width: deep, height: h };
-      if (size > 0) shade.push(strip(size));
-      if (old > 0) dashes.push({ ...strip(old), edge: at });
-      keep = strip(most);
-      const flat = at === 0 || at === 2, tall = flat ? Math.max(38, most + 26) : Math.max(36, most * 0.8 + 20);
-      want = { width: tall * WIDE, height: tall, x: flat ? x - 5 : keep.x + keep.width / 2 - tall * WIDE / 2, y: flat ? keep.y + keep.height / 2 - tall / 2 : y - 6 };
+      const edge = [2, 0, 1, 3].find((edge) => Math.abs(now.margin[edge] - was.margin[edge]) > 0.4);
+      if (edge === undefined) return null;
+      strips = sides.map((side) => {
+        const deep = Math.max(0, side.margin[edge]), { x, y, width: w, height: h } = side;
+        return edge === 2 ? { x, y: y + h, width: w, height: deep, flat: true } : edge === 0 ? { x, y: y - deep, width: w, height: deep, flat: true }
+          : { x: edge === 1 ? x + w : x - deep, y, width: deep, height: h, level: y + Math.min(h, 40) / 2 };
+      });
+    }
+    const drawn = sides.map(() => ({ shade: [], says: [] }));
+    if (strips) {
+      const flat = strips[0].flat, most = Math.max(...strips.map((strip) => (flat ? strip.height : strip.width)));
+      size = flat ? { width: Math.max(38, (most + 22) / 1.25) } : { width: Math.max(30, most + 20) };
+      size.height = flat ? most + 24 : size.width * 1.1;
+      // Lined up on the edge the space starts from.
+      at = strips.map((strip, index) => (flat ? { x: start(sides[index], strip), y: strip.y - 13 } : { x: strip.x - 10, y: strip.level - size.height / 2 }));
+      strips.forEach((strip, index) => {
+        if (strip.width <= 0.2 || strip.height <= 0.2) return;
+        drawn[index].shade.push(strip);
+        drawn[index].says.push({ box: strip, value: flat ? strip.height : strip.width });
+      });
     } else if (has("Padding")) {
-      const inner = { x: x + now.line[3], y: y + now.line[0], width: w - now.line[1] - now.line[3], height: h - now.line[0] - now.line[2] };
-      const hole = (pad) => ({ x: inner.x + pad[3], y: inner.y + pad[0], width: Math.max(0, inner.width - pad[1] - pad[3]), height: Math.max(0, inner.height - pad[0] - pad[2]) });
-      shade.push({ ...inner, radius: Math.max(0, now.radius - now.line[0]), hole: hole(now.pad) });
-      dashes.push(hole(was.pad));
-      const deep = Math.max(now.pad[0], was.pad[0], now.pad[1], was.pad[1]);
-      want = h < 70 ? { x: x - 6, y: y - 6, width: Math.max(66, (h + 12) * 1.5), height: Math.max(44, h + 12) } : corner(deep);
+      const inner = (side) => ({ x: side.x + side.line[3], y: side.y + side.line[0], width: side.width - side.line[1] - side.line[3], height: side.height - side.line[0] - side.line[2] });
+      const hole = (box, pad) => ({ x: box.x + pad[3], y: box.y + pad[0], width: Math.max(0, box.width - pad[1] - pad[3]), height: Math.max(0, box.height - pad[0] - pad[2]) });
+      // The corner where the padding changed: top left if it did there.
+      const moved = EDGES.map((edge, index) => Math.abs(now.pad[index] - was.pad[index]) > 0.4);
+      const [right, low] = [!moved[3] && moved[1], !moved[0] && moved[2]];
+      const deep = Math.max(...sides.flatMap((side) => side.pad.filter((pad, index) => moved[index])));
+      const tall = Math.max(now.height, was.height) <= deep * 2 + 24 ? Math.max(now.height, was.height) + 8 : deep + 20;
+      size = { width: Math.max(34, tall / 1.25, deep + 20), height: tall };
+      at = sides.map((side) => ({ x: right ? side.x + side.width + 4 - size.width : side.x - 4, y: low ? side.y + side.height + 4 - size.height : side.y - 4 }));
+      sides.forEach((side, index) => {
+        const box = inner(side), inside = hole(box, side.pad), across = low ? 2 : 0, along = right ? 1 : 3;
+        drawn[index].shade.push({ ...box, radius: Math.max(0, side.radius - side.line[0]), hole: inside });
+        // Each amount is said once: on the band across, and on the one down the side where that is another amount.
+        const top = { x: box.x, y: low ? inside.y + inside.height : box.y, width: box.width, height: side.pad[across] }, edge = { x: right ? inside.x + inside.width : box.x, y: inside.y, width: side.pad[along], height: inside.height };
+        const same = sides.every((one) => Math.abs(one.pad[across] - one.pad[along]) < 0.1);
+        if (moved[across]) drawn[index].says.push({ box: top, value: side.pad[across] });
+        if (moved[along] && !(moved[across] && same)) drawn[index].says.push({ box: edge, value: side.pad[along] });
+      });
     } else if (has("Height", "Width")) {
       // Anything large shows its own size well enough in the picture.
-      const [wide, tall] = [Math.max(w, was.width), Math.max(h, was.height)];
-      if (wide > 110 || tall > 74) return null;
-      want = { height: Math.max(tall + 14, (wide + 14) / 1.5) }; want.width = want.height * 1.5;
-      want.x = x + wide / 2 - want.width / 2; want.y = y + tall / 2 - want.height / 2;
-      dashes.push({ x, y, width: was.width, height: was.height, radius: was.radius });
+      const [wide, tall] = [Math.max(now.width, was.width), Math.max(now.height, was.height)];
+      if (wide > 90 || tall > 74) return null;
+      size = { width: Math.max(wide + 10, 24) }; size.height = Math.max(tall + 10, size.width * 0.7);
+      // Standing on the same line, so the taller one is seen to be taller.
+      at = sides.map((side) => ({ x: side.x + side.width / 2 - size.width / 2, y: side.y + side.height - size.height + (size.height - tall) / 2 }));
     } else if (has("Radius")) {
-      want = h < 46 ? { x: x + w - (h + 12) * 1.5 + 8, y: y - 6, width: (h + 12) * 1.5, height: h + 12 } : corner(Math.max(now.radius, was.radius));
-      dashes.push({ x: x + now.line[3] / 2, y: y + now.line[0] / 2, width: w - now.line[3], height: h - now.line[0], radius: was.radius });
+      const most = Math.min(48, Math.max(now.radius, was.radius)), tall = Math.max(18, most + 8);
+      size = { width: tall, height: tall };
+      at = sides.map((side) => ({ x: side.x - 4, y: side.y - 4 }));
     } else return null;
-    if (want.width > 260) return null;
-    // A strip across a wide thing is looked at where its contents start, not at an empty end of it.
-    const start = Math.min(...now.kids.map((kid) => kid.left));
-    if (keep && keep.width > want.width && start < Infinity) want.x = Math.max(x - 5, Math.min(start - 5, x + w - want.width + 5));
+    if (size.width > 150 || size.height > 150) return null;
 
     // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
-    const inner = own.ownerDocument, words = [];
-    const walker = inner.createTreeWalker(inner.body, 4);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
-      const range = inner.createRange(); range.selectNodeContents(node);
-      const under = node.parentElement;
-      words.push(...[...range.getClientRects()].filter((box) => box.width > 0 && box.right > want.x && box.left < want.x + want.width).map((box) => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, under })));
-    }
-    // What is typed in a field is not in the page's own text.
-    for (const under of inner.querySelectorAll("input, textarea, select")) {
-      const box = under.getBoundingClientRect(), line = 2;
-      if (box.width > 0 && (under.value || under.placeholder) && box.right > want.x && box.left < want.x + want.width) words.push({ left: box.left + line, right: box.right - line, top: box.top + line, bottom: box.bottom - line, under });
-    }
-    const cut = (at) => words.filter((box) => at > box.top + 1 && at < box.bottom - 1).length;
-    let best = null;
-    for (let move = -18; move <= 12; move += 1) for (let grow = -12; grow <= 20; grow += 1) {
-      const [top, tall] = [want.y + move, want.height + grow];
-      if (tall < 24 || (keep && (top > keep.y - 4 && keep.height < want.height || top + tall < Math.min(keep.y + keep.height + 4, want.y + want.height)))) continue;
-      const cost = (cut(top) + cut(top + tall)) * 60 + Math.abs(move + grow / 2) + Math.abs(grow);
-      if (!best || cost < best.cost) best = { cost, top, tall };
-    }
-    if (best) { want.y = best.top; want.height = best.tall; }
-
-    const zoom = WINDOW / want.width, high = Math.round(want.height * zoom);
-    const node = element("div", "window"); node.style.width = WINDOW + "px"; node.style.height = high + "px"; node.setAttribute("aria-hidden", "true");
-    const view = element("div", "view"), frame = element("iframe");
-    frame.tabIndex = -1; frame.style.width = frames.after.offsetWidth + "px"; frame.style.height = frames.after.offsetHeight + "px";
-    frame.style.transform = "translate(" + (-want.x * zoom) + "px," + (-want.y * zoom) + "px) scale(" + zoom + ")";
-    const ground = groundOf(own), pale = !ground || light(ground) > 0.72;
-    view.appendChild(frame);
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const add = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); svg.appendChild(made); };
-    // Words that run out of the window fade in to what they sit on instead of stopping mid letter.
-    words.forEach((box) => {
-      if (box.bottom <= want.y || box.top >= want.y + want.height) return;
-      const colour = groundOf(box.under) || [255, 255, 255];
-      for (const right of [true, false]) {
-        if (right ? box.right <= want.x + want.width + 1 : box.left >= want.x - 1) continue;
-        const id = "fade" + (closeUp.count = (closeUp.count || 0) + 1);
-        const fade = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient"); fade.id = id;
-        for (const [offset, opacity] of right ? [[0, 0], [1, 1]] : [[0, 1], [1, 0]]) { const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop"); stop.setAttribute("offset", offset); stop.setAttribute("stop-color", "rgb(" + colour.slice(0, 3).join(",") + ")"); stop.setAttribute("stop-opacity", opacity); fade.appendChild(stop); }
-        svg.appendChild(fade);
-        add("rect", { x: right ? WINDOW - 26 : 0, y: (box.top - want.y) * zoom, width: 26, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" });
+    const words = sides.map(({ own }, index) => {
+      const inner = own.ownerDocument, found = [], [left, right] = [at[index].x, at[index].x + size.width];
+      const walker = inner.createTreeWalker(inner.body, 4);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
+        const range = inner.createRange(); range.selectNodeContents(node);
+        const under = node.parentElement;
+        for (const box of range.getClientRects()) if (box.width > 0 && box.right > left && box.left < right) found.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, under });
       }
+      // What is typed in a field is not in the page's own text.
+      for (const under of inner.querySelectorAll("input, textarea, select")) {
+        const box = under.getBoundingClientRect(), line = 2;
+        if (box.width > 0 && (under.value || under.placeholder) && box.right > left && box.left < right) found.push({ left: box.left + line, right: box.right - line, top: box.top + line, bottom: box.bottom - line, under });
+      }
+      return found;
     });
-    const [px, py] = [(at) => ((at - want.x) * zoom).toFixed(1), (at) => ((at - want.y) * zoom).toFixed(1)];
-    const onOwn = has("Padding", "Height", "Width") && !has("Gap", "Row gap", "Column gap", "Margin");
-    const ink = onOwn && !pale ? "#fff" : getComputedStyle(document.documentElement).getPropertyValue("--shape").trim();
-    const round = (box, reverse) => {
-      const [l, t, r, b] = [Number(px(box.x)), Number(py(box.y)), Number(px(box.x + box.width)), Number(py(box.y + box.height))], q = Math.min(box.radius || 0, box.width / 2, box.height / 2) * zoom;
-      return "M" + (l + q) + " " + t + "H" + (r - q) + "A" + q + " " + q + " 0 0 1 " + r + " " + (t + q) + "V" + (b - q) + "A" + q + " " + q + " 0 0 1 " + (r - q) + " " + b + "H" + (l + q) + "A" + q + " " + q + " 0 0 1 " + l + " " + (b - q) + "V" + (t + q) + "A" + q + " " + q + " 0 0 1 " + (l + q) + " " + t + "Z";
-    };
-    for (const box of shade) add("path", { d: round(box) + (box.hole ? round(box.hole) : ""), "fill-rule": "evenodd", fill: ink, "fill-opacity": ink === "#fff" ? 0.28 : 0.16 });
-    for (const box of dashes) {
-      // Where a margin ended is one line across; anything else is the outline of what was there.
-      const d = box.edge === undefined ? round(box) : box.edge === 2 ? "M" + px(box.x) + " " + py(box.y + box.height) + "H" + px(box.x + box.width) : box.edge === 0 ? "M" + px(box.x) + " " + py(box.y) + "H" + px(box.x + box.width)
-        : "M" + px(box.edge === 1 ? box.x + box.width : box.x) + " " + py(box.y) + "V" + py(box.y + box.height);
-      add("path", { d, fill: "none", stroke: ink, "stroke-width": 1.25, "stroke-dasharray": "3 3" });
+    if (strips && strips[0].flat) {
+      const cut = (index, y) => words[index].filter((box) => y > box.top + 1 && y < box.bottom - 1).length;
+      let best = null;
+      for (let up = -6; up <= 9; up += 1) for (let more = -6; more <= 9; more += 1) {
+        const cost = at.reduce((sum, corner, index) => sum + cut(index, corner.y - up) + cut(index, corner.y + size.height + more), 0) * 60 + Math.abs(up) + Math.abs(more);
+        if (!best || cost < best.cost) best = { cost, up, more };
+      }
+      at.forEach((corner) => { corner.y -= best.up; }); size.height += best.up + best.more;
     }
-    node.append(view, svg);
-    // The same element in the copy, found by its place in the page.
-    const path = []; for (let at = own; at && at !== inner.body; at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at));
-    return { node, frame, path, n: shown, at: { x, y, width: w, height: h } };
+
+    const zoom = PANE / size.width, high = Math.round(size.height * zoom);
+    const node = element("div", "window"); node.style.height = high + "px"; node.setAttribute("aria-hidden", "true");
+    const make = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); return made; };
+    const panes = sides.map((side, index) => {
+      const { own } = side, corner = at[index], from = frames[index ? "after" : "before"], pane = element("div", "pane"), frame = element("iframe"), svg = make("svg", {});
+      pane.dataset.pane = index ? "after" : "before";
+      frame.tabIndex = -1; frame.style.width = from.offsetWidth + "px"; frame.style.height = from.offsetHeight + "px";
+      frame.style.transform = "translate(" + (-corner.x * zoom) + "px," + (-corner.y * zoom) + "px) scale(" + zoom + ")";
+      const [px, py] = [(value) => (value - corner.x) * zoom, (value) => (value - corner.y) * zoom];
+      // Words that run out of the window fade in to what they sit on instead of stopping mid letter.
+      for (const box of words[index]) {
+        if (box.bottom <= corner.y || box.top >= corner.y + size.height) continue;
+        const colour = "rgb(" + (groundOf(box.under) || [255, 255, 255]).slice(0, 3).join(",") + ")";
+        for (const right of [true, false]) {
+          if (right ? box.right <= corner.x + size.width + 1 : box.left >= corner.x - 1) continue;
+          const id = "fade" + (closeUp.count = (closeUp.count || 0) + 1), fade = make("linearGradient", { id });
+          fade.append(make("stop", { offset: 0, "stop-color": colour, "stop-opacity": right ? 0 : 1 }), make("stop", { offset: 1, "stop-color": colour, "stop-opacity": right ? 1 : 0 }));
+          svg.append(fade, make("rect", { x: right ? PANE - 20 : 0, y: py(box.top), width: 20, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" }));
+        }
+      }
+      const ground = groundOf(own), pale = !ground || light(ground) > 0.72, dark = has("Padding") && !strips && !pale;
+      const round = (box) => {
+        const [l, t, r, b] = [px(box.x), py(box.y), px(box.x + box.width), py(box.y + box.height)], q = Math.min(box.radius || 0, box.width / 2, box.height / 2) * zoom;
+        return "M" + (l + q) + " " + t + "H" + (r - q) + "A" + q + " " + q + " 0 0 1 " + r + " " + (t + q) + "V" + (b - q) + "A" + q + " " + q + " 0 0 1 " + (r - q) + " " + b + "H" + (l + q) + "A" + q + " " + q + " 0 0 1 " + l + " " + (b - q) + "V" + (t + q) + "A" + q + " " + q + " 0 0 1 " + (l + q) + " " + t + "Z";
+      };
+      for (const box of drawn[index].shade) svg.append(make("path", { class: "space", d: round(box) + (box.hole ? round(box.hole) : ""), "fill-rule": "evenodd", fill: dark ? "#fff" : "var(--shape)", "fill-opacity": dark ? 0.34 : 0.26 }));
+      // The amount, on the space it is of, where there is room to read it.
+      for (const { box, value } of drawn[index].says) {
+        const [l, r, t, b] = [Math.max(0, px(box.x)), Math.min(PANE, px(box.x + box.width)), Math.max(0, py(box.y)), Math.min(high, py(box.y + box.height))];
+        if (r - l < 14 || b - t < 11) continue;
+        const words = make("text", { x: (l + r) / 2, y: (t + b) / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "#4c1d95" });
+        words.textContent = String(Number(value.toFixed(1))); svg.append(words);
+      }
+      const view = element("div", "view"); view.append(frame); pane.append(view, svg);
+      const path = []; for (let up = own; up && up !== own.ownerDocument.body; up = up.parentElement) path.unshift([...up.parentElement.children].indexOf(up));
+      node.append(pane);
+      return { frame, path, side: index ? "after" : "before", at: { x: side.x, y: side.y, width: side.width, height: side.height } };
+    });
+    return { node, panes, n: shown };
   }
   function light(colour) { return (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]) / 255; }
   // The colour a thing sits on, itself first.
@@ -3613,18 +3640,19 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     }
     return null;
   }
-  // Puts the after rendering in every close-up. One that did not come out the same as the after is taken away.
-  async function fillWindows(windows, source) {
-    await Promise.all(windows.map(async ({ node, frame, path, at }) => {
+  // Puts the two renderings in every close-up. One that did not come out the same as its side is taken away.
+  async function fillWindows(windows, renderings) {
+    await Promise.all(windows.flatMap(({ node, panes }) => panes.map(async ({ frame, path, side, at }) => {
       const loaded = new Promise((done) => { const ready = () => { if (frame.contentWindow.location.href !== "about:srcdoc") return; frame.removeEventListener("load", ready); done(); }; frame.addEventListener("load", ready); });
-      frame.srcdoc = source;
+      frame.srcdoc = renderings[side];
       await loaded;
       await DiffAnything.settle(frame.contentWindow);
       let twin = frame.contentWindow.document.body;
       for (const index of path) twin = twin && twin.children[index];
       const box = twin && twin.getBoundingClientRect();
-      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) node.remove();
-    }));
+      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) node.dataset.wrong = "true";
+    })));
+    for (const { node } of windows) if (node.dataset.wrong) node.remove();
   }
 
   // Notes sit in a column beside the frames, each level with what it is

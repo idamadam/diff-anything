@@ -59,16 +59,29 @@
     const away = (point, rect) => Math.hypot(Math.max(rect.left - point[0], 0, point[0] - rect.right), Math.max(rect.top - point[1], 0, point[1] - rect.bottom));
 
     const notes = [...document.querySelectorAll(".note")].filter((node) => !node.parentElement.closest(".note"));
-    // What a close-up shows: which part of the after it is on, whether that rendering is there, and whether
-    // anything drawn over it can be seen.
+    // What a close-up shows: whether both sides are there, which part of the after it is on, and how far apart the
+    // two halves look. The difference is measured on what is seen: the edges of the shaded space, or of the thing
+    // itself where nothing is shaded, in the page's pixels from the corner of each half.
     const closeUp = (node) => {
-      const frame = node.querySelector("iframe"), outer = node.getBoundingClientRect(), inner = frame.getBoundingClientRect(), zoom = inner.width / frame.offsetWidth;
-      const after = board.querySelector('iframe[data-side="after"]').getBoundingClientRect(), by = after.width / frame.offsetWidth;
-      const on = (from, to, edge) => after[edge] + (from - to) / zoom * by;
-      const drawn = [...node.querySelectorAll("svg path")].map((path) => path.getBoundingClientRect());
-      return { zoom, filled: Boolean(frame.contentWindow.document.body.children.length),
-        shows: { left: on(outer.left, inner.left, "left"), right: on(outer.right, inner.left, "left"), top: on(outer.top, inner.top, "top"), bottom: on(outer.bottom, inner.top, "top") },
-        marks: drawn.filter((rect) => Math.min(rect.right, outer.right) - Math.max(rect.left, outer.left) > 2 && rect.bottom > outer.top + 1 && rect.top < outer.bottom - 1 && rect.width + rect.height > 4).length };
+      const halves = ["before", "after"].map((side) => {
+        const pane = node.querySelector('.pane[data-pane="' + side + '"]'), frame = pane && pane.querySelector("iframe");
+        if (!frame) return null;
+        const outer = pane.getBoundingClientRect(), inner = frame.getBoundingClientRect(), zoom = inner.width / frame.offsetWidth;
+        const clip = (rect) => [Math.max(0, rect.left - outer.left), Math.max(0, rect.top - outer.top), Math.min(outer.width, rect.right - outer.left), Math.min(outer.height, rect.bottom - outer.top)];
+        const space = [...pane.querySelectorAll("path.space")];
+        // A path with a hole in it has a second outline: the hole's corner is where the padding ends.
+        const corners = space.flatMap((path) => path.getAttribute("d").split("Z").filter(Boolean).map((part) => {
+          const at = part.match(/-?[0-9.]+(?:e-?[0-9]+)?/g).map(Number);
+          return [at[0], at[1]];
+        }));
+        return { outer, inner, zoom, filled: Boolean(frame.contentWindow.document.body.children.length), boxes: space.map((path) => clip(path.getBoundingClientRect())), corners, numbers: [...pane.querySelectorAll("text")].map((text) => text.textContent) };
+      });
+      if (halves.some((half) => !half)) return { filled: false, apart: 0, shows: { left: 0, right: 0, top: 0, bottom: 0 } };
+      const [was, now] = halves, after = board.querySelector('iframe[data-side="after"]').getBoundingClientRect(), by = after.width / node.querySelector("iframe").offsetWidth;
+      const far = (a, b) => Math.max(0, ...a.flatMap((one, index) => one.map((value, at) => Math.abs(value - ((b[index] || [])[at] || 0)))));
+      return { filled: was.filled && now.filled, alike: Math.abs(was.zoom - now.zoom) < 0.001, spaces: was.boxes.length + now.boxes.length, numbers: [was.numbers, now.numbers],
+        apart: Math.max(far(was.boxes, now.boxes), far(now.boxes, was.boxes), far(was.corners, now.corners)),
+        shows: { left: after.left + (now.outer.left - now.inner.left) / now.zoom * by, right: after.left + (now.outer.right - now.inner.left) / now.zoom * by, top: after.top + (now.outer.top - now.inner.top) / now.zoom * by, bottom: after.top + (now.outer.bottom - now.inner.top) / now.zoom * by } };
     };
     // A colour is shown as a swatch and its code is left out of the words. The code counts as said only when the
     // swatch beside it is painted that colour.

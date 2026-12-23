@@ -229,7 +229,8 @@ def judge(example, seen):
     bad = code_words(seen)
     out[5] = (not bad, "named: " + "; ".join(bad))
     close = [(callout, window) for callout in seen["callouts"] for window in callout.get("windows", [])]
-    empty = [callout["name"] + (" has nothing in its close-up" if not window["filled"] else " has no mark in its close-up") for callout, window in close if not window["filled"] or not window["marks"]]
+    empty = [callout["name"] + (" is missing a side in its close-up" if not window["filled"] else " has two sides enlarged by different amounts" if not window["alike"] else f" has a close-up whose two sides look the same ({window['apart']:.1f}px apart)")
+             for callout, window in close if not window["filled"] or not window["alike"] or (window["spaces"] and window["apart"] < 1.5)]
     if close: out[10] = (not empty, "; ".join(empty))
     if example["group"] == "corpus":
         wrong = [callout["name"] for callout in seen["callouts"] if not callout["written"] and any(line["side"] == "before" for line in callout["lines"]) and not re.search(r"removed", callout["text"], re.I)]
@@ -301,7 +302,7 @@ def selftest(results):
     def plant_line(example, seen): seen["line_faults"] = ["words: planted"]
     def plant_blank(example, seen):
         for callout in seen["callouts"]:
-            for window in callout["windows"]: window["marks"] = 0
+            for window in callout["windows"]: window["apart"] = 0
     def plant_astray(example, seen):
         for callout in seen["callouts"]:
             for window in callout["windows"]: window["shows"] = {"left": -9, "right": -8, "top": -9, "bottom": -8}
@@ -316,7 +317,7 @@ def selftest(results):
               (6, "the reworded text is given an annotation", plant_note, lambda example: example["kind"] == "reword"),
               (7, "an annotation is put on the before side", plant_before, lambda example: example["kind"] != "remove"),
               (8, "a line fault is reported", plant_line, lambda example: True),
-              (10, "the mark is taken out of a close-up", plant_blank, lambda example: True),
+              (10, "the two sides of a close-up look the same", plant_blank, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap")),
               (10, "a close-up looks at the wrong place", plant_astray, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap", "border-radius"))]
     ok = True
     for principle, what, plant, wanted in plants:
