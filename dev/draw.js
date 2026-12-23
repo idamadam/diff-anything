@@ -1136,6 +1136,11 @@ function notes(result, written, options = {}) {
   for (const item of items) {
     const members = (item.changes || []).map((n) => byNumber.get(Number(n))).filter(Boolean);
     if (!members.length) continue;
+    // Only a choice of close-up, in no words: the change keeps the annotation it was measured to have.
+    if (item.closeUp !== undefined && !["title", "say", "ask", "properties", "values"].some((key) => item[key] !== undefined)) {
+      result.closeUps = (result.closeUps || []).concat({ changes: members.map((change) => change.n), show: item.closeUp });
+      continue;
+    }
     const named = Array.isArray(item.properties) ? item.properties.map((name) => String(name).toLowerCase().replace("colour", "color")) : null;
     const rows = [];
     let unshown = 0;
@@ -1159,6 +1164,7 @@ function notes(result, written, options = {}) {
       // Values left out without being named are counted, so the reader knows there is more.
       ...(unshown ? { unshown } : {}),
       rows, changes: members.map((change) => change.n), written: true,
+      ...(item.closeUp !== undefined ? { closeUp: item.closeUp } : {}),
     });
   }
   if (!written || written.rest !== "hide") {

@@ -121,6 +121,7 @@
       captions: [...document.querySelectorAll("figcaption")].map((node) => flat(node.textContent)),
       notShown: flat((document.querySelector(".also") || {}).textContent),
       layout: board.dataset.layout || "", scale: data.scale, page: data.page, total: data.total,
+      closeUps: data.closeUps || [], closeUpsNotShown: (data.closeUpsNotShown || []).flatMap((item) => item.changes),
       changes: (data.changes || []).map((change) => ({ n: change.n, kind: change.kind, label: change.label, consequence: Boolean(change.consequence),
         details: (change.details || []).map((detail) => ({ property: detail.property, before: detail.before, after: detail.after })) })),
     };

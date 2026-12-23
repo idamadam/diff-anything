@@ -247,5 +247,80 @@
   "width": 720,
   "before": "roadmap-badge-before.html",
   "after": "roadmap-badge-after.html"
+ },
+ {
+  "name": "close-ups-chosen",
+  "about": "The pricing card, with two close-ups picked by the author and no others",
+  "width": 420,
+  "before": "../../../examples/pricing-before.html",
+  "after": "../../../examples/pricing-after.html",
+  "notes": "close-ups-chosen-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen"
+  ],
+  "closeUps": [
+   2,
+   7
+  ],
+  "notShown": [
+   6
+  ],
+  "keeps": [
+   "Radius 8 → 14",
+   "Padding 20 → 24",
+   "Gap 8 → 10",
+   "Gone from the plan"
+  ]
+ },
+ {
+  "name": "close-ups-none",
+  "about": "The pricing card, with close-ups turned off",
+  "width": 420,
+  "before": "../../../examples/pricing-before.html",
+  "after": "../../../examples/pricing-after.html",
+  "options": [
+   "--close-ups",
+   "none"
+  ],
+  "closeUps": [],
+  "keeps": [
+   "Radius 8 → 14",
+   "Padding 20 → 24",
+   "Gap 8 → 10"
+  ]
+ },
+ {
+  "name": "close-ups-dropped",
+  "about": "The pricing card, with one close-up turned off and nothing written",
+  "width": 420,
+  "before": "../../../examples/pricing-before.html",
+  "after": "../../../examples/pricing-after.html",
+  "notes": "close-ups-dropped-notes.json",
+  "closeUps": [
+   4
+  ],
+  "keeps": [
+   "Radius 8 → 14",
+   "Padding 20 → 24",
+   "Gap 8 → 10"
+  ]
+ },
+ {
+  "name": "close-ups-wide",
+  "about": "The roadmap with badges, with one close-up picked on a wide piece",
+  "width": 720,
+  "before": "roadmap-badge-before.html",
+  "after": "roadmap-badge-after.html",
+  "notes": "close-ups-wide-notes.json",
+  "closeUps": [
+   2
+  ],
+  "notShown": [
+   3
+  ],
+  "keeps": [
+   "Moved from Q3 to Q2"
+  ]
  }
 ]

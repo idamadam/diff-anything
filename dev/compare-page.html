@@ -28,6 +28,7 @@ PASTE THE AFTER HTML HERE
   "fit": null,
   "layout": "auto",
   "bands": false,
+  "closeUps": "auto",
   "notes": null
 }
 </script>
@@ -83,6 +84,8 @@ PASTE THE AFTER HTML HERE
   /* A colour is its swatch. Its code is said only where two swatches look alike, and is always in the data. */
   .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }
   .note-row[data-close] .hex { display: inline; }
+  /* Beside a close-up the two colours can be seen for themselves. */
+  .with-window .note-row[data-close] .hex { display: none; }
   /* Above and below a wide piece a callout is narrow: a value's name takes only the room it needs and a row may wrap. */
   .note.callout .note-row { flex-wrap: wrap; white-space: normal; }
   .note.callout .note-row > .prop { flex: 0 0 auto; margin-right: 8px; }
@@ -96,6 +99,9 @@ PASTE THE AFTER HTML HERE
   .pane { position: relative; flex: 1 1 0; overflow: hidden; }
   .pane + .pane { box-shadow: -1px 0 0 #d4d4da; z-index: 1; }
   .window::after { z-index: 2; }
+  .window[data-stacked] { flex-direction: column; }
+  .window[data-stacked] .pane + .pane { box-shadow: 0 -1px 0 #d4d4da; }
+  .callout > .window, .plain-list .window { margin-top: 8px; }
   .window text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
   .window .view, .window svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
   .window iframe { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -174,7 +180,7 @@ PASTE THE AFTER HTML HERE
       return box.right > run.left && box.left < run.right && box.bottom > run.top && box.top < run.bottom;
     });
   };
-  const settings = {"bands":false,"layout":"auto","fit":900,"fitGiven":false,"margin":268,"gap":20};
+  const settings = {"bands":false,"layout":"auto","fit":900,"fitGiven":false,"margin":268,"gap":20,"closeUps":"auto"};
   let written = JSON.parse(document.getElementById("diff-anything-written").textContent);
   const status = document.getElementById("status");
   const board = document.getElementById("board");
@@ -198,7 +204,7 @@ PASTE THE AFTER HTML HERE
     try { given = JSON.parse(document.getElementById("diff-anything-settings").textContent); }
     catch (error) { return say("The settings at the top of this file are not valid JSON: " + error.message, "failed"); }
     Object.assign(settings, { bands: Boolean(given.bands),
-      layout: ["side", "stack"].includes(given.layout) ? given.layout : "auto", fit: Math.max(320, Number(given.fit) || 900), fitGiven: Boolean(Number(given.fit)) });
+      closeUps: ["chosen", "none"].includes(given.closeUps) ? given.closeUps : "auto", layout: ["side", "stack"].includes(given.layout) ? given.layout : "auto", fit: Math.max(320, Number(given.fit) || 900), fitGiven: Boolean(Number(given.fit)) });
     written = given.notes || null;
     if (written && (written.headline || written.summary)) {
       const header = element("header");
@@ -257,6 +263,15 @@ PASTE THE AFTER HTML HERE
     if (written) result.notes = DiffAnything.notes(result, written, { missing: "report" });
     const grouped = JSON.parse(JSON.stringify(result.notes));
     calm(result, recorded);
+    board.recorded = recorded;
+    board.changes = result.changes; board.frames = frames;
+    chooseCloseUps(result);
+    // Wording that only changed is already marked word by word in the picture: it needs no callout, unless it was
+    // picked for a close-up.
+    for (const note of result.notes) if (note.calm && note.calm.lead === "Reworded" && !note.closeUp) note.silent = true;
+    // Green means new and struck red means gone, for a whole added sentence as for an added word.
+    quietWhole(result, recorded, frames);
+    board.few = result.notes.filter((note) => !note.silent).length <= 12;
     // Room for the notes, and beside them for the lines to slope in: more where there are more of them.
     const lanes = (count) => Math.min(96, Math.max(40, 16 + count * 6));
     if (!stack && !settings.fitGiven) {
@@ -266,7 +281,7 @@ PASTE THE AFTER HTML HERE
       if (beside(settings.fit) < 0.55 && beside(Math.max(settings.fit, 1100)) >= 0.5) settings.fit = Math.max(settings.fit, 1100);
     }
     // Close-ups need a wider column. Where the notes go is decided without them, so like pieces still come out alike.
-    if (result.notes.length <= 12 && result.notes.some(shapeOnly)) { settings.margin += 44; board.querySelector(".margin").style.width = settings.margin + "px"; }
+    if (result.notes.some((note) => !note.silent && wantsCloseUp(note))) { settings.margin += 44; board.querySelector(".margin").style.width = settings.margin + "px"; }
     const besideNotes = (settings.fit - PAD * 2 - settings.gap - (settings.margin + settings.gap + 8) - lanes(result.notes.length)) / (width * 2);
     const alone = Math.min(1, (settings.fit - PAD * 2 - settings.gap) / (width * 2));
     // The notes go beside the pair while the piece stays readable that way.
@@ -290,11 +305,7 @@ PASTE THE AFTER HTML HERE
 
     plainMarks(frames);
     // One way to say it: light on the place, one callout beside the picture, one line between them.
-    // Wording that only changed is already marked word by word in the picture: it needs no callout.
-    for (const note of result.notes) if (note.calm && note.calm.lead === "Reworded") note.silent = true;
-    // Green means new and struck red means gone, for a whole added sentence as for an added word.
-    quietWhole(result, recorded, frames);
-    board.recorded = recorded; board.gutter = lanes(result.notes.length);
+    board.gutter = lanes(result.notes.length);
     bandNotes(board, result, frames, scale, pairOnly ? ["before", "after"] : ["before"]);
     if (!pairOnly) {
       const all = result.notes;
@@ -304,7 +315,7 @@ PASTE THE AFTER HTML HERE
     }
     if (board.listed && board.listed.length) {
       const list = element("div", "plain-list");
-      for (const entry of board.listed.sort((x, y) => Math.round(x.rect.y / 60) - Math.round(y.rect.y / 60) || x.rect.x - y.rect.x)) list.appendChild(noteNode(entry.note));
+      for (const entry of board.listed.sort((x, y) => Math.round(x.rect.y / 60) - Math.round(y.rect.y / 60) || x.rect.x - y.rect.x)) { const node = noteNode(entry.note); addUnder(node, entry.note, entry.change.n); list.appendChild(node); }
       board.after(list);
     }
 
@@ -322,15 +333,20 @@ PASTE THE AFTER HTML HERE
         (result.missing ? " A written note names a change that is not in this comparison (" + result.missing.join(", ") + "), so it may be incomplete here." : "")
       : "No visible change.";
 
-    if (board.windows) await fillWindows(board.windows, renderings);
+    await fillWindows(board.windows, renderings);
+    const drawnFor = new Set(board.windows.filter(({ node }) => node.isConnected).map(({ note }) => note));
+    // A close-up that was asked for and is not there is said in the data, so whoever asked can choose again.
+    const unmet = result.notes.filter((note) => note.closeUp && !drawnFor.has(note)).map((note) => ({ changes: note.changes, why: whyNot(note, result) })).concat(result.closeUpsLost || []);
 
     // Rects are for drawing; the data an agent reads does without them.
     const boards = [...document.querySelectorAll(".board")];
-    const { also, small, ...measured } = result;
+    const { also, small, closeUps, closeUpsLost, ...measured } = result;
     const data = { ...measured, notes: grouped, changes: result.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest), layout: stack ? "stack" : "side", ...(scale < 1 ? { scale: Number(scale.toFixed(2)) } : {}),
       // How many of the notes are on the picture. Fewer than notes.length when a
       // removal is labelled on the element itself and needs no note.
       drawn: document.querySelectorAll(".note").length,
+      closeUps: board.windows.filter(({ node }) => node.isConnected).map(({ n }) => n),
+      ...(unmet.length ? { closeUpsNotShown: unmet } : {}),
       page: { width: Math.ceil(Math.max(...boards.map((node) => node.getBoundingClientRect().right), document.querySelector("header") ? document.querySelector("header").getBoundingClientRect().right : 0) + window.scrollX + PAD),
         height: Math.ceil(Math.max(...[...document.body.children].map((node) => node.getBoundingClientRect().bottom)) + window.scrollY + PAD) } };
     window.diffAnythingResult = data;
@@ -634,6 +650,7 @@ PASTE THE AFTER HTML HERE
       // other callout points at, if it has such.
       let here = changes.filter((change) => (side === "after" ? change.afterRect : !change.afterRect && change.beforeRect));
       if (note.rows.some((row) => !row.text) && here.some(valued)) here = here.filter(valued);
+      if (here.some((change) => change.n === note.closeUp)) here = here.filter((change) => change.n === note.closeUp);
       const places = here.map((change) => placeOf(side, change));
       const open = (place) => place.ways.top.length + place.ways.bottom.length > 0, fresh = (place) => !taken.has(place.change.n);
       const place = places.find((item) => open(item) && fresh(item)) || places.find(open) || places.find(fresh) || places[0];
@@ -692,6 +709,7 @@ PASTE THE AFTER HTML HERE
           entry.node = noteNode(entry.note);
           entry.node.classList.add("callout");
           entry.node.style.width = width + "px";
+          addUnder(entry.node, entry.note, entry.change.n, width);
           layer.appendChild(entry.node);
         }
       }
@@ -882,6 +900,41 @@ PASTE THE AFTER HTML HERE
     return node;
   }
 
+  // Whether a note gets a close-up. What was said about it decides; else the page's setting; else a change that is
+  // only of shape or spacing gets one, in a picture of up to a dozen annotations. Past that the picture is a list,
+  // and close-ups nobody chose would only make it longer.
+  function wantsCloseUp(note) {
+    if (settings.closeUps === "none" || note.closeUp === false) return false;
+    if (note.closeUp) return true;
+    return settings.closeUps === "auto" && Boolean(board.few) && shapeOnly(note);
+  }
+  // Gives each choice made without words to the annotation that speaks for that change.
+  function chooseCloseUps(result) {
+    board.windows = [];
+    for (const { changes, show } of result.closeUps || []) for (const n of changes) {
+      // The one that is most about it: the change can also be one of many places in another.
+      const about = result.notes.filter((note) => note.changes.includes(n)).sort((a, b) => a.changes.length - b.changes.length)[0];
+      if (about && about.closeUp === undefined) about.closeUp = show ? n : false;
+      else if (!about && show) (result.closeUpsLost = result.closeUpsLost || []).push({ changes: [n], why: "it only moved to make room, so it has no annotation" });
+    }
+    for (const note of result.notes) if (typeof note.closeUp === "number" && !note.changes.includes(note.closeUp)) {
+      (result.closeUpsLost = result.closeUpsLost || []).push({ changes: note.changes, why: "closeUp names " + note.closeUp + ", which is not one of this note's changes" });
+      note.closeUp = undefined;
+    }
+  }
+  function whyNot(note, result) {
+    if (settings.closeUps === "none") return "--close-ups none was given";
+    const members = note.changes.map((n) => result.changes.find((change) => change.n === n)).filter(Boolean);
+    if (members.every((change) => change.kind === "added" || change.kind === "removed")) return "it is on one side only, so there is nothing to compare";
+    if (members.every((change) => !change.details.length)) return "it moved and looks the same";
+    return "there was no room for it, or it is too large to enlarge";
+  }
+  // Above, below or under the picture there is no room beside the words, so a close-up that was picked goes under them.
+  function addUnder(node, note, n, width = WINDOW) {
+    const made = note.closeUp && wantsCloseUp(note) && closeUp(note, new Map(board.changes.map((change) => [change.n, change])), board.frames, n, Math.min(WINDOW, width));
+    if (made) { node.appendChild(made.node); board.windows.push(made); }
+  }
+
   function shapeOnly(note) {
     const names = note.rows.map((row) => row.property || note.title);
     return !note.written && note.kind === "changed" && !(note.inner || []).length && names.length > 0 && names.every((name) => /^(Radius|Padding|Margin|Gap|Row gap|Column gap|Height|Width|Shadow)$/.test(name));
@@ -889,9 +942,8 @@ PASTE THE AFTER HTML HERE
 
   // A close-up for a note that is only about shape or spacing: the same place on both sides, enlarged alike and
   // lined up on the same edge, before on the left and after on the right, so the change is the step between them.
-  function closeUp(note, byNumber, frames, lead) {
-    if (!shapeOnly(note)) return null;
-    const names = new Set(note.rows.map((row) => row.property || note.title));
+  function closeUp(note, byNumber, frames, lead, room = WINDOW) {
+    let names = new Set(note.rows.map((row) => row.property || note.title));
     const has = (...list) => list.some((name) => names.has(name));
     const number = (value) => parseFloat(value) || 0;
     const EDGES = ["Top", "Right", "Bottom", "Left"];
@@ -904,10 +956,14 @@ PASTE THE AFTER HTML HERE
     };
     // Of several alike it shows the one its line goes to.
     let sides = null, shown = null;
-    for (const n of lead === undefined ? note.changes : [lead, ...note.changes]) {
+    const picked = typeof note.closeUp === "number" ? [note.closeUp] : [];
+    for (const n of [...picked, ...(lead === undefined ? [] : [lead]), ...note.changes]) {
       const change = byNumber.get(n);
       const [old, fresh] = change ? [board.recorded.before.elements.get(change.beforeId), board.recorded.after.elements.get(change.afterId)] : [];
-      if (!old || !fresh || !old.isConnected || !fresh.isConnected || !change.details.some((detail) => names.has(detail.property))) continue;
+      if (!old || !fresh || !old.isConnected || !fresh.isConnected || !change.details.length) continue;
+      // One that was picked is shown for whatever changed on it. Of the rest, one that has the note's change on itself.
+      if (note.closeUp) names = new Set(change.details.map((detail) => detail.property));
+      else if (!change.details.some((detail) => names.has(detail.property))) continue;
       sides = [measure(old), measure(fresh)]; shown = n;
       break;
     }
@@ -916,7 +972,10 @@ PASTE THE AFTER HTML HERE
 
     // For each side the corner of the window, in that side's own pixels, and what is shaded or outlined there.
     // Both windows are one size, so both sides are enlarged alike.
-    let size = null, at = null, strips = null;
+    let size = null, at = null, strips = null, pane = room / 2, stacked = false;
+    // Space is shown as space. So is a shape, when nothing but the shape changed. Anything else is shown as it looks.
+    const space = has("Gap", "Row gap", "Column gap", "Margin", "Padding");
+    const plain = Boolean(note.closeUp) && !space && !shapeOnly({ ...note, written: false, kind: "changed", inner: [], rows: [...names].map((property) => ({ property })) });
     const start = (side, strip) => Math.max(strip.x, Math.min(strip.x + strip.width - 20, side.kids.length ? Math.min(...side.kids.map((kid) => kid.left)) : strip.x)) - 5;
     if (has("Gap", "Row gap", "Column gap") && sides.every((side) => side.kids.length > 1)) {
       const down = sides.every(({ kids: [a, b] }) => b.top >= a.bottom - 1), along = sides.every(({ kids: [a, b] }) => b.left >= a.right - 1);
@@ -936,7 +995,35 @@ PASTE THE AFTER HTML HERE
       });
     }
     const drawn = sides.map(() => ({ shade: [], says: [] }));
-    if (strips) {
+    const look = () => {
+      // The thing itself: its box where it has a surface, else the words on it.
+      const focus = sides.map((side) => {
+        const { own } = side, style = own.ownerDocument.defaultView.getComputedStyle(own), box = { x: side.x, y: side.y, width: side.width, height: side.height };
+        const clear = /^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) && style.backgroundImage === "none" && !side.line.some(Boolean) && style.boxShadow === "none";
+        if (own.ownerSVGElement || !clear || !own.textContent.trim()) return box;
+        const range = own.ownerDocument.createRange(); range.selectNodeContents(own); const words = range.getBoundingClientRect();
+        return words.width ? { x: words.left, y: words.top, width: words.width, height: words.height } : box;
+      });
+      const [wide, tall] = [Math.max(...focus.map((box) => box.width)), Math.max(...focus.map((box) => box.height))];
+      // Something long is shown before above after, so its words can be read; anything else side by side.
+      stacked = wide > tall * 2.2 && wide > 44; pane = stacked ? room : room / 2;
+      const most = stacked ? 140 : 76, whole = wide + 10 <= most;
+      size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 20)) };
+      size.height = Math.min(Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)), stacked ? 48 : 70);
+      const low = tall + 10 <= size.height + 0.5;
+      at = focus.map((box) => {
+        // Too long to show whole: the part with the words on it.
+        let x = box.x + box.width / 2 - size.width / 2;
+        if (!whole) {
+          const own = sides[focus.indexOf(box)].own, range = own.ownerDocument.createRange(); range.selectNodeContents(own);
+          const words = own.textContent.trim() && stacked ? range.getBoundingClientRect() : null;
+          x = words && words.width ? Math.max(box.x - 5, Math.min(words.left + words.width / 2 - size.width / 2, box.x + box.width + 5 - size.width)) : box.x - 5;
+        }
+        return { x, y: low ? box.y + box.height / 2 - size.height / 2 : box.y - 5 };
+      });
+    };
+    if (plain) look();
+    else if (strips) {
       const flat = strips[0].flat, most = Math.max(...strips.map((strip) => (flat ? strip.height : strip.width)));
       size = flat ? { width: Math.max(38, (most + 22) / 1.25) } : { width: Math.max(30, most + 20) };
       size.height = flat ? most + 24 : size.width * 1.1;
@@ -969,15 +1056,17 @@ PASTE THE AFTER HTML HERE
     } else if (has("Height", "Width")) {
       // Anything large shows its own size well enough in the picture.
       const [wide, tall] = [Math.max(now.width, was.width), Math.max(now.height, was.height)];
-      if (wide > 90 || tall > 74) return null;
+      if (wide > 90 || tall > 74) { if (!note.closeUp) return null; look(); } else {
       size = { width: Math.max(wide + 10, 24) }; size.height = Math.max(tall + 10, size.width * 0.7);
       // Standing on the same line, so the taller one is seen to be taller.
       at = sides.map((side) => ({ x: side.x + side.width / 2 - size.width / 2, y: side.y + side.height - size.height + (size.height - tall) / 2 }));
+      }
     } else if (has("Radius")) {
       const most = Math.min(48, Math.max(now.radius, was.radius)), tall = Math.max(18, most + 8);
       size = { width: tall, height: tall };
       at = sides.map((side) => ({ x: side.x - 4, y: side.y - 4 }));
-    } else return null;
+    } else if (note.closeUp) look();
+    else return null;
     if (size.width > 150 || size.height > 150) return null;
 
     // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
@@ -1007,12 +1096,13 @@ PASTE THE AFTER HTML HERE
       at.forEach((corner) => { corner.y -= best.up; }); size.height += best.up + best.more;
     }
 
-    const zoom = PANE / size.width, high = Math.round(size.height * zoom);
-    const node = element("div", "window"); node.style.height = high + "px"; node.setAttribute("aria-hidden", "true");
+    const zoom = pane / size.width, high = Math.round(size.height * zoom);
+    const node = element("div", "window"); node.style.width = room + "px"; node.style.height = high * (stacked ? 2 : 1) + "px"; node.setAttribute("aria-hidden", "true");
+    if (stacked) node.dataset.stacked = "true";
     const make = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); return made; };
     const panes = sides.map((side, index) => {
-      const { own } = side, corner = at[index], from = frames[index ? "after" : "before"], pane = element("div", "pane"), frame = element("iframe"), svg = make("svg", {});
-      pane.dataset.pane = index ? "after" : "before";
+      const { own } = side, corner = at[index], from = frames[index ? "after" : "before"], half = element("div", "pane"), frame = element("iframe"), svg = make("svg", {});
+      half.dataset.pane = index ? "after" : "before";
       frame.tabIndex = -1; frame.style.width = from.offsetWidth + "px"; frame.style.height = from.offsetHeight + "px";
       frame.style.transform = "translate(" + (-corner.x * zoom) + "px," + (-corner.y * zoom) + "px) scale(" + zoom + ")";
       const [px, py] = [(value) => (value - corner.x) * zoom, (value) => (value - corner.y) * zoom];
@@ -1024,7 +1114,7 @@ PASTE THE AFTER HTML HERE
           if (right ? box.right <= corner.x + size.width + 1 : box.left >= corner.x - 1) continue;
           const id = "fade" + (closeUp.count = (closeUp.count || 0) + 1), fade = make("linearGradient", { id });
           fade.append(make("stop", { offset: 0, "stop-color": colour, "stop-opacity": right ? 0 : 1 }), make("stop", { offset: 1, "stop-color": colour, "stop-opacity": right ? 1 : 0 }));
-          svg.append(fade, make("rect", { x: right ? PANE - 20 : 0, y: py(box.top), width: 20, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" }));
+          svg.append(fade, make("rect", { x: right ? pane - 20 : 0, y: py(box.top), width: 20, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" }));
         }
       }
       const ground = groundOf(own), pale = !ground || light(ground) > 0.72, dark = has("Padding") && !strips && !pale;
@@ -1035,17 +1125,17 @@ PASTE THE AFTER HTML HERE
       for (const box of drawn[index].shade) svg.append(make("path", { class: "space", d: round(box) + (box.hole ? round(box.hole) : ""), "fill-rule": "evenodd", fill: dark ? "#fff" : "var(--shape)", "fill-opacity": dark ? 0.34 : 0.26 }));
       // The amount, on the space it is of, where there is room to read it.
       for (const { box, value } of drawn[index].says) {
-        const [l, r, t, b] = [Math.max(0, px(box.x)), Math.min(PANE, px(box.x + box.width)), Math.max(0, py(box.y)), Math.min(high, py(box.y + box.height))];
+        const [l, r, t, b] = [Math.max(0, px(box.x)), Math.min(pane, px(box.x + box.width)), Math.max(0, py(box.y)), Math.min(high, py(box.y + box.height))];
         if (r - l < 14 || b - t < 11) continue;
         const words = make("text", { x: (l + r) / 2, y: (t + b) / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "#4c1d95" });
         words.textContent = String(Number(value.toFixed(1))); svg.append(words);
       }
-      const view = element("div", "view"); view.append(frame); pane.append(view, svg);
+      const view = element("div", "view"); view.append(frame); half.append(view, svg);
       const path = []; for (let up = own; up && up !== own.ownerDocument.body; up = up.parentElement) path.unshift([...up.parentElement.children].indexOf(up));
-      node.append(pane);
+      node.append(half);
       return { frame, path, side: index ? "after" : "before", at: { x: side.x, y: side.y, width: side.width, height: side.height } };
     });
-    return { node, panes, n: shown };
+    return { node, panes, n: shown, note };
   }
   function light(colour) { return (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]) / 255; }
   // The colour a thing sits on, itself first.
@@ -1156,8 +1246,7 @@ PASTE THE AFTER HTML HERE
     if (!items.length) return;
     margin.hidden = false;
     const windows = [];
-    // Past a dozen annotations the picture is a list, and close-ups would only make it longer.
-    if (items.length <= 12) for (const item of items) { const made = closeUp(item.note, byNumber, frames); if (made) windows.push({ item, made }); }
+    for (const item of items) { const made = wantsCloseUp(item.note) && closeUp(item.note, byNumber, frames); if (made) windows.push({ item, made }); }
     if (windows.length) {
       // The close-ups share one edge, as near the words as the longest line beside one lets them be.
       const texts = windows.map(({ item, made }) => {
@@ -1179,6 +1268,8 @@ PASTE THE AFTER HTML HERE
       let places = item.anchors.filter((anchor) => anchor.reach).sort((a, b) => a.y - b.y);
       if (!places.length) continue;
       if (item.note.rows.some((row) => !row.text) && places.some(valued)) places = places.filter(valued);
+      // Where one of them was picked for the close-up, the line goes to that one.
+      if (places.some((anchor) => anchor.n === item.note.closeUp)) places = places.filter((anchor) => anchor.n === item.note.closeUp);
       // A place no other callout points at comes first, so two callouts share a dot only when they must, and
       // of those one the line can go in to.
       const fresh = places.filter((anchor) => !taken.has(anchor));
@@ -1194,7 +1285,7 @@ PASTE THE AFTER HTML HERE
       const again = closeUp(entry.item.note, byNumber, frames, entry.item.lead.n);
       if (again) { entry.made.node.replaceWith(again.node); entry.made = again; }
     }
-    if (windows.length) board.windows = windows.map(({ made }) => made);
+    for (const { made } of windows) board.windows.push(made);
     items.sort((a, b) => a.want - b.want);
 
     const spacing = SPACE;

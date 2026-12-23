@@ -64,7 +64,8 @@ def examples(only):
             folder = os.path.join(HERE, "corpus")
             found.append({"id": "corpus/" + item["name"], "group": "corpus", "piece": item.get("about", item["name"]), "kind": "real", "does": item.get("about", ""), "width": item["width"],
                           "before": read(os.path.join(folder, item["before"])), "after": read(os.path.join(folder, item["after"])),
-                          "notes": os.path.join(folder, item["notes"]) if item.get("notes") else None, "options": item.get("options", []), "expect": None})
+                          "notes": os.path.join(folder, item["notes"]) if item.get("notes") else None, "options": item.get("options", []), "expect": None,
+                          "closeUps": item.get("closeUps"), "notShown": item.get("notShown", []), "keeps": item.get("keeps", [])})
     return [example for example in found if not only or any(word in example["id"] for word in only)]
 
 
@@ -232,6 +233,13 @@ def judge(example, seen):
     empty = [callout["name"] + (" is missing a side in its close-up" if not window["filled"] else " has two sides enlarged by different amounts" if not window["alike"] else f" has a close-up whose two sides look the same ({window['apart']:.1f}px apart)")
              for callout, window in close if not window["filled"] or not window["alike"] or (window["spaces"] and window["apart"] < 1.5)]
     if close: out[10] = (not empty, "; ".join(empty))
+    if example.get("closeUps") is not None:
+        drawn, faults = sum(len(callout["windows"]) for callout in seen["callouts"]), []
+        if sorted(seen["closeUps"]) != sorted(example["closeUps"]) or drawn != len(example["closeUps"]): faults.append(f"close-ups of {seen['closeUps']} ({drawn} drawn), and {example['closeUps']} were asked for")
+        if sorted(seen["closeUpsNotShown"]) != sorted(example["notShown"]): faults.append(f"says it could not show {seen['closeUpsNotShown']}, and that is {example['notShown']}")
+        said = " | ".join(" ".join(callout["text"].split()) for callout in seen["callouts"])
+        faults += [f"“{text}” is no longer in the picture" for text in example["keeps"] if text not in said]
+        out[11] = (not faults, "; ".join(faults))
     if example["group"] == "corpus":
         wrong = [callout["name"] for callout in seen["callouts"] if not callout["written"] and any(line["side"] == "before" for line in callout["lines"]) and not re.search(r"removed", callout["text"], re.I)]
         if seen["loose"]: out["unjudged"] = f"principle 7: {len(seen['loose'])} line(s) could not be tied to an annotation"
@@ -283,7 +291,7 @@ def judge(example, seen):
 def selftest(results):
     """Each check must be able to fail. Take a picture that passes, plant one fault in what was read, judge again."""
     def passing(principle, wanted=lambda example: True):
-        return next(((example, seen) for example, seen, verdict in results if example["group"] == "grid" and wanted(example) and verdict.get(principle, (False,))[0]), None)
+        return next(((example, seen) for example, seen, verdict in results if example["group"] == ("corpus" if principle == 11 else "grid") and wanted(example) and verdict.get(principle, (False,))[0]), None)
     fake = lambda **more: dict({"name": "Planted", "text": "Planted · Weight 1 → 2", "rows": [], "kind": "changed", "written": False, "listed": False, "rect": {"left": 0, "top": 0, "right": 1, "bottom": 1}, "lines": [], "windows": []}, **more)
     def plant_missing(example, seen): seen["callouts"] = []; seen["before"]["marked"] = []; seen["after"]["marked"] = []
     def plant_extra(example, seen): seen["callouts"].append(fake())
@@ -306,6 +314,8 @@ def selftest(results):
     def plant_astray(example, seen):
         for callout in seen["callouts"]:
             for window in callout["windows"]: window["shows"] = {"left": -9, "right": -8, "top": -9, "bottom": -8}
+    def plant_unasked(example, seen): seen["closeUps"].append(99)
+    def plant_buried(example, seen): seen["callouts"] = [callout for callout in seen["callouts"] if callout["windows"]]
     plants = [(1, "the annotation and marks are taken away", plant_missing, lambda example: True),
               (2, "an annotation about nothing is added", plant_extra, lambda example: True),
               (2, "an unedited value is listed in the right annotation", plant_row, lambda example: example["kind"].startswith("restyle")),
@@ -318,6 +328,8 @@ def selftest(results):
               (7, "an annotation is put on the before side", plant_before, lambda example: example["kind"] != "remove"),
               (8, "a line fault is reported", plant_line, lambda example: True),
               (10, "the two sides of a close-up look the same", plant_blank, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap")),
+              (11, "a close-up nobody asked for is there", plant_unasked, lambda example: True),
+              (11, "a change loses its annotation with its close-up", plant_buried, lambda example: True),
               (10, "a close-up looks at the wrong place", plant_astray, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap", "border-radius"))]
     ok = True
     for principle, what, plant, wanted in plants:
