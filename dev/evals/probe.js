@@ -18,7 +18,7 @@
     const flat = (text) => String(text || "").replace(/\s+/g, " ").trim();
     const box = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
     const sides = {};
-    for (const frame of board.querySelectorAll("iframe")) {
+    for (const frame of board.querySelectorAll("iframe[data-side]")) {
       const side = frame.dataset.side, inner = frame.contentWindow.document, outer = frame.getBoundingClientRect(), scale = outer.width / frame.offsetWidth;
       // Everything inside a side is measured in that side's own pixels, then put on the page.
       const map = (rect) => ({ left: outer.left + rect.left * scale, top: outer.top + rect.top * scale, right: outer.left + rect.right * scale, bottom: outer.top + rect.bottom * scale });
@@ -59,14 +59,41 @@
     const away = (point, rect) => Math.hypot(Math.max(rect.left - point[0], 0, point[0] - rect.right), Math.max(rect.top - point[1], 0, point[1] - rect.bottom));
 
     const notes = [...document.querySelectorAll(".note")].filter((node) => !node.parentElement.closest(".note"));
+    // What a close-up shows: which part of the after it is on, whether that rendering is there, and whether
+    // anything drawn over it can be seen.
+    const closeUp = (node) => {
+      const frame = node.querySelector("iframe"), outer = node.getBoundingClientRect(), inner = frame.getBoundingClientRect(), zoom = inner.width / frame.offsetWidth;
+      const after = board.querySelector('iframe[data-side="after"]').getBoundingClientRect(), by = after.width / frame.offsetWidth;
+      const on = (from, to, edge) => after[edge] + (from - to) / zoom * by;
+      const drawn = [...node.querySelectorAll("svg path")].map((path) => path.getBoundingClientRect());
+      return { zoom, filled: Boolean(frame.contentWindow.document.body.children.length),
+        shows: { left: on(outer.left, inner.left, "left"), right: on(outer.right, inner.left, "left"), top: on(outer.top, inner.top, "top"), bottom: on(outer.bottom, inner.top, "top") },
+        marks: drawn.filter((rect) => Math.min(rect.right, outer.right) - Math.max(rect.left, outer.left) > 2 && rect.bottom > outer.top + 1 && rect.top < outer.bottom - 1 && rect.width + rect.height > 4).length };
+    };
+    // A colour is shown as a swatch and its code is left out of the words. The code counts as said only when the
+    // swatch beside it is painted that colour.
+    const rgb = (code) => "rgb(" + [1, 3, 5].map((at) => parseInt(code.slice(at, at + 2), 16)).join(", ") + ")";
+    const undo = [];
+    const codes = (node) => {
+      for (const code of node.querySelectorAll(".value .hex")) {
+        if (getComputedStyle(code).display !== "none") continue;
+        const swatch = code.previousElementSibling, style = swatch && getComputedStyle(swatch), painted = style ? style.backgroundColor + " " + style.backgroundImage : "";
+        const said = code.textContent.match(/#[0-9a-f]{6}/gi) || [];
+        if (swatch && swatch.getBoundingClientRect().width >= 8 && said.length && said.every((one) => painted.includes(rgb(one)))) { code.style.display = "inline"; undo.push(() => { code.style.display = ""; }); } else { const text = code.textContent; code.textContent = ""; undo.push(() => { code.textContent = text; }); }
+      }
+    };
     const callouts = notes.map((node) => {
+      const rect = box(node.getBoundingClientRect());
+      codes(node);
       const lead = node.querySelector(".lead");
       const rows = [...node.querySelectorAll(".note-row")].map((row) => ({
         property: flat((row.querySelector(".prop") || {}).textContent), before: flat((row.querySelector(".value.old") || {}).textContent), after: flat((row.querySelector(".value.new") || {}).textContent),
         copy: row.classList.contains("copy"), text: flat(row.textContent) }));
       return { name: flat(lead ? lead.textContent : (node.querySelector(".note-title") || node).textContent), text: flat(node.innerText), rows,
-        kind: node.dataset.kind || "", written: node.dataset.written === "true", listed: Boolean(node.closest(".plain-list")), rect: box(node.getBoundingClientRect()), lines: [] };
+        kind: node.dataset.kind || "", written: node.dataset.written === "true", listed: Boolean(node.closest(".plain-list")), rect, banded: node.classList.contains("callout"), lines: [], windows: [...node.querySelectorAll(".window")].map(closeUp) };
     });
+    // The page is left as it was found.
+    for (const back of undo) back();
     // A line belongs to the annotation one of its ends is nearest to.
     for (const line of lines) {
       let best = null, gap = 24;

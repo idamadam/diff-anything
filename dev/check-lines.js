@@ -32,7 +32,7 @@
       }
     };
     const design = [], own = [], places = {};
-    for (const frame of board.querySelectorAll("iframe")) {
+    for (const frame of board.querySelectorAll("iframe[data-side]")) {
       const box = frame.getBoundingClientRect(), scale = box.width / frame.offsetWidth, side = frame.dataset.side;
       const map = (rect) => ({ left: box.left + rect.left * scale, top: box.top + rect.top * scale, right: box.left + rect.right * scale, bottom: box.top + rect.bottom * scale });
       wordsIn(frame.contentWindow.document.body, map, design, side);
@@ -40,6 +40,7 @@
     }
     const same = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
     for (const node of document.querySelectorAll("figcaption, .note, header")) wordsIn(node, same, own, "page");
+    for (const node of document.querySelectorAll(".window")) own.push({ ...same(node.getBoundingClientRect()), text: "a close-up", tag: "page" });
 
     const lines = [...svg.querySelectorAll("path")].map((path, index) => {
       const points = []; let at = [0, 0];

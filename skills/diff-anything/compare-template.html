@@ -36,7 +36,7 @@ PASTE THE AFTER HTML HERE
   /* One type scale and one ramp of greys. Nothing here reaches into the two renderings. */
   :root { color-scheme: light;
     --ink: #18181b; --ink-2: #3f3f46; --ink-3: #71717a; --ink-4: #a1a1aa; --rule: #e4e4e7;
-    --added: #0f766e; --removed: #b91c1c; --leader: #9d9da6; --dot: #52525b;
+    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff;
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
   body { margin: 0; padding: 32px; background: #fff; color: var(--ink); font: 400 12.5px/19px var(--sans); -webkit-font-smoothing: antialiased; font-kerning: normal; }
@@ -70,19 +70,30 @@ PASTE THE AFTER HTML HERE
   .note-row { display: flex; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
   /* Changed wording is marked on the words themselves, in the picture. */
   .note-row.copy { display: none; }
-  .note-row > .prop { flex: 0 0 96px; color: var(--ink-3); }
+  .note-row > .prop { flex: 0 0 auto; margin-right: 5px; color: var(--ink-3); }
   .note-row .pair, .note-row .value { display: inline-flex; align-items: baseline; }
   /* Two long values do not fit on one line: the new one goes under the old one. */
   .note-row > .pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
-  .note-row .value { gap: 5px; color: var(--ink); }
+  .note-row .value { gap: 5px; color: var(--ink-3); }
   .note-row .value.old { color: var(--ink-3); }
-  .note-row .arrow { margin: 0 6px; color: var(--ink-4); }
+  .note-row .arrow { margin: 0 4px; color: var(--ink-4); }
   .note-row .swatch { align-self: center; flex: none; width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16); }
-  .note-row .hex { font: 400 11.5px/19px var(--mono); }
+  /* Wide enough to see both ends of a gradient. */
+  .note-row .swatch.wide { width: 24px; }
+  /* A colour is its swatch. Its code is said only where two swatches look alike, and is always in the data. */
+  .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }
+  .note-row[data-close] .hex { display: inline; }
   /* Above and below a wide piece a callout is narrow: a value's name takes only the room it needs and a row may wrap. */
   .note.callout .note-row { flex-wrap: wrap; white-space: normal; }
   .note.callout .note-row > .prop { flex: 0 0 auto; margin-right: 8px; }
   .note.callout .note-row .hex { display: none; }
+  /* A close-up of a change in shape or spacing, beside the words about it. */
+  .note.with-window { display: flex; gap: 14px; align-items: flex-start; }
+  .note-text { flex: none; }
+  .window { position: relative; flex: none; overflow: hidden; border-radius: 8px; background: #fff; }
+  .window::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px #e4e4e9; }
+  .window .view, .window svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+  .window iframe { position: absolute; left: 0; top: 0; pointer-events: none; }
   /* A change to something inside the thing a callout is about: one line under it. */
   .note-sub .note-detail, .note-sub .note-rows, .note-sub .note-row { display: inline; }
   .note-sub > span:first-child { white-space: nowrap; }
@@ -2700,7 +2711,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
 (async function () {
   // The page's own measures, in its pixels: the white round the picture, how far under a callout's top its line
   // meets it, the room between two callouts, and how far a line keeps from words and things it does not belong to.
-  const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5;
+  const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 104;
   // Everything painted on a side, as boxes in that side's own pixels: each line of words, and each element with
   // a surface or an edge of its own. Worked out once a side.
   const seen = {};
@@ -2815,6 +2826,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     fit();
     await Promise.all([DiffAnything.settle(before), DiffAnything.settle(after)]);
 
+    const rendering = frames.after.srcdoc || "<!doctype html>" + after.document.documentElement.outerHTML;
     DiffAnything.clear(before); DiffAnything.clear(after);
     const recorded = { before: DiffAnything.record(before), after: DiffAnything.record(after) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: after.innerWidth, height: after.innerHeight });
@@ -2883,6 +2895,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         (result.truncated ? " Page too large: some elements were not compared." : "") +
         (result.missing ? " A written note names a change that is not in this comparison (" + result.missing.join(", ") + "), so it may be incomplete here." : "")
       : "No visible change.";
+
+    if (board.windows) await fillWindows(board.windows, rendering);
 
     // Rects are for drawing; the data an agent reads does without them.
     const boards = [...document.querySelectorAll(".board")];
@@ -3316,9 +3330,18 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         const drop = Math.abs(entry.x - entry.grip) * Math.min(1, (Math.abs(turn - start) - 5) / widest);
         const d = "M" + entry.x + " " + (dot - way * 3.5) + (Math.abs(entry.grip - entry.x) <= 1.5 ? "" : "V" + turn + "L" + entry.grip + " " + (turn - way * drop)) + "V" + start;
         shape("path", { class: "stem", d, "data-n": entry.change.n, "data-side": side });
-        shape("circle", { class: "stem", cx: entry.x, cy: dot, r: 2.75, "data-n": entry.change.n, "data-side": side, "data-open": open });
+        shape("circle", { class: "stem", cx: entry.x, cy: dot, r: 2.5, "data-n": entry.change.n, "data-side": side, "data-open": open });
       }
     }
+  }
+
+  // Two colours a reader could not tell apart as swatches, or one that is not a colour at all.
+  function closeColours(row) {
+    if (!row.color || row.beforeGradient || row.afterGradient) return false;
+    const [a, b] = [row.before, row.after].map((value) => DiffAnything.colourOf(value));
+    if (![a, b].every((colour) => /^#[0-9a-f]{6}/i.test(colour))) return true;
+    const [x, y] = [a, b].map((colour) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)));
+    return Math.hypot(2 * (x[0] - y[0]), 3 * (x[1] - y[1]), x[2] - y[2]) / Math.sqrt(14) < 12;
   }
 
   // One note as it reads in the margin.
@@ -3350,7 +3373,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
           const cell = element("span", "value " + className);
           if (row.text) cell.textContent = "“" + raw + "”";
           else if (gradient) {
-            const swatch = element("span", "swatch"); swatch.style.background = gradient.css;
+            const swatch = element("span", "swatch wide"); swatch.style.background = gradient.css;
             const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
             cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
           }
@@ -3362,6 +3385,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         else if (row.text && !row.after) line.append(value("old", row.before));
         else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
         else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        if (closeColours(row)) line.dataset.close = "true";
         rows.appendChild(line);
       }
       if (rows.childNodes.length) (exact ? detail : node).appendChild(rows);
@@ -3409,7 +3433,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         const value = (className, raw, gradient) => {
           const cell = element("span", "value " + className);
           if (gradient) {
-            const swatch = element("span", "swatch");
+            const swatch = element("span", "swatch wide");
             swatch.style.background = gradient.css;
             const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
             cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
@@ -3424,11 +3448,183 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         const pair = element("span", "pair");
         pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
         line.append(pair);
+        if (closeColours(row)) line.dataset.close = "true";
       }
       rows.appendChild(line);
     }
     if (note.rows.length) node.appendChild(rows);
     return node;
+  }
+
+  // A close-up for a note that is only about shape or spacing: the after side enlarged at the place, the change
+  // shaded on it and a dashed line where the edge was. Everything else reads well enough without one.
+  function closeUp(note, byNumber, frames, lead) {
+    const WIDE = 2;
+    const SHAPE = /^(Radius|Padding|Margin|Gap|Row gap|Column gap|Height|Width|Shadow)$/;
+    const names = new Set(note.rows.map((row) => row.property || note.title));
+    if (note.written || note.kind !== "changed" || (note.inner || []).length || !names.size || ![...names].every((name) => SHAPE.test(name))) return null;
+    const has = (...list) => list.some((name) => names.has(name));
+    const recorded = board.recorded;
+    const number = (value) => parseFloat(value) || 0;
+    const EDGES = ["Top", "Right", "Bottom", "Left"];
+    const measure = (own) => {
+      const view = own.ownerDocument.defaultView, style = view.getComputedStyle(own), box = own.getBoundingClientRect();
+      return { x: box.left, y: box.top, width: box.width, height: box.height,
+        radius: Math.min(/%/.test(style.borderTopRightRadius) ? number(style.borderTopRightRadius) / 100 * box.width : number(style.borderTopRightRadius), box.width / 2, box.height / 2),
+        line: EDGES.map((edge) => number(style["border" + edge + "Width"])), pad: EDGES.map((edge) => number(style["padding" + edge])), margin: EDGES.map((edge) => number(style["margin" + edge])),
+        kids: [...own.children].map((kid) => kid.getBoundingClientRect()).filter((kid) => kid.width > 0 && kid.height > 0) };
+    };
+    // Of several alike it shows the one its line goes to.
+    let now = null, was = null, own = null, shown = null;
+    for (const n of lead === undefined ? note.changes : [lead, ...note.changes]) {
+      const change = byNumber.get(n);
+      const [old, fresh] = change ? [recorded.before.elements.get(change.beforeId), recorded.after.elements.get(change.afterId)] : [];
+      if (!old || !fresh || !old.isConnected || !fresh.isConnected || !change.details.some((detail) => names.has(detail.property))) continue;
+      own = fresh; shown = n; now = measure(fresh); was = measure(old);
+      break;
+    }
+    if (!own || !now.width || !now.height) return null;
+
+    // What to look at, and what to draw over it, in the piece's own pixels.
+    const shade = [], dashes = [];
+    let want = null, keep = null;
+    const [x, y, w, h] = [now.x, now.y, now.width, now.height];
+    const corner = (deep) => { const tall = Math.max(26, deep + 16), wide = tall * 1.5; return { x: x + w - wide + 6, y: y - 6, width: wide, height: tall }; };
+    if (has("Gap", "Row gap", "Column gap") && now.kids.length > 1) {
+      const [a, b] = now.kids, down = b.top >= a.bottom - 1, along = !down && b.left >= a.right - 1;
+      if (!down && !along) return null;
+      for (let at = 1; at < now.kids.length; at += 1) {
+        const [one, two] = [now.kids[at - 1], now.kids[at]];
+        if (down && two.top > one.bottom) shade.push({ x: Math.min(one.left, two.left), y: one.bottom, width: Math.max(one.right, two.right) - Math.min(one.left, two.left), height: two.top - one.bottom });
+        if (along && two.left > one.right) shade.push({ x: one.right, y: Math.min(one.top, two.top), width: two.left - one.right, height: Math.max(one.height, two.height) });
+      }
+      const gap = shade[0]; if (!gap) return null;
+      const tall = down ? Math.max(38, gap.height + 28) : Math.max(36, gap.width * 0.8 + 20);
+      want = { width: tall * WIDE, height: tall, x: down ? gap.x - 5 : gap.x + gap.width / 2 - tall * WIDE / 2, y: gap.y + gap.height / 2 - tall / 2 };
+      // Between two things side by side, level with the smaller one, so both are in view.
+      if (along) { const small = a.height <= b.height ? a : b; want.y = small.top + small.height / 2 - tall / 2; }
+      keep = down ? gap : null;
+    } else if (has("Margin")) {
+      const at = [2, 0, 1, 3].find((side) => Math.abs(now.margin[side] - was.margin[side]) > 0.4);
+      if (at === undefined) return null;
+      const [size, old] = [now.margin[at], was.margin[at]], most = Math.max(size, old, 1);
+      const strip = (deep) => at === 2 ? { x, y: y + h, width: w, height: deep } : at === 0 ? { x, y: y - deep, width: w, height: deep } : at === 1 ? { x: x + w, y, width: deep, height: h } : { x: x - deep, y, width: deep, height: h };
+      if (size > 0) shade.push(strip(size));
+      if (old > 0) dashes.push({ ...strip(old), edge: at });
+      keep = strip(most);
+      const flat = at === 0 || at === 2, tall = flat ? Math.max(38, most + 26) : Math.max(36, most * 0.8 + 20);
+      want = { width: tall * WIDE, height: tall, x: flat ? x - 5 : keep.x + keep.width / 2 - tall * WIDE / 2, y: flat ? keep.y + keep.height / 2 - tall / 2 : y - 6 };
+    } else if (has("Padding")) {
+      const inner = { x: x + now.line[3], y: y + now.line[0], width: w - now.line[1] - now.line[3], height: h - now.line[0] - now.line[2] };
+      const hole = (pad) => ({ x: inner.x + pad[3], y: inner.y + pad[0], width: Math.max(0, inner.width - pad[1] - pad[3]), height: Math.max(0, inner.height - pad[0] - pad[2]) });
+      shade.push({ ...inner, radius: Math.max(0, now.radius - now.line[0]), hole: hole(now.pad) });
+      dashes.push(hole(was.pad));
+      const deep = Math.max(now.pad[0], was.pad[0], now.pad[1], was.pad[1]);
+      want = h < 70 ? { x: x - 6, y: y - 6, width: Math.max(66, (h + 12) * 1.5), height: Math.max(44, h + 12) } : corner(deep);
+    } else if (has("Height", "Width")) {
+      // Anything large shows its own size well enough in the picture.
+      const [wide, tall] = [Math.max(w, was.width), Math.max(h, was.height)];
+      if (wide > 110 || tall > 74) return null;
+      want = { height: Math.max(tall + 14, (wide + 14) / 1.5) }; want.width = want.height * 1.5;
+      want.x = x + wide / 2 - want.width / 2; want.y = y + tall / 2 - want.height / 2;
+      dashes.push({ x, y, width: was.width, height: was.height, radius: was.radius });
+    } else if (has("Radius")) {
+      want = h < 46 ? { x: x + w - (h + 12) * 1.5 + 8, y: y - 6, width: (h + 12) * 1.5, height: h + 12 } : corner(Math.max(now.radius, was.radius));
+      dashes.push({ x: x + now.line[3] / 2, y: y + now.line[0] / 2, width: w - now.line[3], height: h - now.line[0], radius: was.radius });
+    } else return null;
+    if (want.width > 260) return null;
+    // A strip across a wide thing is looked at where its contents start, not at an empty end of it.
+    const start = Math.min(...now.kids.map((kid) => kid.left));
+    if (keep && keep.width > want.width && start < Infinity) want.x = Math.max(x - 5, Math.min(start - 5, x + w - want.width + 5));
+
+    // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
+    const inner = own.ownerDocument, words = [];
+    const walker = inner.createTreeWalker(inner.body, 4);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
+      const range = inner.createRange(); range.selectNodeContents(node);
+      const under = node.parentElement;
+      words.push(...[...range.getClientRects()].filter((box) => box.width > 0 && box.right > want.x && box.left < want.x + want.width).map((box) => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, under })));
+    }
+    // What is typed in a field is not in the page's own text.
+    for (const under of inner.querySelectorAll("input, textarea, select")) {
+      const box = under.getBoundingClientRect(), line = 2;
+      if (box.width > 0 && (under.value || under.placeholder) && box.right > want.x && box.left < want.x + want.width) words.push({ left: box.left + line, right: box.right - line, top: box.top + line, bottom: box.bottom - line, under });
+    }
+    const cut = (at) => words.filter((box) => at > box.top + 1 && at < box.bottom - 1).length;
+    let best = null;
+    for (let move = -18; move <= 12; move += 1) for (let grow = -12; grow <= 20; grow += 1) {
+      const [top, tall] = [want.y + move, want.height + grow];
+      if (tall < 24 || (keep && (top > keep.y - 4 && keep.height < want.height || top + tall < Math.min(keep.y + keep.height + 4, want.y + want.height)))) continue;
+      const cost = (cut(top) + cut(top + tall)) * 60 + Math.abs(move + grow / 2) + Math.abs(grow);
+      if (!best || cost < best.cost) best = { cost, top, tall };
+    }
+    if (best) { want.y = best.top; want.height = best.tall; }
+
+    const zoom = WINDOW / want.width, high = Math.round(want.height * zoom);
+    const node = element("div", "window"); node.style.width = WINDOW + "px"; node.style.height = high + "px"; node.setAttribute("aria-hidden", "true");
+    const view = element("div", "view"), frame = element("iframe");
+    frame.tabIndex = -1; frame.style.width = frames.after.offsetWidth + "px"; frame.style.height = frames.after.offsetHeight + "px";
+    frame.style.transform = "translate(" + (-want.x * zoom) + "px," + (-want.y * zoom) + "px) scale(" + zoom + ")";
+    const ground = groundOf(own), pale = !ground || light(ground) > 0.72;
+    view.appendChild(frame);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const add = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); svg.appendChild(made); };
+    // Words that run out of the window fade in to what they sit on instead of stopping mid letter.
+    words.forEach((box) => {
+      if (box.bottom <= want.y || box.top >= want.y + want.height) return;
+      const colour = groundOf(box.under) || [255, 255, 255];
+      for (const right of [true, false]) {
+        if (right ? box.right <= want.x + want.width + 1 : box.left >= want.x - 1) continue;
+        const id = "fade" + (closeUp.count = (closeUp.count || 0) + 1);
+        const fade = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient"); fade.id = id;
+        for (const [offset, opacity] of right ? [[0, 0], [1, 1]] : [[0, 1], [1, 0]]) { const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop"); stop.setAttribute("offset", offset); stop.setAttribute("stop-color", "rgb(" + colour.slice(0, 3).join(",") + ")"); stop.setAttribute("stop-opacity", opacity); fade.appendChild(stop); }
+        svg.appendChild(fade);
+        add("rect", { x: right ? WINDOW - 26 : 0, y: (box.top - want.y) * zoom, width: 26, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" });
+      }
+    });
+    const [px, py] = [(at) => ((at - want.x) * zoom).toFixed(1), (at) => ((at - want.y) * zoom).toFixed(1)];
+    const onOwn = has("Padding", "Height", "Width") && !has("Gap", "Row gap", "Column gap", "Margin");
+    const ink = onOwn && !pale ? "#fff" : getComputedStyle(document.documentElement).getPropertyValue("--shape").trim();
+    const round = (box, reverse) => {
+      const [l, t, r, b] = [Number(px(box.x)), Number(py(box.y)), Number(px(box.x + box.width)), Number(py(box.y + box.height))], q = Math.min(box.radius || 0, box.width / 2, box.height / 2) * zoom;
+      return "M" + (l + q) + " " + t + "H" + (r - q) + "A" + q + " " + q + " 0 0 1 " + r + " " + (t + q) + "V" + (b - q) + "A" + q + " " + q + " 0 0 1 " + (r - q) + " " + b + "H" + (l + q) + "A" + q + " " + q + " 0 0 1 " + l + " " + (b - q) + "V" + (t + q) + "A" + q + " " + q + " 0 0 1 " + (l + q) + " " + t + "Z";
+    };
+    for (const box of shade) add("path", { d: round(box) + (box.hole ? round(box.hole) : ""), "fill-rule": "evenodd", fill: ink, "fill-opacity": ink === "#fff" ? 0.28 : 0.16 });
+    for (const box of dashes) {
+      // Where a margin ended is one line across; anything else is the outline of what was there.
+      const d = box.edge === undefined ? round(box) : box.edge === 2 ? "M" + px(box.x) + " " + py(box.y + box.height) + "H" + px(box.x + box.width) : box.edge === 0 ? "M" + px(box.x) + " " + py(box.y) + "H" + px(box.x + box.width)
+        : "M" + px(box.edge === 1 ? box.x + box.width : box.x) + " " + py(box.y) + "V" + py(box.y + box.height);
+      add("path", { d, fill: "none", stroke: ink, "stroke-width": 1.25, "stroke-dasharray": "3 3" });
+    }
+    node.append(view, svg);
+    // The same element in the copy, found by its place in the page.
+    const path = []; for (let at = own; at && at !== inner.body; at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at));
+    return { node, frame, path, n: shown, at: { x, y, width: w, height: h } };
+  }
+  function light(colour) { return (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]) / 255; }
+  // The colour a thing sits on, itself first.
+  function groundOf(own) {
+    for (let at = own; at; at = at.parentElement) {
+      const style = at.ownerDocument.defaultView.getComputedStyle(at);
+      const stop = style.backgroundImage !== "none" && /rgba?\(([^)]+)\)/.exec(style.backgroundImage);
+      const parts = (stop ? stop[1] : style.backgroundColor.replace(/^rgba?\(|\)$/g, "")).split(/[ ,/]+/).map(Number);
+      if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite) && (parts.length < 4 || parts[3] > 0.5)) return parts;
+    }
+    return null;
+  }
+  // Puts the after rendering in every close-up. One that did not come out the same as the after is taken away.
+  async function fillWindows(windows, source) {
+    await Promise.all(windows.map(async ({ node, frame, path, at }) => {
+      const loaded = new Promise((done) => { const ready = () => { if (frame.contentWindow.location.href !== "about:srcdoc") return; frame.removeEventListener("load", ready); done(); }; frame.addEventListener("load", ready); });
+      frame.srcdoc = source;
+      await loaded;
+      await DiffAnything.settle(frame.contentWindow);
+      let twin = frame.contentWindow.document.body;
+      for (const index of path) twin = twin && twin.children[index];
+      const box = twin && twin.getBoundingClientRect();
+      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) node.remove();
+    }));
   }
 
   // Notes sit in a column beside the frames, each level with what it is
@@ -3513,6 +3709,20 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     }
     if (!items.length) return;
     margin.hidden = false;
+    const windows = [];
+    // Past a dozen annotations the picture is a list, and close-ups would only make it longer.
+    if (items.length <= 12) for (const item of items) { const made = closeUp(item.note, byNumber, frames); if (made) windows.push({ item, made }); }
+    if (windows.length) {
+      // The close-ups share one edge, as near the words as the longest line beside one lets them be.
+      const texts = windows.map(({ item, made }) => {
+        const text = element("div", "note-text"); text.append(...item.node.childNodes);
+        item.node.classList.add("with-window"); item.node.append(text, made.node);
+        return text;
+      });
+      const most = settings.margin - WINDOW - 14;
+      const wide = Math.min(most, Math.max(...texts.map((text) => { text.style.width = "max-content"; return Math.ceil(text.getBoundingClientRect().width); })));
+      for (const text of texts) text.style.width = wide + "px";
+    }
     items.sort((a, b) => a.want - b.want);
     // A callout about several places attaches to the first of them it can sit level with. Where it lists
     // values, that is a place those values are of: wording that changed is already marked on its own words.
@@ -3533,6 +3743,12 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       item.want = item.lead.y;
       free = Math.max(free, item.want - LEVEL) + item.node.offsetHeight + SPACE;
     }
+    for (const entry of windows) {
+      if (!entry.item.lead || entry.item.lead.n === entry.made.n) continue;
+      const again = closeUp(entry.item.note, byNumber, frames, entry.item.lead.n);
+      if (again) { entry.made.node.replaceWith(again.node); entry.made = again; }
+    }
+    if (windows.length) board.windows = windows.map(({ made }) => made);
     items.sort((a, b) => a.want - b.want);
 
     const spacing = SPACE;
@@ -3598,7 +3814,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const { open, side, n } = item.lead;
       const [out, end, across] = [item.lead.edge + 8, left - 8, Math.abs(item.to - item.from) * slope];
       const dot = open ? item.lead.x + 5 : out, turn = out + 8 + (item.rank || 0) * step;
-      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.75, "data-n": n, "data-side": side, "data-open": open }));
+      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, "data-side": side, "data-open": open }));
       item.lead.drawn = true;
       lines.appendChild(shape("path", { "data-n": n, "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
     }

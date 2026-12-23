@@ -1,6 +1,6 @@
 # Evals
 
-What the skill promises, written as nine principles, and how often it keeps
+What the skill promises, written as ten principles, and how often it keeps
 each one across many examples.
 
 ```
@@ -20,7 +20,7 @@ Chrome.
 | --- | --- |
 | `principles/` | One file a principle: what it claims, why it matters, when it holds, which examples it is scored on, and what it does not cover. Start here. |
 | `pieces/` | Base designs, each with a list of single edits (`edits.json`). An edit says in a sentence what it does, the text it changes in the piece, and what the picture should then show. Every piece × edit is one example, and what changed is known exactly because the edit made it. |
-| `corpus/` | Real before and after pairs with several changes each: interfaces, a contract, a recipe, a calendar, charts. Nobody wrote down what changed in them, so only the principles that hold for any picture are scored on them (5, 7 and 8). |
+| `corpus/` | Real before and after pairs with several changes each: interfaces, a contract, a recipe, a calendar, charts. Nobody wrote down what changed in them, so only the principles that hold for any picture are scored on them (5, 7, 8 and 10). |
 | `probe.js` | Reads a finished picture: each annotation, where its line goes, which words are marked. It decides nothing. |
 | `run.py` | Draws every example with the skill, reads it with the probe, and judges each principle. |
 | `by-eye.md` | Design decisions that no script checks. |
