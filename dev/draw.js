@@ -607,6 +607,12 @@ function extraDetails(beforeElement, afterElement, beforeRect, afterRect, parent
       if ((wroteA[property] || "") === (wroteB[property] || "") || Math.abs(beforeRect[axis] - afterRect[axis]) < 1) continue;
       details.push({ property: name, before: wroteA[property] || "not set", after: wroteB[property] || "not set" });
     }
+    // The engine looks at a margin when the element itself moves, so the space under or after something,
+    // which moves only its neighbours, is found here. Written values decide: a margin in em follows the type.
+    const edges = ["margin-top", "margin-right", "margin-bottom", "margin-left"];
+    const [spaceA, spaceB] = [authored(beforeElement, edges), authored(afterElement, edges)];
+    const zero = (value) => (!value || /^0[a-z%]*$/.test(value) ? "0" : value);
+    if (a.margin !== b.margin && edges.some((edge) => zero(spaceA[edge]) !== zero(spaceB[edge]) && spaceA[edge] !== "auto" && spaceB[edge] !== "auto")) details.push(changedPart({ property: "Margin", before: a.margin, after: b.margin }));
     // A shape in a drawing is as large as its own numbers make it. Words and groups are as large as what is in them.
     if (beforeElement.ownerSVGElement && afterElement.ownerSVGElement && !/^(text|tspan|g|a|svg)$/i.test(afterElement.tagName)) {
       for (const [axis, name] of [["width", "Width"], ["height", "Height"]]) {
@@ -818,7 +824,7 @@ function diff(before, after, viewport) {
     const moves = findMoves(before, after, pairs);
     const [recordB, recordA] = [new Map(before.records.map((item) => [item.id, item])), new Map(after.records.map((item) => [item.id, item]))];
     const byAfter = new Map(changes.filter((change) => change.afterId).map((change) => [change.afterId, change]));
-    const layoutNames = [...BOX_EXTRAS, ...SIZE_EXTRAS].map((item) => item[1]);
+    const layoutNames = [...BOX_EXTRAS, ...SIZE_EXTRAS].map((item) => item[1]).concat("Margin");
     for (const [bId, aId] of pairs.size <= 4000 ? pairs : []) {
       const [beforeElement, afterElement] = [liveB(bId), liveA(aId)];
       if (!beforeElement || !afterElement) continue;
@@ -826,8 +832,9 @@ function diff(before, after, viewport) {
       const extra = extraDetails(beforeElement, afterElement, b.rect, a.rect, [liveB(b.parentId), liveA(a.parentId)]);
       extra.push(...visualDetails(beforeElement, afterElement));
       const move = moves.get(aId);
-      if (!extra.length && !move) continue;
       let change = byAfter.get(aId);
+      if (change && change.details.some((detail) => detail.property === "Margin")) extra.splice(0, extra.length, ...extra.filter((detail) => detail.property !== "Margin"));
+      if (!extra.length && !move) continue;
       if (!change) {
         change = { n: 0, kind: move || extra.some((detail) => layoutNames.includes(detail.property)) ? "layout" : "appearance", label: move ? "Moved" : "Changed", details: [],
           before: describeElement(before, bId), after: describeElement(after, aId), beforeId: bId, afterId: aId, beforeRect: b.rect, afterRect: a.rect };
