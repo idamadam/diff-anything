@@ -1,0 +1,17 @@
+{
+  "piece": "Plan card",
+  "width": 380,
+  "edits": [
+    {"name": "shadow-heavier", "kind": "describe", "does": "The card’s shadow gets much heavier", "change": [["0 1px 2px rgba(0, 0, 0, 0.05)", "0 12px 32px rgba(0, 0, 0, 0.35)"]], "expect": [{"is": "says", "before": ".card", "after": ".card", "says": "Shadow 1 / 2, 5% ?→ ?12 / 32, 35%"}]},
+    {"name": "border-dashed", "kind": "describe", "does": "The card’s border goes from solid to dashed", "change": [["2px solid #c7d2fe", "2px dashed #c7d2fe"]], "expect": [{"is": "says", "before": ".card", "after": ".card", "says": "Border style solid ?→ ?dashed"}]},
+    {"name": "gradient-other-end", "kind": "describe", "does": "The button’s gradient ends in pink, not purple", "change": [["#4338ca, #7c3aed", "#4338ca, #ec4899"]], "expect": [{"is": "says", "before": ".btn", "after": ".btn", "says": "Background.*7c3aed.*→.*ec4899"}]},
+    {"name": "photo-grey", "kind": "describe", "does": "The photo loses its colour", "change": [["background: #f87171; }", "background: #f87171; filter: grayscale(1); }"]], "expect": [{"is": "says", "before": ".photo", "after": ".photo", "says": "Filter none ?→ ?grayscale"}]},
+    {"name": "photo-clipped", "kind": "describe", "does": "The photo is clipped to a small circle", "change": [["background: #f87171; }", "background: #f87171; clip-path: circle(30%); }"]], "expect": [{"is": "says", "before": ".photo", "after": ".photo", "says": "Clip none ?→ ?circle"}]},
+    {"name": "label-asterisk", "kind": "describe", "does": "The style sheet adds an asterisk after “Seats”", "change": [["  input {", "  .seats::after { content: \" *\"; color: #dc2626; }\n  input {"]], "expect": [{"is": "says", "before": ".seats", "after": ".seats", "says": "Drawn after it none ?→ ?“\\*”"}]},
+    {"name": "placeholder", "kind": "describe", "does": "The placeholder is reworded", "change": [["How many seats?", "Number of people"]], "expect": [{"is": "says", "before": "input", "after": "input", "says": "Placeholder “How many seats\\?” ?→ ?“Number of people”"}]},
+    {"name": "chip-turned", "kind": "describe", "does": "The chip is turned 8 degrees", "change": [["font-size: 12px; }", "font-size: 12px; transform: rotate(-8deg); }"]], "expect": [{"is": "says", "before": ".chip", "after": ".chip", "says": "Rotation 0° ?→ ?-8°"}]},
+    {"name": "chip-nudged", "kind": "describe", "does": "The chip is nudged up by 6", "change": [["font-size: 12px; }", "font-size: 12px; transform: translateY(-6px); }"]], "expect": [{"is": "says", "before": ".chip", "after": ".chip", "says": "Nudged in place ?→ ?6 up"}]},
+    {"name": "chip-nudged-by-translate", "kind": "describe", "does": "The chip is nudged up by 6, with the translate property", "change": [["font-size: 12px; }", "font-size: 12px; translate: 0 -6px; }"]], "expect": [{"is": "says", "before": ".chip", "after": ".chip", "says": "Nudged in place ?→ ?6 up"}]},
+    {"name": "chip-text-shadow", "kind": "describe", "does": "The chip’s words get a shadow, which has no name of its own", "change": [["font-size: 12px; }", "font-size: 12px; text-shadow: 0 2px 2px #4338ca; }"]], "expect": [{"is": "says", "before": ".chip", "after": ".chip", "says": "changed"}]}
+  ]
+}

@@ -11,12 +11,16 @@ and it is the only part that needs Node.
 | `../skills/diff-anything/compare-template.html` (the page) | `compare-page.html` with the engine put inside it | `node dev/build-template.mjs` |
 
 `diff-anything.js` is Critter's engine, not a copy written by hand, so do not
-edit it. After Critter's diff changes, run `build-kit.mjs`. It reads the
+edit it by hand. After Critter's diff changes, run `build-kit.mjs`. It reads the
 built CLI (`npm run build` there first), fails if the build is older than
 the source, and rebuilds the template too.
 
 The Critter CLI source is not public yet, so only its author can run
 `build-kit.mjs`. Everything else here can be changed and rebuilt by anyone.
+
+The drawing layer does not come from Critter. After editing `draw.js`, run
+`node dev/build-draw.mjs`, which puts it into the engine file and rebuilds
+the template. It needs nothing but Node.
 
 The page's layout and wording live in `compare-page.html`. After editing
 it, run `build-template.mjs`.

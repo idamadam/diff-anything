@@ -180,6 +180,9 @@ def match(seen, index, want):
     if kind == "marked":
         ok = bool(words["before"] or words["after"] or pointing)
         return dict(found, ok=ok, why="" if ok else "nothing marks this place")
+    if kind == "says":
+        hits = [number for number in pointing if said(number, want["says"])]
+        return dict(found, ok=bool(hits), why="" if hits else f"no annotation here says {want['says']}" + (": " + " | ".join(seen["callouts"][number]["text"] for number in pointing) if pointing else ""))
     if kind == "removed":
         ok = any(said(number, r"removed") and points_at(seen, seen["callouts"][number], "before", spots["before"]) for number in pointing) or bool(words["before"])
         return dict(found, ok=ok, why="" if ok else "nothing on the before side says this was removed")
