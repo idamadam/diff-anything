@@ -322,5 +322,19 @@
   "keeps": [
    "Moved from Q3 to Q2"
   ]
+ },
+ {
+  "name": "close-ups-prose",
+  "about": "The contract clause, with a close-up picked for every reworded paragraph",
+  "width": 560,
+  "before": "../../../examples/contract-before.html",
+  "after": "../../../examples/contract-after.html",
+  "notes": "close-ups-prose-notes.json",
+  "closeUps": [
+   1,
+   2,
+   3,
+   4
+  ]
  }
 ]

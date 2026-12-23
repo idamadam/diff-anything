@@ -955,7 +955,7 @@ PASTE THE AFTER HTML HERE
         kids: [...own.children].map((kid) => kid.getBoundingClientRect()).filter((kid) => kid.width > 0 && kid.height > 0) };
     };
     // Of several alike it shows the one its line goes to.
-    let sides = null, shown = null;
+    let sides = null, shown = null, reworded = false;
     const picked = typeof note.closeUp === "number" ? [note.closeUp] : [];
     for (const n of [...picked, ...(lead === undefined ? [] : [lead]), ...note.changes]) {
       const change = byNumber.get(n);
@@ -964,7 +964,7 @@ PASTE THE AFTER HTML HERE
       // One that was picked is shown for whatever changed on it. Of the rest, one that has the note's change on itself.
       if (note.closeUp) names = new Set(change.details.map((detail) => detail.property));
       else if (!change.details.some((detail) => names.has(detail.property))) continue;
-      sides = [measure(old), measure(fresh)]; shown = n;
+      sides = [measure(old), measure(fresh)]; shown = n; reworded = change.details.some((detail) => detail.property === "Text");
       break;
     }
     if (!sides || sides.some((side) => !side.width || !side.height)) return null;
@@ -1000,26 +1000,51 @@ PASTE THE AFTER HTML HERE
       const focus = sides.map((side) => {
         const { own } = side, style = own.ownerDocument.defaultView.getComputedStyle(own), box = { x: side.x, y: side.y, width: side.width, height: side.height };
         const clear = /^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) && style.backgroundImage === "none" && !side.line.some(Boolean) && style.boxShadow === "none";
-        if (own.ownerSVGElement || !clear || !own.textContent.trim()) return box;
+        if (own.ownerSVGElement || !clear || !own.textContent.trim()) return { ...box, solid: true };
         const range = own.ownerDocument.createRange(); range.selectNodeContents(own); const words = range.getBoundingClientRect();
         return words.width ? { x: words.left, y: words.top, width: words.width, height: words.height } : box;
       });
       const [wide, tall] = [Math.max(...focus.map((box) => box.width)), Math.max(...focus.map((box) => box.height))];
       // Something long is shown before above after, so its words can be read; anything else side by side.
       stacked = wide > tall * 2.2 && wide > 44; pane = stacked ? room : room / 2;
-      const most = stacked ? 140 : 76, whole = wide + 10 <= most;
+      // A few pixels too long is shown whole, a little smaller.
+      const most = stacked ? (wide + 10 <= 176 ? 176 : 140) : 76, whole = wide + 10 <= most;
       size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 20)) };
       size.height = Math.min(Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)), stacked ? 48 : 70);
+      // Where the first words that changed are on each side: the first line of marks.
+      const marked = focus.map((box, index) => {
+        if (!reworded) return null;
+        const marks = [...frames[index ? "after" : "before"].contentWindow.document.querySelectorAll("#critter-change-islands .critter-annotation")].map((mark) => mark.getBoundingClientRect())
+          .filter((mark) => mark.width > 0 && mark.height > 4 && mark.left >= box.x - 3 && mark.right <= box.x + box.width + 3 && mark.top >= box.y - 4 && mark.bottom <= box.y + box.height + 6);
+        if (!marks.length) return null;
+        const top = Math.min(...marks.map((mark) => mark.top)), row = marks.filter((mark) => mark.top < top + mark.height / 2).sort((a, b) => a.left - b.left);
+        const right = Math.max(...row.map((mark) => mark.right));
+        return { left: row[0].left, right: right - row[0].left < size.width - 48 ? right : Math.min(row[0].right, row[0].left + size.width - 48), top, height: row[0].height };
+      });
+      // A passage of several lines is shown at the line where its words first changed.
+      const line = Math.max(0, ...marked.map((mark) => (mark ? mark.height : 0))), lines = stacked && marked.every(Boolean) && sides.some(({ own }) => {
+        const range = own.ownerDocument.createRange(); range.selectNodeContents(own);
+        return range.getBoundingClientRect().height > line * 1.8;
+      });
+      if (lines) size.height = line + 6;
       const low = tall + 10 <= size.height + 0.5;
-      at = focus.map((box) => {
+      at = focus.map((box, index) => {
         // Too long to show whole: the part with the words on it.
-        let x = box.x + box.width / 2 - size.width / 2;
+        // Bare words start level with each other. A thing with a surface sits in the middle.
+        let x = box.solid ? box.x + box.width / 2 - size.width / 2 : box.x - 5;
         if (!whole) {
-          const own = sides[focus.indexOf(box)].own, range = own.ownerDocument.createRange(); range.selectNodeContents(own);
+          const own = sides[index].own, range = own.ownerDocument.createRange(); range.selectNodeContents(own);
           const words = own.textContent.trim() && stacked ? range.getBoundingClientRect() : null;
           x = words && words.width ? Math.max(box.x - 5, Math.min(words.left + words.width / 2 - size.width / 2, box.x + box.width + 5 - size.width)) : box.x - 5;
+          if (marked[index]) {
+            // The words that changed are what it is for, so they are in view, clear of where the ends fade.
+            const { left, right } = marked[index];
+            if (lines) x = Math.max(box.x - 5, Math.min((left + right) / 2 - size.width / 2, box.x + box.width + 5 - size.width));
+            if (right > x + size.width - 24) x = Math.min(right + 24, box.x + box.width + 5) - size.width;
+            if (left < x + 24) x = Math.max(left - 24, box.x - 5);
+          }
         }
-        return { x, y: low ? box.y + box.height / 2 - size.height / 2 : box.y - 5 };
+        return { x, y: lines ? marked[index].top + marked[index].height / 2 - size.height / 2 : low ? box.y + box.height / 2 - size.height / 2 : box.y - 5 };
       });
     };
     if (plain) look();
@@ -1067,7 +1092,7 @@ PASTE THE AFTER HTML HERE
       at = sides.map((side) => ({ x: side.x - 4, y: side.y - 4 }));
     } else if (note.closeUp) look();
     else return null;
-    if (size.width > 150 || size.height > 150) return null;
+    if (size.width > 180 || size.height > 150) return null;
 
     // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
     const words = sides.map(({ own }, index) => {
@@ -1097,7 +1122,7 @@ PASTE THE AFTER HTML HERE
     }
 
     const zoom = pane / size.width, high = Math.round(size.height * zoom);
-    const node = element("div", "window"); node.style.width = room + "px"; node.style.height = high * (stacked ? 2 : 1) + "px"; node.setAttribute("aria-hidden", "true");
+    const node = element("div", "window"); node.style.width = room + "px"; node.style.height = high * (stacked ? 2 : 1) + "px"; node.setAttribute("aria-hidden", "true"); node.dataset.change = shown;
     if (stacked) node.dataset.stacked = "true";
     const make = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); return made; };
     const panes = sides.map((side, index) => {
@@ -1133,7 +1158,7 @@ PASTE THE AFTER HTML HERE
       const view = element("div", "view"); view.append(frame); half.append(view, svg);
       const path = []; for (let up = own; up && up !== own.ownerDocument.body; up = up.parentElement) path.unshift([...up.parentElement.children].indexOf(up));
       node.append(half);
-      return { frame, path, side: index ? "after" : "before", at: { x: side.x, y: side.y, width: side.width, height: side.height } };
+      return { frame, path, reworded, side: index ? "after" : "before", at: { x: side.x, y: side.y, width: side.width, height: side.height } };
     });
     return { node, panes, n: shown, note };
   }
@@ -1150,7 +1175,7 @@ PASTE THE AFTER HTML HERE
   }
   // Puts the two renderings in every close-up. One that did not come out the same as its side is taken away.
   async function fillWindows(windows, renderings) {
-    await Promise.all(windows.flatMap(({ node, panes }) => panes.map(async ({ frame, path, side, at }) => {
+    await Promise.all(windows.flatMap(({ node, panes }) => panes.map(async ({ frame, path, side, at, reworded }) => {
       const loaded = new Promise((done) => { const ready = () => { if (frame.contentWindow.location.href !== "about:srcdoc") return; frame.removeEventListener("load", ready); done(); }; frame.addEventListener("load", ready); });
       frame.srcdoc = renderings[side];
       await loaded;
@@ -1158,7 +1183,18 @@ PASTE THE AFTER HTML HERE
       let twin = frame.contentWindow.document.body;
       for (const index of path) twin = twin && twin.children[index];
       const box = twin && twin.getBoundingClientRect();
-      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) node.dataset.wrong = "true";
+      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) { node.dataset.wrong = "true"; return; }
+      // Its changed words are struck and underlined here as they are in the picture. Only its own: the marks of
+      // another change that happens to be in view would read as part of this one.
+      const marks = reworded && board.frames[side].contentWindow.document.getElementById("critter-change-islands");
+      if (!marks) return;
+      const page = frame.contentWindow.document, copy = page.importNode(marks, true);
+      page.documentElement.appendChild(copy);
+      for (const mark of copy.querySelectorAll(".critter-wash")) mark.remove();
+      for (const mark of copy.querySelectorAll(".critter-annotation")) {
+        const place = mark.getBoundingClientRect(), [x, y] = [place.left + place.width / 2, place.top + place.height / 2];
+        if (x < box.left - 2 || x > box.right + 2 || y < box.top - 2 || y > box.bottom + 2) mark.remove();
+      }
     })));
     for (const { node } of windows) if (node.dataset.wrong) node.remove();
   }

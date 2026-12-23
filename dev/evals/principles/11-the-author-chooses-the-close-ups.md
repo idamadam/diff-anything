@@ -8,8 +8,8 @@ emphasis: it must never be a way for a change to go unmentioned.
 others, one that could not be drawn is reported in the data, and the values
 of every change named in the example's `keeps` are still in the picture.
 
-**Examples.** The four `close-ups-` examples in `corpus/`: two picked with
-words, all turned off, one turned off with nothing written, and one picked
-on a wide piece.
+**Examples.** The five `close-ups-` examples in `corpus/`: two picked with
+words, all turned off, one turned off with nothing written, one picked on a
+wide piece, and four on paragraphs of a contract.
 
 **Does not cover.** Whether the ones picked were the right ones.

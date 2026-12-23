@@ -33,7 +33,8 @@ at reading size. The only thing that varies is where they go.
   on an annotation you wrote, or where there are more than twelve
   annotations, unless a note asks for it with `closeUp`. One that is asked
   for can be of any change. Something long, like a button, is shown before
-  above after. On a wide piece it goes under the words.
+  above after. Changed words are struck and underlined in it as in the
+  picture. On a wide piece it goes under the words.
 - Colours are shown as swatches. The code is written out only where the two
   look nearly the same. The exact values are always in the data.
 - A note of yours that covers both something removed and something added

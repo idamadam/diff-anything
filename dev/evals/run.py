@@ -232,6 +232,10 @@ def judge(example, seen):
     close = [(callout, window) for callout in seen["callouts"] for window in callout.get("windows", [])]
     empty = [callout["name"] + (" is missing a side in its close-up" if not window["filled"] else " has two sides enlarged by different amounts" if not window["alike"] else f" has a close-up whose two sides look the same ({window['apart']:.1f}px apart)")
              for callout, window in close if not window["filled"] or not window["alike"] or (window["spaces"] and window["apart"] < 1.5)]
+    # Words that changed are marked in a close-up as they are in the picture, and nothing is marked where none did.
+    reworded = {change["n"] for change in seen["changes"] if any(detail["property"] == "Text" for detail in change["details"])}
+    empty += [callout["name"] + (" has changed words that its close-up does not mark" if window["n"] in reworded else " has words marked in its close-up that are not its own")
+              for callout, window in close if window["filled"] and bool(window["struck"]) != (window["n"] in reworded)]
     if close: out[10] = (not empty, "; ".join(empty))
     if example.get("closeUps") is not None:
         drawn, faults = sum(len(callout["windows"]) for callout in seen["callouts"]), []
