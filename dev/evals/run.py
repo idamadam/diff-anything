@@ -122,6 +122,9 @@ def same_value(shown, wanted):
     return shown == wanted or (not wanted.startswith("#") and wanted in numbers(shown))
 
 
+def overlaps(a, b): return a["left"] < b["right"] and b["left"] < a["right"] and a["top"] < b["bottom"] and b["top"] < a["bottom"]
+
+
 def area(rect): return max(0, rect["right"] - rect["left"]) * max(0, rect["bottom"] - rect["top"])
 
 
@@ -225,6 +228,10 @@ def judge(example, seen):
     out[8] = (not seen["line_faults"], "; ".join(seen["line_faults"]))
     bad = code_words(seen)
     out[5] = (not bad, "named: " + "; ".join(bad))
+    close = [(callout, window) for callout in seen["callouts"] for window in callout.get("windows", [])]
+    empty = [callout["name"] + (" is missing a side in its close-up" if not window["filled"] else " has two sides enlarged by different amounts" if not window["alike"] else f" has a close-up whose two sides look the same ({window['apart']:.1f}px apart)")
+             for callout, window in close if not window["filled"] or not window["alike"] or (window["spaces"] and window["apart"] < 1.5)]
+    if close: out[10] = (not empty, "; ".join(empty))
     if example["group"] == "corpus":
         wrong = [callout["name"] for callout in seen["callouts"] if not callout["written"] and any(line["side"] == "before" for line in callout["lines"]) and not re.search(r"removed", callout["text"], re.I)]
         if seen["loose"]: out["unjudged"] = f"principle 7: {len(seen['loose'])} line(s) could not be tied to an annotation"
@@ -250,6 +257,15 @@ def judge(example, seen):
         if want["is"] == "values" and want.get("alike", 1) > 1:
             times = len(item.get("hits", []))
             out[3] = (times == 1, "not said at all" if not times else f"said {times} times: " + " | ".join(seen["callouts"][number]["text"] for number in item["hits"]))
+    # A change of shape or spacing, said beside the picture, has a close-up that is on the thing that was edited.
+    for want, item in zip(example["expect"], found):
+        if want["is"] != "values" or want["css"] not in ("padding", "gap", "border-radius"): continue
+        for number in item.get("hits", []):
+            callout = seen["callouts"][number]
+            if callout["written"] or callout["listed"] or callout.get("banded"): continue
+            on = [window for window in callout["windows"] if any(overlaps(window["shows"], spot) for spot in item["spots"]["after"] or [seen["after"]["places"][line["n"]] for line in callout["lines"] if line["n"] in seen["after"]["places"]])]
+            if not on: out[10] = (False, f"{callout['name']} " + ("has a close-up of somewhere else" if callout["windows"] else "has no close-up"))
+            elif 10 not in out: out[10] = (True, "")
     if example["kind"] == "reword":
         noted = [seen["callouts"][number]["text"] for item in found for number in item["callouts"]]
         marked = all(item["ok"] for item in found)
@@ -268,7 +284,7 @@ def selftest(results):
     """Each check must be able to fail. Take a picture that passes, plant one fault in what was read, judge again."""
     def passing(principle, wanted=lambda example: True):
         return next(((example, seen) for example, seen, verdict in results if example["group"] == "grid" and wanted(example) and verdict.get(principle, (False,))[0]), None)
-    fake = lambda **more: dict({"name": "Planted", "text": "Planted · Weight 1 → 2", "rows": [], "kind": "changed", "written": False, "listed": False, "rect": {"left": 0, "top": 0, "right": 1, "bottom": 1}, "lines": []}, **more)
+    fake = lambda **more: dict({"name": "Planted", "text": "Planted · Weight 1 → 2", "rows": [], "kind": "changed", "written": False, "listed": False, "rect": {"left": 0, "top": 0, "right": 1, "bottom": 1}, "lines": [], "windows": []}, **more)
     def plant_missing(example, seen): seen["callouts"] = []; seen["before"]["marked"] = []; seen["after"]["marked"] = []
     def plant_extra(example, seen): seen["callouts"].append(fake())
     def plant_twice(example, seen): seen["callouts"] += [copy.deepcopy(callout) for callout in seen["callouts"] if callout["rows"]]
@@ -284,6 +300,12 @@ def selftest(results):
         seen["callouts"].append(fake(lines=[{"n": "planted", "side": "after"}], text="Planted · Reworded"))
     def plant_before(example, seen): seen["callouts"].append(fake(lines=[{"n": "planted", "side": "before"}]))
     def plant_line(example, seen): seen["line_faults"] = ["words: planted"]
+    def plant_blank(example, seen):
+        for callout in seen["callouts"]:
+            for window in callout["windows"]: window["apart"] = 0
+    def plant_astray(example, seen):
+        for callout in seen["callouts"]:
+            for window in callout["windows"]: window["shows"] = {"left": -9, "right": -8, "top": -9, "bottom": -8}
     plants = [(1, "the annotation and marks are taken away", plant_missing, lambda example: True),
               (2, "an annotation about nothing is added", plant_extra, lambda example: True),
               (2, "an unedited value is listed in the right annotation", plant_row, lambda example: example["kind"].startswith("restyle")),
@@ -294,7 +316,9 @@ def selftest(results):
               (5, "a name is swapped for a code name", plant_code, lambda example: example["kind"].startswith("restyle")),
               (6, "the reworded text is given an annotation", plant_note, lambda example: example["kind"] == "reword"),
               (7, "an annotation is put on the before side", plant_before, lambda example: example["kind"] != "remove"),
-              (8, "a line fault is reported", plant_line, lambda example: True)]
+              (8, "a line fault is reported", plant_line, lambda example: True),
+              (10, "the two sides of a close-up look the same", plant_blank, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap")),
+              (10, "a close-up looks at the wrong place", plant_astray, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap", "border-radius"))]
     ok = True
     for principle, what, plant, wanted in plants:
         base = passing(principle, wanted)

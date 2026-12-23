@@ -26,6 +26,14 @@ at reading size. The only thing that varies is where they go.
   piece). All the lines on one side slope the same way, so none cross.
   Where the annotations are much taller than the piece the lines are steep,
   and each turns a little further out than the last so they stay apart.
+- An annotation beside the picture that is only about shape or spacing
+  (padding, gap, margin, corners, the size of something small) has a small
+  close-up next to it: before on the left, after on the right, enlarged by
+  the same amount and lined up on the same edge. There is none on a wider piece,
+  on an annotation you wrote, or where there are more than twelve
+  annotations.
+- Colours are shown as swatches. The code is written out only where the two
+  look nearly the same. The exact values are always in the data.
 - A note of yours that covers both something removed and something added
   or changed is shown once, beside the after. A note goes on the before side
   only when everything it is about is gone.
@@ -49,6 +57,8 @@ at reading size. The only thing that varies is where they go.
 | Dot just outside the picture and a thin line to an annotation | Where that thing is: level with the dot (or straight below or above it, on a wide piece). The line could not reach it without crossing something |
 | "All 3 labels", "Both hints", "5 places in …" | Several things changed the same way. The line goes to one of them |
 | A name, a colon and values inside another annotation | A change to something inside that thing, joined to it for room |
+| Purple in a close-up | The space that changed. The left half is before, the right half is after |
+| Number in a close-up | How many pixels that space is on that side |
 | Annotation with a sentence | Written by whoever made the picture |
 | "Illustration · Redrawn" | The parts of a drawing with no words on it changed. Their values are in the data, not the picture |
 | "Not shown N elements that only moved to make room" under the picture | Elements that only moved or resized because of another change |

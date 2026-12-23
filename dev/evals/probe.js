@@ -18,7 +18,7 @@
     const flat = (text) => String(text || "").replace(/\s+/g, " ").trim();
     const box = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
     const sides = {};
-    for (const frame of board.querySelectorAll("iframe")) {
+    for (const frame of board.querySelectorAll("iframe[data-side]")) {
       const side = frame.dataset.side, inner = frame.contentWindow.document, outer = frame.getBoundingClientRect(), scale = outer.width / frame.offsetWidth;
       // Everything inside a side is measured in that side's own pixels, then put on the page.
       const map = (rect) => ({ left: outer.left + rect.left * scale, top: outer.top + rect.top * scale, right: outer.left + rect.right * scale, bottom: outer.top + rect.bottom * scale });
@@ -59,14 +59,54 @@
     const away = (point, rect) => Math.hypot(Math.max(rect.left - point[0], 0, point[0] - rect.right), Math.max(rect.top - point[1], 0, point[1] - rect.bottom));
 
     const notes = [...document.querySelectorAll(".note")].filter((node) => !node.parentElement.closest(".note"));
+    // What a close-up shows: whether both sides are there, which part of the after it is on, and how far apart the
+    // two halves look. The difference is measured on what is seen: the edges of the shaded space, or of the thing
+    // itself where nothing is shaded, in the page's pixels from the corner of each half.
+    const closeUp = (node) => {
+      const halves = ["before", "after"].map((side) => {
+        const pane = node.querySelector('.pane[data-pane="' + side + '"]'), frame = pane && pane.querySelector("iframe");
+        if (!frame) return null;
+        const outer = pane.getBoundingClientRect(), inner = frame.getBoundingClientRect(), zoom = inner.width / frame.offsetWidth;
+        const clip = (rect) => [Math.max(0, rect.left - outer.left), Math.max(0, rect.top - outer.top), Math.min(outer.width, rect.right - outer.left), Math.min(outer.height, rect.bottom - outer.top)];
+        const space = [...pane.querySelectorAll("path.space")];
+        // A path with a hole in it has a second outline: the hole's corner is where the padding ends.
+        const corners = space.flatMap((path) => path.getAttribute("d").split("Z").filter(Boolean).map((part) => {
+          const at = part.match(/-?[0-9.]+(?:e-?[0-9]+)?/g).map(Number);
+          return [at[0], at[1]];
+        }));
+        return { outer, inner, zoom, filled: Boolean(frame.contentWindow.document.body.children.length), boxes: space.map((path) => clip(path.getBoundingClientRect())), corners, numbers: [...pane.querySelectorAll("text")].map((text) => text.textContent) };
+      });
+      if (halves.some((half) => !half)) return { filled: false, apart: 0, shows: { left: 0, right: 0, top: 0, bottom: 0 } };
+      const [was, now] = halves, after = board.querySelector('iframe[data-side="after"]').getBoundingClientRect(), by = after.width / node.querySelector("iframe").offsetWidth;
+      const far = (a, b) => Math.max(0, ...a.flatMap((one, index) => one.map((value, at) => Math.abs(value - ((b[index] || [])[at] || 0)))));
+      return { filled: was.filled && now.filled, alike: Math.abs(was.zoom - now.zoom) < 0.001, spaces: was.boxes.length + now.boxes.length, numbers: [was.numbers, now.numbers],
+        apart: Math.max(far(was.boxes, now.boxes), far(now.boxes, was.boxes), far(was.corners, now.corners)),
+        shows: { left: after.left + (now.outer.left - now.inner.left) / now.zoom * by, right: after.left + (now.outer.right - now.inner.left) / now.zoom * by, top: after.top + (now.outer.top - now.inner.top) / now.zoom * by, bottom: after.top + (now.outer.bottom - now.inner.top) / now.zoom * by } };
+    };
+    // A colour is shown as a swatch and its code is left out of the words. The code counts as said only when the
+    // swatch beside it is painted that colour.
+    const rgb = (code) => "rgb(" + [1, 3, 5].map((at) => parseInt(code.slice(at, at + 2), 16)).join(", ") + ")";
+    const undo = [];
+    const codes = (node) => {
+      for (const code of node.querySelectorAll(".value .hex")) {
+        if (getComputedStyle(code).display !== "none") continue;
+        const swatch = code.previousElementSibling, style = swatch && getComputedStyle(swatch), painted = style ? style.backgroundColor + " " + style.backgroundImage : "";
+        const said = code.textContent.match(/#[0-9a-f]{6}/gi) || [];
+        if (swatch && swatch.getBoundingClientRect().width >= 8 && said.length && said.every((one) => painted.includes(rgb(one)))) { code.style.display = "inline"; undo.push(() => { code.style.display = ""; }); } else { const text = code.textContent; code.textContent = ""; undo.push(() => { code.textContent = text; }); }
+      }
+    };
     const callouts = notes.map((node) => {
+      const rect = box(node.getBoundingClientRect());
+      codes(node);
       const lead = node.querySelector(".lead");
       const rows = [...node.querySelectorAll(".note-row")].map((row) => ({
         property: flat((row.querySelector(".prop") || {}).textContent), before: flat((row.querySelector(".value.old") || {}).textContent), after: flat((row.querySelector(".value.new") || {}).textContent),
         copy: row.classList.contains("copy"), text: flat(row.textContent) }));
       return { name: flat(lead ? lead.textContent : (node.querySelector(".note-title") || node).textContent), text: flat(node.innerText), rows,
-        kind: node.dataset.kind || "", written: node.dataset.written === "true", listed: Boolean(node.closest(".plain-list")), rect: box(node.getBoundingClientRect()), lines: [] };
+        kind: node.dataset.kind || "", written: node.dataset.written === "true", listed: Boolean(node.closest(".plain-list")), rect, banded: node.classList.contains("callout"), lines: [], windows: [...node.querySelectorAll(".window")].map(closeUp) };
     });
+    // The page is left as it was found.
+    for (const back of undo) back();
     // A line belongs to the annotation one of its ends is nearest to.
     for (const line of lines) {
       let best = null, gap = 24;
