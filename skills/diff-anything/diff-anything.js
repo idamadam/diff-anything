@@ -1868,6 +1868,83 @@ function extraDetails(beforeElement, afterElement, beforeRect, afterRect, parent
   return details;
 }
 
+// Things the engine sees change and puts no value to, or does not look at, that a
+// person can see: how heavy a shadow is, how a border is drawn, a gradient's
+// colours, a filter, a clip, a turn or a nudge, what the style sheet draws before
+// and after an element, and a field's placeholder.
+const shadowText = (value) => {
+  if (!value || value === "none") return "none";
+  const first = value.split(/,(?![^(]*\))/)[0];
+  const colour = (first.match(/[a-z]+\([^)]*\)|#[0-9a-f]+/i) || [""])[0];
+  const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(colour);
+  const lengths = first.replace(colour, "").trim().split(/\s+/).filter((part) => /^-?[\d.]+px$/.test(part)).map((part) => String(Math.round(parseFloat(part) * 10) / 10));
+  // Offset down, then blur, then how strong it is: "12 / 32, 35%".
+  return `${lengths[1]} / ${lengths[2]}, ${Math.round((alpha ? Number(alpha[1]) : 1) * 100)}%`;
+};
+const drawnBy = (element, pseudo) => {
+  const style = element.ownerDocument.defaultView.getComputedStyle(element, pseudo);
+  const none = !style || style.content === "none" || style.content === "normal";
+  const words = none ? "" : (/^"((?:[^"\\]|\\.)*)"/.exec(style.content) || ["", ""])[1].trim();
+  return { none, words, image: none ? "" : style.content };
+};
+function visualDetails(beforeElement, afterElement) {
+  const details = [];
+  const add = (property, before, after, more) => details.push({ property, before, after, ...more });
+  try {
+    const a = beforeElement.ownerDocument.defaultView.getComputedStyle(beforeElement);
+    const b = afterElement.ownerDocument.defaultView.getComputedStyle(afterElement);
+    if (a.boxShadow !== b.boxShadow && a.boxShadow !== "none" && b.boxShadow !== "none") {
+      const [from, to] = [shadowText(a.boxShadow), shadowText(b.boxShadow)];
+      // The same numbers with another colour or a further layer: say that it changed.
+      if (from === to) details.push({ property: "Shadow changed" }); else add("Shadow", from, to);
+    }
+    const sides = ["Top", "Right", "Bottom", "Left"];
+    const line = (style) => [...new Set(sides.filter((side) => parseFloat(style[`border${side}Width`]) > 0).map((side) => style[`border${side}Style`]))].join(" ");
+    if (line(a) && line(b) && line(a) !== line(b)) add("Border style", line(a), line(b));
+    const gradient = (style) => (/gradient/.test(style.backgroundImage) ? { css: style.backgroundImage, stops: (style.backgroundImage.match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi) || []).map(colourOf) } : null);
+    const [was, now] = [gradient(a), gradient(b)];
+    // To or from a flat colour is told with the background, further on.
+    if (was && now && was.css !== now.css) add("Background", "gradient", "gradient", { color: true, beforeGradient: was, afterGradient: now });
+    if (a.filter !== b.filter) add("Filter", a.filter, b.filter);
+    if (a.backdropFilter !== b.backdropFilter) add("Backdrop filter", a.backdropFilter || "none", b.backdropFilter || "none");
+    if (a.mixBlendMode !== b.mixBlendMode) add("Blend", a.mixBlendMode, b.mixBlendMode);
+    if (a.clipPath !== b.clipPath) add("Clip", a.clipPath, b.clipPath);
+    if (!beforeElement.ownerSVGElement && !afterElement.ownerSVGElement) {
+      // A distance written as a share of the element's size moves when the size does, so only what someone wrote counts.
+      const names = ["transform", "translate", "rotate", "scale"];
+      const [wroteA, wroteB] = [authored(beforeElement, names), authored(afterElement, names)];
+      const wrote = names.some((name) => (wroteA[name] || "none") !== (wroteB[name] || "none"));
+      const set = (style) => names.map((name) => style[name]).join("|");
+      if (wrote && set(a) !== set(b)) {
+        const read = (style, view) => {
+          const box = new view.DOMMatrix(style.transform === "none" ? "" : style.transform);
+          const degrees = (value) => { const turn = /^(-?[\d.e+-]+)deg$/.exec(value || ""); return turn ? Number(turn[1]) : 0; };
+          const [x = 0, y = 0] = style.translate && style.translate !== "none" ? style.translate.split(" ").map(parseFloat) : [];
+          return { turn: Math.round(Math.atan2(box.b, box.a) * 180 / Math.PI + degrees(style.rotate)), size: Math.round(Math.hypot(box.a, box.b) * (style.scale && style.scale !== "none" ? parseFloat(style.scale) : 1) * 100),
+            x: Math.round(box.e + (x || 0)), y: Math.round(box.f + (y || 0)) };
+        };
+        const [from, to] = [read(a, beforeElement.ownerDocument.defaultView), read(b, afterElement.ownerDocument.defaultView)];
+        const count = details.length;
+        if (from.turn !== to.turn) add("Rotation", from.turn + "°", to.turn + "°");
+        if (from.size !== to.size) add("Scale", from.size + "%", to.size + "%");
+        const way = (at) => [at.y && Math.abs(at.y) + (at.y < 0 ? " up" : " down"), at.x && Math.abs(at.x) + (at.x < 0 ? " left" : " right")].filter(Boolean).join(", ") || "in place";
+        if (way(from) !== way(to)) add("Nudged", way(from), way(to));
+        if (details.length === count) details.push({ property: "Transform changed" });
+      }
+    }
+    for (const [pseudo, name] of [["::before", "Drawn before it"], ["::after", "Drawn after it"]]) {
+      const [from, to] = [drawnBy(beforeElement, pseudo), drawnBy(afterElement, pseudo)];
+      const say = (mark) => (mark.none ? "none" : mark.words ? "“" + mark.words + "”" : "a shape");
+      if (say(from) !== say(to)) add(name, say(from), say(to));
+    }
+    // Only a placeholder that shows: one behind a typed value cannot be seen.
+    const hint = (element) => (/^(INPUT|TEXTAREA)$/.test(element.tagName) && !element.value ? element.getAttribute("placeholder") || "" : null);
+    const [hintA, hintB] = [hint(beforeElement), hint(afterElement)];
+    if (hintA !== null && hintB !== null && hintA !== hintB) add("Placeholder", hintA ? "“" + hintA + "”" : "none", hintB ? "“" + hintB + "”" : "none");
+  } catch {}
+  return details;
+}
+
 function hasAutoMargin(element) {
   return Object.values(authored(element, ["margin-top", "margin-right", "margin-bottom", "margin-left"])).includes("auto");
 }
@@ -1990,6 +2067,7 @@ function diff(before, after, viewport) {
       if (!beforeElement || !afterElement) continue;
       const [b, a] = [recordB.get(bId), recordA.get(aId)];
       const extra = extraDetails(beforeElement, afterElement, b.rect, a.rect, [liveB(b.parentId), liveA(a.parentId)]);
+      extra.push(...visualDetails(beforeElement, afterElement));
       const move = moves.get(aId);
       if (!extra.length && !move) continue;
       let change = byAfter.get(aId);
@@ -2001,6 +2079,8 @@ function diff(before, after, viewport) {
       }
       // A size someone wrote down replaces the measured box size.
       if (extra.some((detail) => SIZE_EXTRAS.some((item) => item[1] === detail.property))) change.details = change.details.filter((detail) => detail.property !== "Size");
+      // A gradient that became another one: the engine has it as a flat colour, or not at all.
+      if (extra.some((detail) => detail.beforeGradient && detail.afterGradient)) change.details = change.details.filter((detail) => detail.property !== "Background" && detail.property !== "Background image");
       change.details.push(...extra);
       if (move) change.move = { text: move.text };
     }
@@ -2096,6 +2176,9 @@ function diff(before, after, viewport) {
         }
       }
     }
+    // The engine saw this change and nothing above could say what it was. Say that much: a picture that
+    // counts no changes when one was seen is worse than one that cannot name it.
+    if (change.before && change.after && !change.move && !change.details.length && change.kind !== "layout") change.details.push({ property: change.label, unnamed: true });
     // It moved or changed size and nothing of its own explains why: something
     // else pushed it. It stays in the data, and is not marked or noted.
     // A box size nobody wrote down is the result of something else.
@@ -2225,9 +2308,8 @@ function notes(result, written, options = {}) {
   const rowsOf = (change) => {
     if (structural(change) || change.consequence || change.partOf) return [];
     const recoloured = result.changes.filter((other) => other.partOf === change.n).length;
-    const rows = valueDetails(change).map((detail) => ({ ...(detail.property === "Shadow"
-      // The engine only knows whether there is a shadow, so say that much.
-      ? { property: detail.before === "none" ? "Shadow added" : detail.after === "none" ? "Shadow removed" : "Shadow changed" }
+    const rows = valueDetails(change).map((detail) => ({ ...(detail.property === "Shadow" && (detail.before === "none" || detail.after === "none")
+      ? { property: detail.before === "none" ? "Shadow added" : "Shadow removed" }
       : { property: detail.property, ...(detail.side ? { side: detail.side } : {}), before: detail.before, after: detail.after, ...(detail.color ? { color: true } : {}),
         ...(detail.beforeGradient ? { beforeGradient: detail.beforeGradient } : {}), ...(detail.afterGradient ? { afterGradient: detail.afterGradient } : {}) }), key: detail.property }));
     if (recoloured) rows.push({ property: "Text on it recoloured to match", key: "Text on it" });

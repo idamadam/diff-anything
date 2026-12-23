@@ -72,6 +72,8 @@ PASTE THE AFTER HTML HERE
   .note-row.copy { display: none; }
   .note-row > .prop { flex: 0 0 96px; color: var(--ink-3); }
   .note-row .pair, .note-row .value { display: inline-flex; align-items: baseline; }
+  /* Two long values do not fit on one line: the new one goes under the old one. */
+  .note-row > .pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
   .note-row .value { gap: 5px; color: var(--ink); }
   .note-row .value.old { color: var(--ink-3); }
   .note-row .arrow { margin: 0 6px; color: var(--ink-4); }
@@ -762,17 +764,22 @@ PASTE THE AFTER HTML HERE
         if (row.before === undefined || row.after === undefined) { rows.appendChild(element("span", "note-row", exact ? note.calm.phrases[plain.indexOf(row)] : row.property)); continue; }
         const line = element("span", "note-row" + (row.text ? " copy" : ""));
         if (!row.text) line.appendChild(element("span", "prop", note.calm.phrases[plain.indexOf(row)]));
-        const value = (className, raw) => {
+        const value = (className, raw, gradient) => {
           const cell = element("span", "value " + className);
           if (row.text) cell.textContent = "“" + raw + "”";
+          else if (gradient) {
+            const swatch = element("span", "swatch"); swatch.style.background = gradient.css;
+            const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
+            cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
+          }
           else if (row.color) { const colour = DiffAnything.colourOf(raw); const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "linear-gradient(135deg, #fff 45%, #dc2626 45%, #dc2626 55%, #fff 55%)" : colour; cell.append(swatch, element("span", "hex", colour)); }
           else cell.textContent = DiffAnything.tidyValue(row, raw);
           return cell;
         };
         if (row.text && !row.before) line.append(value("new", row.after));
         else if (row.text && !row.after) line.append(value("old", row.before));
-        else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before), element("span", "arrow", "→"), value("new", row.after)); line.append(pair); }
-        else line.append(value("old", row.before), element("span", "arrow", "→"), value("new", row.after));
+        else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
+        else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
         rows.appendChild(line);
       }
       if (rows.childNodes.length) (exact ? detail : node).appendChild(rows);

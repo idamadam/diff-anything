@@ -40,8 +40,8 @@ Add an edit to a piece's `edits.json`:
 - `change` is text to find in `piece.html` and what to put in its place.
   It must be found exactly once.
 - `expect` is what the edit should put in the picture: `values` (a property
-  and its two values), `reworded`, `added`, `removed` or `moved`. For the
-  last four, `before` and `after` are selectors for the place, used only to
+  and its two values), `reworded`, `added`, `removed`, `moved` or `says` (an
+  annotation on that place whose text matches a pattern). For all but the first, `before` and `after` are selectors for the place, used only to
   find where it is on the page. Nothing is added to the piece itself.
   For `reworded`, `struck` and `fresh` list the words that should be struck
   on the before and marked new on the after (`[]` for none, `true` for
@@ -63,8 +63,8 @@ When an example fails, look at its picture before changing anything: either
 the skill is wrong or the check is. Do not loosen a check to make a score
 go up.
 
-The grid is small: two pieces, a form and a table, of the six first
-planned (a pricing card, a calendar, a chart and a contract are not built).
+The grid is small: three pieces, a form, a table and a plan card, where six
+were first planned (a pricing card, a calendar, a chart and a contract are not built).
 A score of 16 of 16 means the skill kept the principle on those sixteen,
 not that it always will. Harder examples are how the scores become worth
 more.

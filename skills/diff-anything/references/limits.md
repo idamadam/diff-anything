@@ -42,8 +42,13 @@ rename, a drawing, a Mac with no browser, a page shown inside another tool.
   and a thing with no words is named by its item ("Q4 bar", "In “Weekly
   digest”"), or failing that "One element" or "5 places in …". Give a note
   a `title` when the guess is poor.
-- **A shadow is only known to be there or not.** The note says "Shadow
-  added", not its values.
+- **A shadow is told by its first layer:** how far down it falls, its blur
+  and its strength ("12 / 32, 35%"). A change to its colour or to another
+  layer says "Shadow changed".
+- **Some changes are seen and not named.** Where the tool can tell that
+  something changed and has no value for it, the annotation says only that
+  ("Typography changed"), and its entry in `details` has `unnamed: true`.
+  Look at the two versions and say what it is in a note.
 - **Word marks on a filled button are hard to see.** The underline is drawn
   over the button's own colour.
 - **A dense piece gets a fan of close lines.** With about ten or more

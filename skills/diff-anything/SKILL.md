@@ -64,8 +64,11 @@ with your own browser tool.
 - **Appearance:** colour, background, border, radius, shadow, opacity, type
   size, weight and family, with exact before and after values.
 - **Layout:** padding, margin, gap, grid columns, size and position.
+- **Drawing:** border style, gradients, filters, clips, rotation and nudges,
+  and what a style sheet adds with `::before` and `::after`.
 - **Added and removed** elements.
-- **State:** disabled, checked, selected, expanded, link target, field value.
+- **State:** disabled, checked, selected, expanded, link target, field value,
+  placeholder.
 - **Global:** when most of the page changed style at once, it says so once
   instead of listing every element.
 
