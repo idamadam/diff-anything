@@ -146,12 +146,46 @@ function ownWords(element) {
 // Which words to mark on each side. Copy that kept almost none of its words
 // was rewritten: the few that survive by chance ("the", "to") are not worth
 // picking out, so the whole of it is marked.
+// Words that match by coincidence ("what", "for a") cut a rewrite into confetti. A run of kept
+// words no longer than the change on each side of it is part of the change. This is the semantic
+// cleanup of Fraser, "Diff Strategies" (neil.fraser.name/writing/diff), on words.
+function withoutChaff(a, b, removed, added) {
+  const [gone, come] = [new Set(removed), new Set(added)];
+  const runs = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    const run = { a0: i, b0: j };
+    run.kept = i < a.length && j < b.length && !gone.has(i) && !come.has(j);
+    if (run.kept) while (i < a.length && j < b.length && !gone.has(i) && !come.has(j)) { i += 1; j += 1; }
+    else { while (i < a.length && gone.has(i)) i += 1; while (j < b.length && come.has(j)) j += 1; }
+    if (run.a0 === i && run.b0 === j) break;
+    runs.push({ ...run, a1: i, b1: j });
+  }
+  const size = (words, from, to) => words.slice(from, to).join(" ").length;
+  const weight = (run) => Math.max(size(a, run.a0, run.a1), size(b, run.b0, run.b1));
+  for (let at = 1; at < runs.length - 1; at += 1) {
+    if (!runs[at].kept || runs[at - 1].kept || runs[at + 1].kept) continue;
+    // Edits grow as they join up, so without this a long passage nobody touched would go too.
+    if (runs[at].a1 - runs[at].a0 > 4) continue;
+    if (weight(runs[at]) > weight(runs[at - 1]) || weight(runs[at]) > weight(runs[at + 1])) continue;
+    runs.splice(at - 1, 3, { kept: false, a0: runs[at - 1].a0, b0: runs[at - 1].b0, a1: runs[at + 1].a1, b1: runs[at + 1].b1 });
+    at = 0;
+  }
+  const out = { removed: [], added: [] };
+  for (const run of runs) if (!run.kept) {
+    for (let i = run.a0; i < run.a1; i += 1) out.removed.push(i);
+    for (let j = run.b0; j < run.b1; j += 1) out.added.push(j);
+  }
+  return out;
+}
+
 function wordMarks(beforeText, afterText) {
   const a = beforeText.split(" ").filter(Boolean);
   const b = afterText.split(" ").filter(Boolean);
-  const { removed, added } = wordChanges(a.join(" "), b.join(" "));
+  const raw = wordChanges(a.join(" "), b.join(" "));
+  const { removed, added } = a.length > 2000 || b.length > 2000 ? raw : withoutChaff(a, b, raw.removed, raw.added);
   const longer = Math.max(a.length, b.length);
-  const kept = a.length - removed.length;
+  // Whether it was rewritten is judged on every word that survived, before the coincidences are taken out.
+  const kept = a.length - raw.removed.length;
   const share = Number((kept / Math.max(a.length, 1)).toFixed(2));
   if (longer >= 6 && kept / longer < 0.3) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
   return { a, b, removed, added, rewritten: false, kept: share };
@@ -573,6 +607,12 @@ function extraDetails(beforeElement, afterElement, beforeRect, afterRect, parent
       if ((wroteA[property] || "") === (wroteB[property] || "") || Math.abs(beforeRect[axis] - afterRect[axis]) < 1) continue;
       details.push({ property: name, before: wroteA[property] || "not set", after: wroteB[property] || "not set" });
     }
+    // The engine looks at a margin when the element itself moves, so the space under or after something,
+    // which moves only its neighbours, is found here. Written values decide: a margin in em follows the type.
+    const edges = ["margin-top", "margin-right", "margin-bottom", "margin-left"];
+    const [spaceA, spaceB] = [authored(beforeElement, edges), authored(afterElement, edges)];
+    const zero = (value) => (!value || /^0[a-z%]*$/.test(value) ? "0" : value);
+    if (a.margin !== b.margin && edges.some((edge) => zero(spaceA[edge]) !== zero(spaceB[edge]) && spaceA[edge] !== "auto" && spaceB[edge] !== "auto")) details.push(changedPart({ property: "Margin", before: a.margin, after: b.margin }));
     // A shape in a drawing is as large as its own numbers make it. Words and groups are as large as what is in them.
     if (beforeElement.ownerSVGElement && afterElement.ownerSVGElement && !/^(text|tspan|g|a|svg)$/i.test(afterElement.tagName)) {
       for (const [axis, name] of [["width", "Width"], ["height", "Height"]]) {
@@ -706,6 +746,14 @@ function findMoves(before, after, pairs) {
       moves.set(aId, { beforeId: bId, text: from && to && from !== to ? "Moved from " + from + " to " + to : "Moved to another group" });
     }
   }
+  // Out of a container that did not survive, into one that was there before and was not around it.
+  for (const [bId, aId] of pairs) {
+    const [b, a] = [B.get(bId), A.get(aId)];
+    if (moves.has(aId) || !b || !a || !b.parentId || !a.parentId || pairs.has(b.parentId) || !reverse.has(a.parentId)) continue;
+    let around = b.parentId;
+    for (let step = 0; around && step < 40 && around !== reverse.get(a.parentId); step += 1) around = B.get(around) && B.get(around).parentId;
+    if (around !== reverse.get(a.parentId)) moves.set(aId, { beforeId: bId, text: "Moved to another group" });
+  }
   for (const [parentB, parentA] of pairs) {
     const left = (kidsB.get(parentB) || []).filter((item) => pairs.has(item.id) && A.get(pairs.get(item.id)).parentId === parentA).sort(eye).map((item) => pairs.get(item.id));
     if (left.length < 2 || left.length > 80) continue;
@@ -776,7 +824,7 @@ function diff(before, after, viewport) {
     const moves = findMoves(before, after, pairs);
     const [recordB, recordA] = [new Map(before.records.map((item) => [item.id, item])), new Map(after.records.map((item) => [item.id, item]))];
     const byAfter = new Map(changes.filter((change) => change.afterId).map((change) => [change.afterId, change]));
-    const layoutNames = [...BOX_EXTRAS, ...SIZE_EXTRAS].map((item) => item[1]);
+    const layoutNames = [...BOX_EXTRAS, ...SIZE_EXTRAS].map((item) => item[1]).concat("Margin");
     for (const [bId, aId] of pairs.size <= 4000 ? pairs : []) {
       const [beforeElement, afterElement] = [liveB(bId), liveA(aId)];
       if (!beforeElement || !afterElement) continue;
@@ -784,8 +832,9 @@ function diff(before, after, viewport) {
       const extra = extraDetails(beforeElement, afterElement, b.rect, a.rect, [liveB(b.parentId), liveA(a.parentId)]);
       extra.push(...visualDetails(beforeElement, afterElement));
       const move = moves.get(aId);
-      if (!extra.length && !move) continue;
       let change = byAfter.get(aId);
+      if (change && change.details.some((detail) => detail.property === "Margin")) extra.splice(0, extra.length, ...extra.filter((detail) => detail.property !== "Margin"));
+      if (!extra.length && !move) continue;
       if (!change) {
         change = { n: 0, kind: move || extra.some((detail) => layoutNames.includes(detail.property)) ? "layout" : "appearance", label: move ? "Moved" : "Changed", details: [],
           before: describeElement(before, bId), after: describeElement(after, aId), beforeId: bId, afterId: aId, beforeRect: b.rect, afterRect: a.rect };
@@ -798,6 +847,46 @@ function diff(before, after, viewport) {
       if (extra.some((detail) => detail.beforeGradient && detail.afterGradient)) change.details = change.details.filter((detail) => detail.property !== "Background" && detail.property !== "Background image");
       change.details.push(...extra);
       if (move) change.move = { text: move.text };
+    }
+    // The same content under another tag (an h3 that became an h2, a p that became a div) is the same
+    // thing. Trees are matched by tag first, so it arrives here as gone and come: join it up, and say
+    // only what looks different. The same goes for a drawing whose markup changed and look did not.
+    {
+      const LOOKS = [["color", "Text colour", true], ["fontSize", "Font size"], ["fontWeight", "Weight"], ["fontStyle", "Style"], ["fontFamily", "Font"], ["lineHeight", "Line height"], ["letterSpacing", "Letter spacing"], ["textAlign", "Text align"],
+        ["textTransform", "Case"], ["textDecorationLine", "Decoration"], ["backgroundColor", "Background", true], ["backgroundImage", "Background image"], ["borderRadius", "Radius"], ["border", "Border"], ["padding", "Padding"], ["boxShadow", "Shadow"], ["opacity", "Opacity"]];
+      const looks = (beforeElement, afterElement) => {
+        const [a, b] = [beforeElement, afterElement].map((element) => element.ownerDocument.defaultView.getComputedStyle(element));
+        return LOOKS.filter(([name]) => a[name] !== b[name]).map(([name, property, color]) => ({ property, before: a[name], after: b[name], ...(color ? { color: true } : {}) }));
+      };
+      const inside = (element) => element.innerHTML.replace(/\s+/g, " ").trim();
+      const drop = new Set();
+      const gone = changes.filter((change) => change.kind === "removed" && liveB(change.beforeId));
+      const come = changes.filter((change) => change.kind === "added" && liveA(change.afterId));
+      for (const removed of gone) {
+        const was = liveB(removed.beforeId);
+        const same = (change, live, id) => live(change[id]).tagName !== was.tagName && inside(live(change[id])) === inside(was);
+        if (!inside(was)) continue;
+        const [mine, theirs] = [gone.filter((change) => inside(liveB(change.beforeId)) === inside(was)), come.filter((change) => same(change, liveA, "afterId"))];
+        if (mine.length !== 1 || theirs.length !== 1) continue;
+        const added = theirs[0];
+        const [b, a] = [recordB.get(removed.beforeId), recordA.get(added.afterId)];
+        if (!b || !a || (b.parentId && a.parentId && pairs.has(b.parentId) && pairs.get(b.parentId) !== a.parentId)) continue;
+        drop.add(removed).add(added);
+        const details = looks(was, liveA(added.afterId));
+        if (details.length) changes.push({ n: 0, kind: "appearance", label: "Changed", details, before: removed.before, after: added.after, beforeId: removed.beforeId, afterId: added.afterId, beforeRect: removed.beforeRect, afterRect: added.afterRect });
+      }
+      const drawn = (element) => {
+        const copy = element.cloneNode(true);
+        for (const part of [copy, ...copy.querySelectorAll("*")]) for (const { name } of [...part.attributes]) if (/^(class|id|role|focusable|tabindex|aria-.*|data-.*)$/.test(name)) part.removeAttribute(name);
+        const paint = [element, ...element.querySelectorAll("*")].map((part) => { const style = part.ownerDocument.defaultView.getComputedStyle(part); return [style.fill, style.stroke, style.strokeWidth, style.opacity, style.display, style.transform, style.width, style.height].join("|"); });
+        return copy.outerHTML.replace(/\s+/g, " ") + paint.join(";");
+      };
+      for (const change of changes) {
+        const [was, now] = [liveB(change.beforeId), liveA(change.afterId)];
+        if (!was || !now || change.move || String(was.tagName).toLowerCase() !== "svg" || String(now.tagName).toLowerCase() !== "svg") continue;
+        if (change.details.every((detail) => detail.unnamed || /redrawn/i.test(detail.property)) && drawn(was) === drawn(now)) drop.add(change);
+      }
+      if (drop.size) changes.splice(0, changes.length, ...changes.filter((change) => !drop.has(change)));
     }
     // One short piece of text gone and one arrived, the same kind of element
     // under the same parent, and no other candidate: it was replaced, which

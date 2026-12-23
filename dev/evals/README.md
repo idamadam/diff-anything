@@ -63,8 +63,8 @@ When an example fails, look at its picture before changing anything: either
 the skill is wrong or the check is. Do not loosen a check to make a score
 go up.
 
-The grid is small: three pieces, a form, a table and a plan card, where six
-were first planned (a pricing card, a calendar, a chart and a contract are not built).
+The grid is small: four pieces, a form, a table, a plan card and a notice, where
+six were first planned (a pricing card, a calendar, a chart and a contract are not built).
 A score of 16 of 16 means the skill kept the principle on those sixteen,
 not that it always will. Harder examples are how the scores become worth
 more.

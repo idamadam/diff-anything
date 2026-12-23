@@ -829,7 +829,8 @@ PASTE THE AFTER HTML HERE
           if (gradient) {
             const swatch = element("span", "swatch");
             swatch.style.background = gradient.css;
-            cell.append(swatch, element("span", "hex", "gradient " + gradient.stops.slice(0, 3).join(" – ")));
+            const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
+            cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
           } else if (row.color) {
             const colour = DiffAnything.colourOf(raw);
             const swatch = element("span", "swatch");
@@ -838,7 +839,9 @@ PASTE THE AFTER HTML HERE
           } else cell.textContent = DiffAnything.tidyValue(row, raw);
           return cell;
         };
-        line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        const pair = element("span", "pair");
+        pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        line.append(pair);
       }
       rows.appendChild(line);
     }
