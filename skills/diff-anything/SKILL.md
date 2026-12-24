@@ -10,12 +10,11 @@ metadata:
 
 # Diff anything
 
-For showing people what is different between two versions of anything, and what
-it means for them.
+A measured drawing of what is different between two versions of anything.
 
-The skill finds every difference, measures it and draws marks, lines and
-close-ups. What matters, to whom, and how to show it is yours. That part is most
-of the work.
+The skill finds every difference, measures it, and draws the marks, lines and
+close-ups on the thing itself. You decide what matters to the person who gets it,
+name it, and lay it out.
 
 ## First: what is this difference about?
 
@@ -27,10 +26,9 @@ things for yourself:
 2. **What is the one thing they should see?** Often it is what the changes have in
    common, or the one that costs them something, or the one nobody meant. Not
    the first on the list, and seldom the largest.
-3. **What would show that thing best?** Struck and underlined words are good at
-   wording. A count, an order, a distance, an amount or a shape is better drawn: a
-   rota where Sam went from two weekends to four is two rows of weekends, not a
-   list of edited cells.
+3. **What shows it best?** Changed words: marked on the thing. A value: a callout at
+   its place. A shape, a colour or a fit: a close-up, large. How it all sits
+   together: both sides, next to each other.
 
 Then give the one thing the most room, and make the rest smaller, group it or
 leave it out. A page that marks everything equally makes them do this work
@@ -43,16 +41,11 @@ Someone who pays wants the amount in a year. Someone who builds it wants both si
 next to each other and every exact value, colour codes too: `compare.sh` below is
 usually right for them.
 
-**When it is for pleasure** (a gift, a post, the story of how something came to
-be), the changes are your research, not the page. Look across all the versions for
-a thread: something that grows, keeps coming back, turns up late or never made it.
-Tell that one thing. A few words with each version can carry it along, as a joke
-has steps before its last line. Lines and notes that explain what changed turn it
-back into a report. Their own words are better than yours, so use those.
-
-**Everything below is a starting point.** The page is ordinary HTML and does not
-have to look like a diff. When you can see a better way to show it, build that,
-and use the skill for the facts and for the parts that help.
+**The layout is yours. The marks, the lines and the measurements come from the
+skill,** so that every one of them is in the right place and true. Show the thing
+itself, not a redrawing of it. Where the tags cannot show something, add your own
+drawing to the page beside them, with numbers from the data, and say in your
+message which numbers you worked out yourself.
 
 ## Get the facts
 
@@ -108,7 +101,7 @@ with what each change means beside it**:
 </main>
 ```
 
-`cases/` has whole pages for other jobs, to copy, change or ignore:
+`cases/` has whole pages for other jobs, to start from:
 
 | File | For |
 | --- | --- |
