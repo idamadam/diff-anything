@@ -7,66 +7,32 @@
 <diff-version id="list" from="list-was" src="../rollout/after/parcel-list.html" width="340"></diff-version>
 <diff-version id="cancel-was" src="../rollout/before/cancel-dialog.html" width="300"></diff-version>
 <diff-version id="cancel" from="cancel-was" src="../rollout/after/cancel-dialog.html" width="300"></diff-version>
-<diff-version id="moving-was" src="../rollout/before/moving-house.html" width="400"></diff-version>
-<diff-version id="moving" from="moving-was" src="../rollout/after/moving-house.html" width="400"></diff-version>
-<diff-version id="empty-was" src="../rollout/before/empty-list.html" width="300"></diff-version>
-<diff-version id="empty" from="empty-was" src="../rollout/after/empty-list.html" width="300"></diff-version>
-<diff-version id="track-was" src="../rollout/before/track-a-parcel.html" width="300"></diff-version>
-<diff-version id="track" from="track-was" src="../rollout/after/track-a-parcel.html" width="300"></diff-version>
 <style>
-body { padding: 40px; width: 1000px }  h1 { font-size: 26px; line-height: 32px }  h2 { margin: 44px 0 -6px; font: 600 17px/24px var(--sans); letter-spacing: -.008em }
-.lead { margin: 4px 0 0; font-size: 14px; line-height: 21px }  h3 { margin: 0 0 10px; font: 600 13.5px/19px var(--sans); grid-column: 1 / -1 }
-section { display: grid; grid-template-columns: 290px 290px 1fr; column-gap: 20px; margin-top: 30px; align-items: start }  section > diff-callouts { margin-left: 44px }
-.fine { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 30px }
+body { padding: 48px }  h1 { font-size: 26px; line-height: 32px }  header { margin: 0 }  .note-title { font-size: 15px; line-height: 21px }  .note { font-size: 14px; line-height: 21px }
+main { display: grid; grid-template-columns: 330px 330px; gap: 44px 56px; margin-top: 32px }  h2 { margin: 0 0 10px; font: 500 13px/18px var(--sans); color: var(--ink-3) }
+diff-callouts { margin-top: 30px }  footer { margin-top: 44px; font-size: 14px; line-height: 21px; color: var(--ink-3) }
 </style>
-<h1>A bigger, rounder button</h1>
-<p class="lead">Easier to tap, and it breaks four of the seven places it is used.</p>
-<section>
-  <h3>The button</h3>
-  <diff-view of="list-was" crop=".btn" alone width="288"></diff-view>
-  <diff-view of="list" id="button" crop=".btn" alone width="288"></diff-view>
-  <diff-callouts on="button"></diff-callouts>
-</section>
-<h2>Needs a look</h2>
-<section>
-  <h3>Account, in German</h3>
-  <diff-view of="account-was" width="288" marks="none"></diff-view>
-  <diff-view of="account" id="account-view" width="288" marks="none"></diff-view>
-  <diff-callouts on="account-view" show="broke" component=".btn"></diff-callouts>
-</section>
-<section>
-  <h3>Checkout bar</h3>
-  <diff-view of="checkout-was" width="288" marks="none"></diff-view>
-  <diff-view of="checkout" id="checkout-view" width="288" marks="none"></diff-view>
-  <diff-callouts on="checkout-view" show="broke" component=".btn"></diff-callouts>
-</section>
-<section>
-  <h3>Parcel list</h3>
-  <diff-view of="list-was" width="288" marks="none"></diff-view>
-  <diff-view of="list" id="list-view" width="288" marks="none"></diff-view>
-  <diff-callouts on="list-view" show="broke" component=".btn"></diff-callouts>
-</section>
-<section>
-  <h3>Cancel dialog</h3>
-  <diff-view of="cancel-was" width="288" marks="none"></diff-view>
-  <diff-view of="cancel" id="cancel-view" width="288" marks="none"></diff-view>
-  <diff-callouts on="cancel-view" show="broke" component=".btn"></diff-callouts>
-</section>
-<h2>Fine</h2>
-<div class="fine">
-  <div>
-    <h3>Moving house</h3>
-    <diff-view of="moving" id="moving-view" width="310" marks="none"></diff-view>
-    <diff-callouts on="moving-view" show="broke" component=".btn"></diff-callouts>
-  </div>
-  <div>
-    <h3>Empty list</h3>
-    <diff-view of="empty" id="empty-view" width="310" marks="none"></diff-view>
-    <diff-callouts on="empty-view" show="broke" component=".btn"></diff-callouts>
-  </div>
-  <div>
-    <h3>Track a parcel</h3>
-    <diff-view of="track" id="track-view" width="310" marks="none"></diff-view>
-    <diff-callouts on="track-view" show="broke" component=".btn"></diff-callouts>
-  </div>
-</div>
+<h1>The bigger button breaks four of seven places</h1>
+<main>
+  <section>
+    <h2>Account, in German</h2>
+    <diff-view of="account" id="account-view" width="328" marks="none"></diff-view>
+    <diff-callouts on="account-view" show="broke" component=".btn"></diff-callouts>
+  </section>
+  <section>
+    <h2>Checkout bar</h2>
+    <diff-view of="checkout" id="checkout-view" width="328" marks="none"></diff-view>
+    <diff-callouts on="checkout-view" show="broke" component=".btn"></diff-callouts>
+  </section>
+  <section>
+    <h2>Parcel list</h2>
+    <diff-view of="list" id="list-view" width="328" marks="none"></diff-view>
+    <diff-callouts on="list-view" show="broke" component=".btn"></diff-callouts>
+  </section>
+  <section>
+    <h2>Cancel dialog</h2>
+    <diff-view of="cancel" id="cancel-view" width="328" marks="none"></diff-view>
+    <diff-callouts on="cancel-view" show="broke" component=".btn"></diff-callouts>
+  </section>
+</main>
+<footer>Moving house, the empty list and tracking a parcel are fine.</footer>

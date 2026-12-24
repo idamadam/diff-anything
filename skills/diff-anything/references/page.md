@@ -40,10 +40,10 @@ Shows a version, compared and marked.
 <diff-view of="now" id="after" width="300"></diff-view>
 ```
 
-- `marks` is `words, space` unless you say otherwise. `words` strikes what
-  went on the before and underlines what came on the after. `space` shades
-  padding, gaps and margins that changed, with how much. Use `none` for a view
-  that is only there for context, such as the places of a rollout.
+- `marks` is `words` unless you say otherwise: what went is struck on the
+  before and what came is underlined on the after. `words, space` also shades
+  padding, gaps and margins that changed, with how much, for a page about
+  spacing. `none` leaves the view clean, when callouts beside it say the change.
 - `width` is how wide it is drawn. It is scaled, not laid out again.
 - `crop=".price"` shows that part, with `pad` pixels round it. Give both sides
   the same crop and they come out the same size. Add `alone` to hide everything
@@ -136,8 +136,9 @@ is saved that way. A place with nothing found can still be ugly.
 ## The data
 
 - `notShown`: every change the page does not say anywhere, with its values.
-  **Read it before you send the page.** Leaving something out is fine when you
-  meant to. If one of these matters or was not intended, say so.
+  **It is for you, not a list to get to zero.** Most of it belongs off the page.
+  Read it for anything that matters or that nobody meant, and say that.
+- `crowded`: where the page says too much for a person, or says a thing twice.
 - `problems`: callouts that touch or lie over a view, things off the page, a
   version wider than its window. Put these right.
 - `broke`: for each view asked, whether it needs a look and what was found.

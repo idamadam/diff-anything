@@ -144,7 +144,7 @@
   const drawView = async (node) => {
     const which = pairOf(node); if (!which) return;
     const crop = node.getAttribute("crop"), alone = node.hasAttribute("alone") ? crop : null; if (node.hasAttribute("alone") && !crop) { fail(node, "needs `crop` to say what is shown alone."); return; }
-    const marks = (node.getAttribute("marks") || "words,space").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, space and none.");
+    const marks = (node.getAttribute("marks") || "words").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, space and none.");
     const shell = element("div", "shell"); node.append(shell);
     const own = await open(which.of, shell, alone), frame = own.frame, side = which.of === which.before ? "before" : "after";
     const pair = which.against ? await compare(which, own, side, alone) : null; if (pair) meetPair(pair);
@@ -272,7 +272,7 @@
     const words = [...node.childNodes].filter((child) => child.nodeType === 1 || child.textContent.trim()), show = node.getAttribute("show"), none = show === "none", pair = view.pair;
     const found = pair && !none ? (changesOn(pair, node, about) || []) : [], want = wanted(show); let change = found[0] || null, note = change && noteOn(pair, change);
     if (want && !none) { const hit = measuredOn(pair, node, about, show); if (!hit) continue; change = hit.change; note = noteOn(pair, change); }
-    if (!change && !words.length && !given.length) { fail(node, "is about something that did not change, so it needs words of its own."); continue; }
+    if (!change && !words.length && !given.length && !node.getAttribute("name")) { fail(node, "is about something that did not change, so it needs words of its own."); continue; }
     // What was measured there stays, whatever is written: words add to it.
     const texts = change && note && change.details.some((detail) => detail.property === "Text") && !note.rows.some((row) => row.text) ? [{ property: "Text", text: true, before: "…", after: "…" }] : [];
     let rows = note && note.calm ? [...note.rows, ...texts] : [], phrases = note && note.calm ? note.rows.filter((row) => !row.text).map((row, at) => note.calm.phrases[at] || row.property) : [];
@@ -395,12 +395,18 @@
       notShown.push({ before: pair.before, after: pair.after, changes: note.changes, what: note.calm ? note.calm.where : note.title, property: row.text ? "Text" : row.property, ...(row.before !== undefined ? { from: String(row.before), to: String(row.after) } : {}) });
     }
   }
+  // Too much for a person to take in. Not a fault in the page, so it is said apart from the problems.
+  const crowded = [], perView = new Map(); for (const item of callouts) perView.set(item.view, (perView.get(item.view) || 0) + 1);
+  for (const [view, count] of perView) if (count > 5) crowded.push(count + " callouts on the view of " + view.of + ". A person takes in about three. Keep the ones that matter with `only`, and say the rest in your message.");
+  for (const item of callouts) { const rows = all(".note-row", item.node).length; if (rows > 4) crowded.push("“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” lists " + rows + " values. Keep the one or two that explain it with `show`."); }
+  for (const view of views) if (view.marks.includes("space") && callouts.some((item) => item.view === view && all(".note-row .prop", item.node).some((node) => /^(Padding|Margin|Gap)/.test(node.textContent)))) crowded.push("Space on the view of " + view.of + " is both shaded and listed in a callout. Once is enough.");
+  if (views.length > 8) crowded.push(views.length + " views on one page. Show the ones to act on and name the others in a sentence.");
   const solid = [...callouts.map((item) => ["The callout “" + item.node.textContent.trim().slice(0, 30) + "”", item.node]), ...views.map((view) => ["The view of " + view.of, view.shell]), ...all("diff-closeup .window").map((node) => ["The close-up of “" + node.parentElement.getAttribute("about") + "”", node])];
   for (let i = 0; i < solid.length; i += 1) for (let j = i + 1; j < solid.length; j += 1) { const [a, b] = [solid[i][1], solid[j][1]]; if (a.contains(b) || b.contains(a)) continue; const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()]; if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) problems.push(solid[i][0] + " runs into " + solid[j][0].replace(/^The/, "the") + "."); }
   const page = { width: Math.ceil(document.body.getBoundingClientRect().right), height: Math.ceil(Math.max(document.body.getBoundingClientRect().bottom, root.getBoundingClientRect().height)) };
   for (const [what, node] of solid) { const box = node.getBoundingClientRect(); if (box.right > page.width + 1 || box.left < -1) problems.push(what + " runs off the page, which is " + page.width + " wide."); }
   const data = { comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest) })),
-    ...(broke.length ? { broke } : {}), notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
+    ...(broke.length ? { broke } : {}), notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
   const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(element("script"), { type: "application/json", id: "diff-anything-result" })); window.diffAnythingResult = data; out.textContent = JSON.stringify(data, null, 2).replace(/<\//g, "<\\/");
   root.dataset.diffAnythingPage = page.width + "x" + page.height; root.dataset.diffAnything = "ready";
   };

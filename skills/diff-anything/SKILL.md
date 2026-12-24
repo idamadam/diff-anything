@@ -1,6 +1,6 @@
 ---
 name: diff-anything
-description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, changed spacing shaded, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, so anything you can write as HTML can be compared. It cannot compare two images or screenshots, and for source code a text diff is the better tool."
+description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, so anything you can write as HTML can be compared. It cannot compare two images or screenshots, and for source code a text diff is the better tool."
 license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
@@ -239,7 +239,7 @@ yourself. It is ordinary HTML with six tags in it:
 | Tag | What it is |
 | --- | --- |
 | `<diff-version>` | The thing at one moment. As many as you like. |
-| `<diff-view>` | Shows a version, whole or cropped, with its changed words and spaces marked. |
+| `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. |
 | `<diff-callouts>` | Everything measured on a view, each joined to its place by a line. |
 | `<diff-callout>` | One of those, with a name and words of your own. |
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
@@ -260,16 +260,30 @@ yourself. It is ordinary HTML with six tags in it:
 sh scripts/page.sh page.html --png page.png
 ```
 
-- **Keep the marks.** They are how a reader sees what changed. A page of nice
-  pictures with a story beside them is not a diff. Every view is compared and
-  marked unless you turn it off, and something on the page should always show
-  the old against the new.
-- **Use measured values.** Write `<diff-value>` instead of typing a number.
-- **Read `notShown` before you send it.** It lists every change the page leaves
-  out. Say anything there that matters or that nobody meant.
-- **Make it look good.** Choose the type, the colours and the space round
-  things as you would for any page, from the project the change is for.
-- Then look at the picture and put right what `problems` lists.
+### Say less to a person
+
+The data is for you and holds everything. The page is for a person, and one
+that shows everything communicates nothing. Before you lay it out, decide the
+one thing they should see or decide.
+
+- **One point to a page.** Put it in the headline, or let the picture make it.
+- **Up to three callouts, one or two values each.** Pick the changes that carry
+  the point, with `only` and `show`. Leave out what follows from them: a line
+  height that grew with its type, a button's five new values when it is simply
+  bigger.
+- **Say each thing once.** A changed word marked in the picture needs no
+  callout. A value in a callout needs no shading and no sentence.
+- **Show only what is needed to see it.** The after alone is often enough.
+  Places that are fine are a sentence, not pictures.
+- **Leave room.** Take something away before you make anything smaller.
+- **Then tell them what you left out**, in your message: "I also changed the
+  corners and the button colour." `notShown` in the data lists it. Always say
+  something nobody meant to change, even when it is small.
+
+Something must still show the old against the new: marked words, a value, a
+callout. Use `<diff-value>` and never type a number. `crowded` in the data says
+where a page has too much on it and `problems` where it is broken. If another
+agent will read the result, give it the JSON and not a denser page.
 
 `cases/` has whole pages to copy and change, or to ignore:
 

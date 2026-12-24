@@ -1,41 +1,32 @@
 <!--
-Two or more directions beside what there is today, for choosing between them.
-  The first version is what the others are compared with.
-  Say in one line what each is for and what it costs. Point at the one or two
-  places that decide it, not at everything.
+  Two or more directions beside what there is today, for choosing between them.
+  The first version is what the others are compared with. One line for each:
+  what it does better, or what it costs.
 -->
-<title>Two ways to make booking feel certain</title>
+<title>Two ways to show the chosen time</title>
 <diff-version id="today" src="today.html" width="400"></diff-version>
 <diff-version id="calm" src="calm.html" width="400"></diff-version>
 <diff-version id="bold" src="bold.html" width="400"></diff-version>
 <style>
-:root { --sans: system-ui, sans-serif; --ink: #17352a; --ink-2: #3f5a4e; --ink-3: #5a7268; --ink-4: #8fa399; --rule: #dbe5dd; --radius: 16px }
-body { padding: 56px; background: #fffef9 }
-h1 { font: 700 34px/40px var(--sans); letter-spacing: -.025em }  h2 { margin: 0; font: 700 19px/24px var(--sans); letter-spacing: -.012em }
-main { display: grid; grid-template-columns: repeat(3, 302px); gap: 34px; margin-top: 34px }
-section > p { margin: 2px 0 18px; min-height: 42px; font-size: 15px; line-height: 21px; color: var(--ink-3) }
-diff-callouts { margin-top: 30px }  .note-title { font-size: 15px; line-height: 20px }  .note, .note-say { font-size: 14px; line-height: 20px }
+:root { --sans: system-ui, sans-serif; --ink: #17352a; --ink-3: #5a7268; --ink-4: #8fa399; --rule: #dbe5dd; --radius: 16px }
+body { padding: 64px; background: #fffef9 }
+main { display: grid; grid-template-columns: repeat(3, 302px); gap: 40px }
+h2 { margin: 0 0 16px; font: 700 21px/26px var(--sans); letter-spacing: -.015em }
+diff-callout { margin-top: 34px }  .note-title { font-size: 16px; line-height: 22px }  .note { font-size: 15px; line-height: 22px }
 </style>
-<h1>Two ways to make booking feel certain</h1>
 <main>
   <section>
-    <h2>Today</h2><p>The chosen time is easy to miss, and Continue does not say what happens.</p>
+    <h2>Today</h2>
     <diff-view of="today" width="300"></diff-view>
   </section>
   <section>
-    <h2>Calm</h2><p>The same grid, with the choice filled in and named on the button.</p>
+    <h2>Calm</h2>
     <diff-view of="calm" id="calm-view" width="300"></diff-view>
-    <diff-callouts on="calm-view" show="written">
-      <diff-callout about=".go" name="The button names the time" show="Text">A last chance to notice a wrong one.</diff-callout>
-      <diff-callout about=".slot.chosen" closeup></diff-callout>
-    </diff-callouts>
+    <diff-callout on="calm-view" about=".go" name="Names the time" show="none"></diff-callout>
   </section>
   <section>
-    <h2>Bold</h2><p>Bigger targets and one bright spot. It takes two more rows.</p>
+    <h2>Bold</h2>
     <diff-view of="bold" id="bold-view" width="300"></diff-view>
-    <diff-callouts on="bold-view" show="written">
-      <diff-callout about=".go" name="Names Noor too" show="Text"></diff-callout>
-      <diff-callout about=".slot.chosen" show="Background, Weight, Radius" closeup></diff-callout>
-    </diff-callouts>
+    <diff-callout on="bold-view" about=".go" name="Names Noor, and needs two more rows" show="none"></diff-callout>
   </section>
 </main>

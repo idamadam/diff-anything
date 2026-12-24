@@ -50,7 +50,8 @@ def cases(work, only):
     def case(name): return not only or only in name
 
     if case("words"):
-        d, p = draw(work, "words", PAIR % "")
+        d, p = draw(work, "words", PAIR % ""); check("space is not shaded unless asked for", not p["space"], p["space"])
+        d, p = draw(work, "space", PAIR.replace('width="240"', 'width="240" marks="words, space"') % "")
         check("words are marked on both sides without being asked for", p["marks"][0] >= 2 and p["marks"][1] >= 2, p["marks"])
         check("space that changed is shaded on both sides, with how much", all(s["rects"] >= 6 for s in p["space"]) and "16" in p["space"][0]["text"] and "24" in p["space"][1]["text"], p["space"])
         d, p = draw(work, "words off", '<diff-view of="now" id="b" marks="none"></diff-view>'); check("marks can be turned off", p["marks"] == [0] and not p["space"], (p["marks"], p["space"]))
@@ -77,6 +78,10 @@ def cases(work, only):
         crowd = [dict(OLD, extra="".join(f'<p class="x{n}" style="color:#{c}">Line {n}</p>' for n in range(10))) for c in ("111", "a33")]; crowd[1]["extra"] = "".join(f'<p class="x{n}" style="color:#a{n}3;font-size:{12 + n}px">Line {n}</p>' for n in range(10))
         d, p = draw(work, "crowd", PAIR % (COLUMN % (300, '<diff-callouts on="b"></diff-callouts>')), {"was": crowd[0], "now": crowd[1]}); tops = sorted(c["box"][1::2] for c in p["callouts"])
         pairs = sorted((path[1], path[3]) for path in p["paths"]); check("ten close together still do not touch or cross", len(p["callouts"]) >= 8 and all(a[1] + 10 <= b[0] for a, b in zip(tops, tops[1:])) and [e for _, e in pairs] == sorted(e for _, e in pairs) and not d["problems"], (len(p["callouts"]), d["problems"], pairs))
+    if case("restraint"):
+        d, p = draw(work, "restraint", PAIR.replace('width="240"', 'width="240" marks="words, space"') % (COLUMN % (300, '<diff-callouts on="b"></diff-callouts>'))); check("says when a change is shown twice", any("both shaded and listed" in x for x in d["crowded"]), d["crowded"])
+        many = [dict(OLD, extra="".join(f'<p style="font-size:{size + n * step}px">Line {n}</p>' for n in range(8))) for size, step in ((12, 0), (13, 1))]
+        d, p = draw(work, "too many", PAIR % (COLUMN % (300, '<diff-callouts on="b"></diff-callouts>')), {"was": many[0], "now": many[1]}); check("says when there are too many callouts for a person", any("about three" in x for x in d["crowded"]), d["crowded"])
     if case("written"):
         d, p = draw(work, "written", PAIR % (COLUMN % (300, '<diff-callouts on="b"><diff-callout about="button" name="The way in">Says when.</diff-callout></diff-callouts>'))); mine = next(c for c in p["callouts"] if c["title"] == "The way in")
         check("words of your own keep what was measured", mine["say"] == "Says when." and any("Background" in row for row in mine["rows"]), mine); check("and the words that changed", mine["ins"] and "today" in " ".join(mine["ins"]), mine)
@@ -119,8 +124,8 @@ def cases(work, only):
             made = subprocess.run(["sh", SCRIPT, os.path.join(folder, file), "--theme", "none", "--json"], capture_output=True, text=True)
             try: data = json.loads(made.stdout)
             except ValueError: data = {"error": made.stdout + made.stderr}
-            check("the case " + name + " draws with nothing wrong", not data.get("error") and data["problems"] == [], data.get("error") or data["problems"])
-            check("and shows what changed, not only the result", data.get("comparisons") and any(tag in open(os.path.join(folder, file)).read() for tag in ("diff-callouts", "diff-value")), name)
+            check("the case " + name + " draws with nothing wrong", not data.get("error") and data["problems"] == [] and data["crowded"] == [], data.get("error") or data["problems"] + data["crowded"])
+            check("and shows what changed, not only the result", data.get("comparisons") and any(tag in open(os.path.join(folder, file)).read() for tag in ("diff-callout", "diff-value")), name)
             if name == "rollout": check("and finds the four places that broke", sum(row["needsALook"] for row in data["broke"]) == 4, data["broke"])
     if case("mistakes"):
         for what, page, says in [("a version that is not there", '<diff-view of="nwo"></diff-view>', "The versions are was, now"), ("a selector that matches nothing", '<diff-view of="now" id="b"></diff-view><diff-callout on="b" about=".nope">Hi</diff-callout>', "matches nothing"), ("a view that is not there", '<diff-callouts on="x"></diff-callouts>', "not the id of a diff-view"), ("a setting that does not exist", '<diff-view of="now" scale="2"></diff-view>', "has no setting called scale"), ("a part that does not exist", '<diff-view of="now"></diff-view><diff-arrow></diff-arrow>', "is not a part"),

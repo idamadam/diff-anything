@@ -1,27 +1,21 @@
 <!--
-A change explained in prose, for a changelog, a pull request or a message.
-  Every number and every changed word in it is measured by the page, so it
-  cannot be wrong. The picture beside it shows the whole.
+  A change explained in a few sentences beside a picture of it, for a changelog,
+  a pull request or a message. The numbers in the text are measured by the page.
 -->
 <title>The email settings are easier to read</title>
 <diff-version id="was" src="before.html" width="400"></diff-version>
 <diff-version id="now" src="after.html" width="400"></diff-version>
 <style>
-:root { --radius: 14px; --added: #0f766e; --removed: #b3261e }
-body { width: 1000px; padding: 64px 72px 72px; box-sizing: border-box; background: #fbf7f9; color: #33142a; font: 400 18px/29px Georgia, serif }
-h1 { font: 600 40px/46px Georgia, serif; letter-spacing: -.022em; max-width: 520px; margin: 0 0 36px }
-main { display: grid; grid-template-columns: 1fr 376px; gap: 60px; align-items: start }
-p { margin: 0 0 18px; text-wrap: pretty }  diff-closeup { margin: 4px 0 28px }  diff-value { font-weight: 600 }
+body { width: 900px; padding: 72px; box-sizing: border-box; background: #fbf7f9; color: #33142a; font: 400 19px/31px Georgia, serif }
+main { display: grid; grid-template-columns: 1fr 340px; gap: 64px; align-items: center }
+h1 { font: 600 34px/40px Georgia, serif; letter-spacing: -.02em; margin: 0 0 22px }
+p { margin: 0 0 16px; text-wrap: pretty }  p:last-child { margin: 0 }  diff-value { font-weight: 600 }
 </style>
-<h1>The email settings are easier to read</h1>
 <main>
   <article>
-    <p>People were missing the small print under each option, so it is darker: <diff-value about=".hint" show="Text colour"></diff-value>.</p>
-    <diff-closeup about=".row:nth-of-type(3) .hint" width="300"></diff-closeup>
-    <p>The heading is bigger, <diff-value about="h2" show="Font size"></diff-value>, and every row has more room above and below, <diff-value about=".row" show="Padding"></diff-value>.</p>
-    <p>The button now says what it does: <diff-value about="button" show="Text"></diff-value>.</p>
-    <p>One thing to know before you ship it. The weekly round-up is now on unless someone turns it off.</p>
-    <diff-closeup about=".row:nth-of-type(3) .switch" width="200"></diff-closeup>
+    <h1>The email settings are easier to read</h1>
+    <p>Rows have more room, <diff-value about=".row" show="Padding"></diff-value>, and the small print is darker.</p>
+    <p>One thing to check: the weekly round-up is now on by default.</p>
   </article>
-  <diff-view of="now" width="376"></diff-view>
+  <diff-view of="now" width="340"></diff-view>
 </main>
