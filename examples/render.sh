@@ -24,7 +24,7 @@ picture plan plan-themed 380 --notes plan-notes.json --close-ups chosen --theme 
 # Pages laid out by hand from the parts: pages/<name>.html to <picture>.png.
 page() { sh ../skills/diff-anything/scripts/page.sh "pages/$1.html" --theme none --out "$2.html" --png "$2.png" > /dev/null; echo "$2.png"; }
 # One change through each primitive.
-for name in version view callout closeup value; do page() { sh ../skills/diff-anything/scripts/page.sh "primitives/$1.html" --theme none --out "$1.html" --png "primitives/$1.png" > /dev/null; echo "primitives/$1.png"; }; page "$name"; done
+for name in why version view callout closeup value; do page() { sh ../skills/diff-anything/scripts/page.sh "primitives/$1.html" --theme none --out "$1.html" --png "primitives/$1.png" > /dev/null; echo "primitives/$1.png"; }; page "$name"; done
 page() { sh ../skills/diff-anything/scripts/page.sh "pages/$1.html" --theme none --out "$2.html" --png "$2.png" > /dev/null; echo "$2.png"; }
 page directions directions
 page rollout rollout

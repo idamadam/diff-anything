@@ -153,6 +153,10 @@ So take out repetition, never information they need:
 - **Each change in one place, the one that shows it best.** Reworded: marked on
   the words. A value: a callout. A shape or a space too small to judge by eye: a
   close-up beside its values.
+- **Put the note at the change.** Never number a picture and explain the numbers
+  somewhere else: the reader has to look each one up, find it and come back. Join
+  the note to its place with a callout, or say it in a table whose rows name the
+  thing.
 - **Group what is one decision**, and leave out what only follows from it: a line
   height that grew with its type, a page that got longer.
 - **One way of writing it.** The same names, the same order and old → new

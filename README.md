@@ -1,6 +1,8 @@
 # Diff Anything
 
-**A visual diff skill for coding agents.** Ask Claude Code, Codex, Cursor or any other agent what changed, and get a before and after picture with every change marked and named.
+**Agents make a lot of changes. This makes them easy to read.**
+
+Diff Anything is a skill for Claude Code, Codex, Cursor and other agents. Ask what changed, and you get a clear picture: every change marked, named and explained right where it happened.
 
 ![A pricing plan before and after. Changed words are marked on the card, and each change to spacing, corners, type and colour is named beside it](examples/plan.png)
 
@@ -29,6 +31,34 @@ A before and after, with every change found, measured and named. The two below, 
 ![A booking sheet with rounder time buttons further apart, a stronger selected time and a longer appointment](examples/booking.png)
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
+
+## Why it's made this way
+
+An agent can change thirty things while you make a cup of tea. Then you have to understand all of them. The hard part isn't getting a list. It's holding the list in your head while you hunt for each change on the screen.
+
+![The same four changes shown two ways. On the left, numbered dots with a list underneath. On the right, each note sits beside its change, joined by a line](examples/primitives/why.png)
+
+Both sides say the same thing. The left makes you look up a number, find it, and come back, four times over. The right you just read. ([There's research behind this](https://doi.org/10.3389/feduc.2019.00086): people learn more when words sit close to the picture they explain.)
+
+So every picture follows a few rules:
+
+- **The note goes where the change is.** No numbers, no key, nothing to look up.
+- **Every change is written the same way.** Old, then new. Learn it once and you can read all of them.
+- **Each thing is said once.** Exact values stay, repetition goes.
+- **It should be nice to look at.** You're more likely to read it.
+
+### Couldn't an agent just do this from scratch?
+
+It can, and a good one will find the same things. We gave the same three jobs to agents with and without the skill, once each, and both groups found every mistake we'd planted.
+
+But without it, each agent invented its own way to show them, so every picture had to be learned from scratch. The building blocks handle what should be the same every time, and leave the rest to your agent.
+
+| The same every time | Up to your agent |
+| --- | --- |
+| Notes joined to the change they're about | Which changes matter, and why |
+| One way of marking words and writing values | What to call things, and what to ask |
+| Old and new values read from the versions, not typed | The layout, type and colour |
+| A list of the changes a page doesn't mention | How much to show |
 
 ## Five building blocks
 
@@ -65,21 +95,6 @@ The same small part, before and after, enlarged and put together. Use it when a 
 The old and new wording, number or colour, set inside a sentence or a table. It's read from the versions, not typed by your agent. Use it to explain a change in writing.
 
 <img src="examples/primitives/value.png" width="620" alt="The deadline for free changes is now 6 am, the day before, with pm struck out">
-
-## Why not let the agent make it from scratch?
-
-It can, and a good one will do it well. We gave the same three jobs to agents with and without the skill, once each. Both groups found every mistake we'd planted.
-
-What changed was the picture. Without the skill, each agent invented its own way to show a change: numbered dots with a table, numbered pins with a key, red rings. With it, all three wrote changes the same way, so once you can read one, you can read them all.
-
-That's the idea behind the building blocks. **They handle what should be the same every time, and leave the rest to your agent.**
-
-| The same every time | Up to your agent |
-| --- | --- |
-| Old and new values read from the versions, not typed | Which changes matter, and why |
-| One way of marking words and writing values | What to call things, and what to ask |
-| Keeping lines and notes from running into each other | The layout, type and colour |
-| A list of the changes a page doesn't mention | How much to show |
 
 ## What you can make with them
 
