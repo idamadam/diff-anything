@@ -1509,18 +1509,41 @@ function markInk(element, side) {
   return shades.sort((a, b) => reads(b) - reads(a))[0];
 }
 
+// Where an element's text stops being seen: inside whatever cuts it off, itself or something round it. Null when
+// nothing does. Text cut short with an ellipsis ends inside the padding, other text at the edge.
+function seenPart(element) {
+  const view = element.ownerDocument.defaultView, page = element.ownerDocument.body;
+  let seen = null;
+  for (let at = element; at && at !== page && at.nodeType === 1; at = at.parentElement) {
+    const style = view.getComputedStyle(at), cuts = [style.overflowX, style.overflowY].map((value) => /hidden|clip|auto|scroll/.test(value));
+    if (style.display === "inline" || !(cuts[0] || cuts[1]) || (at.scrollWidth <= at.clientWidth && at.scrollHeight <= at.clientHeight)) continue;
+    const box = at.getBoundingClientRect(), inset = (edge) => (parseFloat(style["border" + edge + "Width"]) || 0) + (style.textOverflow === "ellipsis" ? parseFloat(style["padding" + edge]) || 0 : 0);
+    const own = { left: cuts[0] ? box.left + inset("Left") : -Infinity, right: cuts[0] ? box.right - inset("Right") : Infinity, top: cuts[1] ? box.top + (parseFloat(style.borderTopWidth) || 0) : -Infinity, bottom: cuts[1] ? box.bottom - (parseFloat(style.borderBottomWidth) || 0) : Infinity };
+    seen = seen ? { left: Math.max(seen.left, own.left), right: Math.min(seen.right, own.right), top: Math.max(seen.top, own.top), bottom: Math.min(seen.bottom, own.bottom) } : own;
+  }
+  return seen;
+}
+
+// The boxes of a run of words, no further than they can be seen. A browser gives text cut short with an ellipsis
+// twice, once as it shows and once in full: that is one box.
+function seenBoxes(range, seen) {
+  const boxes = [...range.getClientRects()].filter((box) => box.width >= 1);
+  if (!seen) return boxes;
+  const cut = boxes.map((box) => { const left = Math.max(box.left, seen.left), right = Math.min(box.right, seen.right), top = Math.max(box.top, seen.top), bottom = Math.min(box.bottom, seen.bottom); return { left, right, top, bottom, width: right - left, height: bottom - top, whole: box.height }; }).filter((box) => box.width >= 1 && box.height >= box.whole * 0.5);
+  return cut.filter((box, index) => !cut.some((other, at) => at !== index && other.left <= box.left + 0.5 && other.right >= box.right - 0.5 && Math.abs(other.top - box.top) < 1 && (other.width > box.width + 0.5 || at < index)));
+}
+
 // Mark words in an element's own text; words are matched in reading order,
 // and words next to each other are marked as one run.
 function markWords(root, element, indices, style, strike) {
   const document = element.ownerDocument;
-  const wanted = new Set(indices);
+  const wanted = new Set(indices), seen = seenPart(element);
   let wordIndex = 0;
   const paint = (node, start, end) => {
     const range = document.createRange();
     range.setStart(node, start);
     range.setEnd(node, end);
-    for (const box of range.getClientRects()) {
-      if (box.width < 1) continue;
+    for (const box of seenBoxes(range, seen)) {
       annotationBox(root, { x: box.left - 1, y: box.top, width: box.width + 2, height: box.height }, style);
       if (strike) annotationBox(root, { x: box.left - 1, y: box.top + box.height * 0.55, width: box.width + 2, height: 1.5 }, { background: markInk(element, "before") });
     }

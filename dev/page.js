@@ -227,15 +227,27 @@
       else if (now && !was && change.kind === "added") { if (![...done].some((one) => one !== now && one.contains(now))) all(now, "now"); done.add(now); told.push([change.n, true]); }
     }
     // What is gone goes back where it was, struck.
+    // The words right beside it that have no tag of their own, as in "Seeded rye" and then a label.
+    const loose = (node, way) => { let text = ""; for (let near = node[way]; near && near.nodeType !== 1; near = near[way]) if (near.nodeType === 3) text = way === "previousSibling" ? near.data + text : text + near.data; return flat(text); };
+    const putBack = (was, copy, prev, home) => {
+      const gap = (way, end) => { const near = was[way]; return near && near.nodeType === 3 && end.test(near.data) && near.data.trim() ? " " : ""; }, put = (at, how) => at[how](...(how === "prepend" ? [copy, gap("nextSibling", /^\s/)] : [gap("previousSibling", /\s$/), copy]).filter(Boolean));
+      const before = twin.get(prev), said = loose(was, "previousSibling"), plain = () => (before ? before.after(copy) : put(home, "prepend")); if (!said || !home || (before && before.parentElement !== home)) { plain(); return; }
+      const run = []; for (let near = before ? before.nextSibling : home.firstChild; near && (near.nodeType !== 1 || near.dataset.diffWord !== undefined); near = near.nextSibling) if (near.textContent.trim()) run.push(near); if (!run.length) { plain(); return; }
+      // Words on both sides of it: between the two, where they can still be told apart.
+      const [first] = run, lead = first.data ? first.data.length - first.data.trimStart().length : 0; if (loose(was, "nextSibling") && first.nodeType === 3 && first.data.slice(lead).startsWith(said + " ")) { first.splitText(lead + said.length); put(first, "after"); return; }
+      put(run[run.length - 1], "after");
+    };
     const lost = pair.changes.filter((change) => change.kind === "removed").map((change) => ({ change, was: nodeOf(pair, change, "before") })).filter(({ was }) => was);
     for (const { change, was } of lost) {
       told.push([change.n, true]); if (lost.some((other) => other.was !== was && other.was.contains(was))) continue;
       let prev = was.previousElementSibling; while (prev && !(twin.get(prev) || prev.dataset.wovenAs)) prev = prev.previousElementSibling;
-      const copy = inner.importNode(was, true); copy.removeAttribute("id"); for (const one of copy.querySelectorAll("[id]")) one.removeAttribute("id"); const after = prev && twin.get(prev), home = twin.get(was.parentElement) || (was.parentElement === was.ownerDocument.body ? inner.body : null); if (after) after.after(copy); else if (home) home.prepend(copy); else continue;
+      const copy = inner.importNode(was, true); copy.removeAttribute("id"); for (const one of copy.querySelectorAll("[id]")) one.removeAttribute("id"); const home = twin.get(was.parentElement) || (was.parentElement === was.ownerDocument.body ? inner.body : null); if (!home && !(prev && twin.get(prev))) continue; putBack(was, copy, prev, home);
       all(copy, "was"); twin.set(was, copy);
     }
     // A thing made to hold one number, such as a price in a circle, is let out to hold two.
-    for (const [node, { wide, tall, over }] of sized) { if (!node.isConnected || spill(node) <= Math.max(over, 0) + 3 || view.getComputedStyle(node).display === "inline") continue; const round = /%/.test(view.getComputedStyle(node).borderTopLeftRadius); Object.assign(node.style, { boxSizing: "border-box", width: "max-content", minWidth: wide + "px", maxWidth: "none", whiteSpace: "nowrap", paddingInline: ".45em" }); if (round) node.style.borderRadius = tall + "px"; }
+    for (const [node, { wide, tall, over }] of sized) { if (!node.isConnected || spill(node) <= Math.max(over, 0) + 3 || view.getComputedStyle(node).display === "inline") continue; const round = /%/.test(view.getComputedStyle(node).borderTopLeftRadius); Object.assign(node.style, { boxSizing: "border-box", width: "max-content", minWidth: wide + "px", maxWidth: "none", whiteSpace: "nowrap", paddingInline: ".45em" }); if (round) { node.style.borderRadius = tall + "px"; continue; }
+      // Where that would run out of what it is in, it takes another line instead.
+      const up = node.parentElement, room = up.getBoundingClientRect(), edge = room.right - (parseFloat(view.getComputedStyle(up).paddingRight) || 0) - (parseFloat(view.getComputedStyle(up).borderRightWidth) || 0); if (node.getBoundingClientRect().right > edge + 1.5 && wide <= room.width) Object.assign(node.style, { width: wide + "px", minWidth: "", whiteSpace: "normal", paddingInline: "", height: "auto", minHeight: tall + "px", overflow: "visible", textOverflow: "clip" }); }
     return told;
   };
 
@@ -576,7 +588,7 @@
   const boxOf = (node) => {
     const view = node.ownerDocument.defaultView, style = view.getComputedStyle(node), clear = (colour) => /^transparent$|, 0\)$/.test(colour), box = node.getBoundingClientRect();
     if (node.ownerSVGElement || /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || style.boxShadow !== "none" || !clear(style.backgroundColor) || style.backgroundImage !== "none" || ["Top", "Right", "Bottom", "Left"].some((edge) => parseFloat(style["border" + edge + "Width"]) > 0) || ![...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim())) return box;
-    const range = node.ownerDocument.createRange(); range.selectNodeContents(node); const words = range.getBoundingClientRect(); return words.width ? words : box;
+    const range = node.ownerDocument.createRange(); range.selectNodeContents(node); const words = range.getBoundingClientRect(); if (!words.width) return box; const cut = /hidden|clip/.test(style.overflowX) && words.right > box.right + 1; return cut ? { left: words.left, right: box.right, top: words.top, bottom: Math.min(words.bottom, box.bottom), width: box.right - words.left, height: Math.min(words.bottom, box.bottom) - words.top } : words;
   };
   const rectOf = (view, node) => { const at = boxOf(node), outer = view.shell.getBoundingClientRect(), left = outer.left + view.shell.clientLeft - view.box.x * view.scale, top = outer.top + view.shell.clientTop - view.box.y * view.scale; return { left: left + at.left * view.scale, right: left + at.right * view.scale, top: top + at.top * view.scale, bottom: top + at.bottom * view.scale, shell: outer }; };
   const sideOf = (box, shell) => (box.left >= shell.right - 1 ? "right" : box.right <= shell.left + 1 ? "left" : box.top >= shell.bottom - 1 ? "under" : box.bottom <= shell.top + 1 ? "over" : "on");
