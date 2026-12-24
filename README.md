@@ -2,7 +2,7 @@
 
 **A visual diff skill for coding agents.** Ask Claude Code, Codex, Cursor or any other agent what changed, and get a before and after picture with every change marked and named.
 
-![A plant watering app before and after. Close-ups show pictures that became pills, more room between plants, and a schedule that went from every 14 days to every 4](examples/watering.png)
+![A pricing plan before and after. Changed words are marked on the card, and each change to spacing, corners, type and colour is named beside it](examples/plan.png)
 
 ## Install
 
@@ -20,43 +20,84 @@ Then ask for it in your own words:
 
 > Make a before and after picture of this change for the pull request.
 
-## You can diff anything
+## What you get
 
-If your agent can write it as HTML, it can diff it. That covers a lot more than interfaces.
+A before and after, with every change found, measured and named. The two below, like the one at the top, are exactly as they come out, with nothing added.
 
-### A menu
+![An email settings panel with a larger heading, roomier rows, darker hints and a switch that is now on](examples/alerts.png)
 
-![A supper menu on pink paper. A close-up shows toasted seeds became toasted hazelnuts, and a note says the allergy line is gone](examples/menu.png)
+![A booking sheet with rounder time buttons further apart, a stronger selected time and a longer appointment](examples/booking.png)
 
-### A settings file
+Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
-![A deployment file where a version bump also turns debug on and cuts the replicas from six to two, each shown in a close-up](examples/config.png)
+## Six parts, any page
 
-### A contract
+A before and after isn't always the right shape. The skill is made of parts, and your agent can lay them out however the change needs.
 
-![A termination clause with three close-ups: notice goes from 30 days to 90, fees are now due for the whole term, and the liability clause has dropped out](examples/contract.png)
-
-### A poster
-
-![A blue gig poster with a new date, a cheaper ticket and an orange moon](examples/poster.png)
-
-### A boarding pass
-
-![A boarding pass with a later flight, and a close-up of a seat that went from 18A to 31E](examples/ticket.png)
-
-## It can look like your project
-
-Add a [`diff-theme.json`](skills/diff-anything/references/theme.md) with your colours and typeface, or ask your agent to write one from your design tokens. Every picture after that uses it. This is the same comparison without one and with one:
-
-| Default | With a theme |
+| Part | What it does |
 | --- | --- |
-| ![The menu comparison in the default white and grey look](examples/menu-default.png) | ![The menu comparison in pink and oxblood, set in Caslon](examples/menu.png) |
+| Version | The thing at one moment. As many as you like |
+| View | Shows a version, with changed words struck or underlined |
+| Callouts | Everything measured on a view, each with a line to its place |
+| Callout | One of those, in your agent's own words, with the measured values kept |
+| Close-up | One thing before and after, enlarged, anywhere on the page |
+| Value | One measured change inside a sentence, like 12 → 17 |
 
-A theme can't hide a change. Colours that can't be read or told apart are replaced, and removed words are always struck through.
+They're HTML tags, so the layout, type and colour are ordinary HTML and CSS. The skill comes with a few pages to start from.
 
-The HTML, notes and themes behind every picture are in [`examples/`](examples), along with a recipe, a seating plan, a roadmap and a prompt.
+Each change is said once, in the place that shows it best, with its exact values.
 
-The typefaces are open source: Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk and Sofia Sans, from [Google Fonts](https://fonts.google.com).
+### Choose between directions
+
+![Today's booking sheet beside two new directions. A table under them lines up what differs: the chosen time, the button, the spacing, the appointment and the height](examples/directions.png)
+
+### Change a component, see what it broke
+
+It finds labels that wrap or get cut short, things that drop a line, rows that no longer fit, and places that didn't take the change. Your agent can fix what it finds and run it again.
+
+![A bigger button, then four places it broke: a German label is cut short, a checkout label wraps, a list shows three rows where it showed four, and a dialog button drops to its own line](examples/rollout.png)
+
+### Explain it in writing
+
+The numbers in the text are measured, not typed.
+
+![A written note about an email settings panel, in a few sentences beside a picture of it, with measured values in the text](examples/written-note.png)
+
+### Show only the new version
+
+![The new pricing plan on deep blue, with every change named beside it and the old words struck through](examples/one-picture.png)
+
+A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention, so it can tell you. It also points out what's easy to miss, like a 6 pm that became 6 am in a restyle, or text that got too faint to read.
+
+## Add to a before and after
+
+The skill knows what changed. Your agent knows why, and which part matters.
+
+### Its own words and close-ups
+
+It can add a headline, name things the way you do, group changes, ask about anything that looks wrong, and choose what to enlarge.
+
+![The same pricing plan with a headline, a question about how the price is shown, and close-ups of the price and the button](examples/plan-notes.png)
+
+### Your project's look
+
+Add a [`diff-theme.json`](skills/diff-anything/references/theme.md) with your colours and typeface, or ask your agent to write one from your design tokens. Every picture after that uses it.
+
+![The same picture on deep blue, set in the plan's own typeface](examples/plan-themed.png)
+
+Neither can hide a change. What isn't enlarged is still named, and colours that can't be read or told apart are replaced.
+
+## It isn't only for interfaces
+
+If your agent can write it as HTML, it can diff it.
+
+| A menu | A contract |
+| --- | --- |
+| ![A supper menu where toasted seeds became hazelnuts and the allergy line is gone](examples/menu.png) | ![A contract where notice goes from 30 days to 90 and fees are due for the whole term](examples/contract.png) |
+| **A settings file** | **A boarding pass** |
+| ![A settings file where a version bump also turns debug on and cuts the replicas](examples/config.png) | ![A boarding pass for a later flight, with a seat that went from 18A to 31E](examples/ticket.png) |
+
+The HTML, notes and themes behind every picture are in [`examples/`](examples), with a few more.
 
 ## How it works
 
@@ -79,7 +120,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. It has been tested on a Mac with Chrome and WebKit; Linux and the other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the parts have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 
@@ -115,6 +156,8 @@ gh skill install idamadam/diff-anything diff-anything
 ## Credits
 
 Made by [Idam Adam](https://idamadam.com). The diff engine comes from [Critter](https://critter.sh), a tool for browsing and comparing versions of a UI while you design with coding agents.
+
+The typefaces in the examples are open source, from [Google Fonts](https://fonts.google.com): Schibsted Grotesk, Onest, Hanken Grotesk, Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk, Sofia Sans, Literata, Rethink Sans and Instrument Sans.
 
 To change the skill, start with [`dev/README.md`](dev/README.md).
 

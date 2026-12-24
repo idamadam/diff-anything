@@ -435,5 +435,26 @@
   "keeps": [
    "Now with nuts"
   ]
+ },
+ {
+  "name": "plan",
+  "about": "A pricing plan, with nothing written about it",
+  "width": 380,
+  "before": "../../../examples/plan-before.html",
+  "after": "../../../examples/plan-after.html"
+ },
+ {
+  "name": "alerts",
+  "about": "An email settings panel, with a switch that is now on",
+  "width": 400,
+  "before": "../../../examples/alerts-before.html",
+  "after": "../../../examples/alerts-after.html"
+ },
+ {
+  "name": "booking",
+  "about": "A booking sheet, with a gap beside things that have a margin of their own",
+  "width": 400,
+  "before": "../../../examples/booking-before.html",
+  "after": "../../../examples/booking-after.html"
  }
 ]

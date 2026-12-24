@@ -14,14 +14,25 @@ picture() {
   sh ../skills/diff-anything/scripts/compare.sh "$name-before.html" "$name-after.html" --width "$width" --out "$out.html" --png "$out.png" "$@" > /dev/null
   echo "$out.png"
 }
+# As they come, with nothing from the agent.
+picture plan plan 380 --theme none
+draw alerts 400
+draw booking 400
+# The same plan with the agent's words and close-ups, then in the project's look as well.
+picture plan plan-notes 380 --notes plan-notes.json --close-ups chosen --theme none
+picture plan plan-themed 380 --notes plan-notes.json --close-ups chosen --theme plan-theme.json
+# Pages laid out by hand from the parts: pages/<name>.html to <picture>.png.
+page() { sh ../skills/diff-anything/scripts/page.sh "pages/$1.html" --theme none --out "$2.html" --png "$2.png" > /dev/null; echo "$2.png"; }
+page directions directions
+page rollout rollout
+page note written-note
+page launch one-picture
 draw watering 372 --close-ups chosen
 draw menu 400 --close-ups chosen
 draw config 432 --close-ups chosen
 draw poster 360 --close-ups chosen
 draw ticket 548 --close-ups chosen
 draw contract 500 --close-ups chosen
-# The same menu with no theme, to show beside it.
-picture menu menu-default 400 --notes menu-notes.json --theme none --close-ups chosen
 draw pricing 420
 draw message 520
 draw settings 420

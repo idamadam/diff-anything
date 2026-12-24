@@ -8,7 +8,8 @@ and it is the only part that needs Node.
 | File | Made from | Rebuild with |
 | --- | --- | --- |
 | `../skills/diff-anything/diff-anything.js` (the engine) | The diff engine in the [Critter](https://critter.sh) CLI, plus the drawing layer in `draw.js` | `node dev/build-kit.mjs /path/to/critter/cli` |
-| `../skills/diff-anything/compare-template.html` (the page) | `compare-page.html` with the engine put inside it | `node dev/build-template.mjs` |
+| `../skills/diff-anything/compare-template.html` (the page) | `compare-page.html` with the engine and three shared files put inside it: `look.css` the styles, `parts.js` the callouts, close-ups and lines, `dress.js` the theme code | `node dev/build-template.mjs` |
+| `../skills/diff-anything/kit.js` (the parts as tags) | `page.js` and `page.css`, the engine, the same shared files, and `effects.js`, which finds what a change broke | `node dev/build-template.mjs` |
 
 `diff-anything.js` is Critter's engine, not a copy written by hand, so do not
 edit it by hand. After Critter's diff changes, run `build-kit.mjs`. It reads the
@@ -26,6 +27,9 @@ The page's layout and wording live in `compare-page.html`. After editing
 it, run `build-template.mjs`.
 
 ## Checking a change
+
+`python3 dev/evals/run.py` scores the comparison and `python3 dev/evals/page.py`
+checks the parts and the reference cases. See `evals/README.md`.
 
 `node dev/bench.mjs <label>` renders the test pairs in `bench/pairs/` to
 `bench/runs/<label>/`, which Git ignores. The `bench-*.md` files are the

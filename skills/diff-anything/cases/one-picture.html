@@ -1,0 +1,21 @@
+<!--
+  Only the new version, large, with everything that changed on it and what it was
+  before. For when the before does not need to be seen whole.
+-->
+<title>The new Studio plan</title>
+<diff-version id="was" src="before.html" width="380"></diff-version>
+<diff-version id="now" src="after.html" width="380"></diff-version>
+<style>
+:root { --sans: system-ui, sans-serif; --paper: #0c2a3a; --ink: #fff; --ink-2: #c3d5dd; --ink-3: #a5bdc8; --leader: #4b6d7d; --dot: #f7c59f; --rule: transparent; --swatch-edge: rgba(255, 255, 255, .4); --radius: 24px; --added: #6fe0c8; --removed: #ff9b8a }
+body { padding: 72px 64px; background: var(--paper) }
+main { display: grid; grid-template-columns: 382px 400px; gap: 64px }
+.note-title { font-size: 17px; line-height: 24px; letter-spacing: -.01em }  .note { font-size: 15px; line-height: 24px }  .shell { box-shadow: none }
+</style>
+<main>
+  <diff-view id="view" of="now" width="380"></diff-view>
+  <diff-callouts on="view">
+    <diff-callout about=".price" name="Price"></diff-callout>
+    <diff-callout about="li:nth-child(2) span" name="Storage"></diff-callout>
+    <diff-callout about="button" name="Button"></diff-callout>
+  </diff-callouts>
+</main>
