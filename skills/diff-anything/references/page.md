@@ -31,6 +31,9 @@ The thing at one moment. Not shown by itself. One to a line.
 - **What it is compared with:** the first version on the page, unless `from`
   names another. For steps in a row give each the one before it. For many
   places, give each "after" its own "before".
+- `src` can be a picture, with `changes="changes.json"` on the later version to
+  say what changed. `pictures.md` has the file. `about`, `only` and `except` then
+  take the names in it: `about="The arm"`.
 
 ## diff-view
 

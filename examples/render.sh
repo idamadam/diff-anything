@@ -26,6 +26,8 @@ page() { sh ../skills/diff-anything/scripts/page.sh "pages/$1.html" --theme none
 # One change through each primitive.
 for name in why version view callout closeup value; do page() { sh ../skills/diff-anything/scripts/page.sh "primitives/$1.html" --theme none --out "$1.html" --png "primitives/$1.png" > /dev/null; echo "primitives/$1.png"; }; page "$name"; done
 page() { sh ../skills/diff-anything/scripts/page.sh "pages/$1.html" --theme none --out "$2.html" --png "$2.png" > /dev/null; echo "$2.png"; }
+# Two pictures of something that is not HTML, with a file of what changed on them.
+for name in tune hook; do sh ../skills/diff-anything/scripts/page.sh "pictures/$name.html" --theme none --out "$name.html" --png "pictures/$name.png" > /dev/null; echo "pictures/$name.png"; done
 page directions directions
 page rollout rollout
 page note written-note

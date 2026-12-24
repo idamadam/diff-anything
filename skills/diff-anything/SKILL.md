@@ -1,11 +1,11 @@
 ---
 name: diff-anything
-description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, so anything you can write as HTML can be compared. It cannot compare two images or screenshots, and for source code a text diff is the better tool."
+description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, or two pictures of anything: it finds what changed between two screenshots, and draws changes you measured yourself in a 3D part, a map, a tune. For source code a text diff is the better tool."
 license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Diff anything
@@ -32,8 +32,9 @@ Use it to:
   every place it broke.
 - **Explain a change.** Prose with the measured change in the sentence.
 
-It cannot compare two images or screenshots: it reads the elements of a
-page, not pixels. For source code, a text diff is the better tool.
+When you have the HTML, give it the HTML: it reads elements, so it can say a
+radius went from 8 to 14. With only pictures it can still show what changed:
+see "Two pictures of anything". For source code, a text diff is the better tool.
 
 ## How it works
 
@@ -141,6 +142,56 @@ it means and how the page looks is yours. They are six tags in ordinary HTML:
 sh scripts/page.sh page.html --png page.png
 ```
 
+### Two pictures of anything
+
+A version can be a picture (png, jpg, webp, gif, svg), with a file saying what
+changed on it. Everything else works the same: views, callouts, close-ups,
+values. So anything you can take or draw two pictures of can be diffed.
+
+```html
+<diff-version id="was" src="before.png"></diff-version>
+<diff-version id="now" src="after.png" changes="changes.json"></diff-version>
+```
+
+```json
+{ "measuredBy": "compare_parts.py",
+  "changes": [
+    { "name": "The arm",
+      "whereBefore": { "left": 420, "top": 310, "width": 160, "height": 40 },
+      "whereAfter": { "left": 420, "top": 310, "width": 160, "height": 60 },
+      "measurements": { "Thickness": { "from": "6 mm", "to": "9 mm" } } },
+    { "name": "The old screw hole",
+      "whereBefore": { "left": 610, "top": 640, "width": 50, "height": 50 },
+      "comment": "Filled in." },
+    { "name": "The label",
+      "kind": "changed",
+      "whereBefore": { "left": 40, "top": 700, "width": 90, "height": 20 },
+      "whereAfter": { "left": 40, "top": 740, "width": 90, "height": 20 },
+      "measurements": { "Colour": { "from": "#656d77", "to": "#1b1d22" } } } ] }
+```
+
+Leave out `whereAfter` for what is gone and `whereBefore` for what is new. What
+has two different places is taken to have moved; the label above only slid
+because something above it grew, so `kind` says what matters. Places are in the
+picture's own pixels.
+
+**For two screenshots, let it find them:**
+
+```bash
+sh scripts/read-pictures.sh before.png after.png --out changes.json
+```
+
+It measures and leaves every `name` empty. Look at both pictures, name each one,
+correct what it got wrong and drop what does not matter.
+
+**For anything else, measure with a script**, in whatever is on the machine, and
+write the file from it. Do not read numbers off a picture by eye. The skill
+cannot check them, so `measuredBy` is printed on the page: put the script's name,
+or "by eye" when that is the truth.
+
+`references/pictures.md` has every setting, and how to measure other kinds of
+thing.
+
 ### Say each thing once
 
 A diff is for work: somebody will review, decide or fix something from it. They
@@ -188,6 +239,7 @@ page repeats itself or holds too much, and `problems` where it is broken.
 | `rollout.html` | A change to a shared component or token: what it broke in every place it is used |
 | `written-note.html` | A change explained in prose, with close-ups between the sentences |
 | `one-picture.html` | The new version only, large, with every change on it |
+| `pictures.html` | Two pictures of anything, with a file of what changed |
 
 `references/page.md` has every setting.
 

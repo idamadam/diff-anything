@@ -147,7 +147,7 @@ Neither can hide a change. What isn't enlarged is still named, and colours that 
 
 ## It isn't only for interfaces
 
-If your agent can write it as HTML, it can diff it.
+If your agent can write it as HTML, the skill can diff it.
 
 | A menu | A contract |
 | --- | --- |
@@ -155,12 +155,24 @@ If your agent can write it as HTML, it can diff it.
 | **A settings file** | **A boarding pass** |
 | ![A settings file where a version bump also turns debug on and cuts the replicas](examples/config.png) | ![A boarding pass for a later flight, with a seat that went from 18A to 31E](examples/ticket.png) |
 
-The HTML, notes and themes behind every picture are in [`examples/`](examples), with a few more.
+And if your agent can get two pictures of it, the skill can diff that too: screenshots, a 3D part, a map, a tune. Give it the pictures and ask what changed.
+
+A coat hook, before and after someone asked for a stronger one. A script compared the two 3D files, and the skill drew what it found:
+
+![A coat hook on blue. The arm went from 6 mm to 9 mm thick, there is a new 5 mm rib under it, and the bottom screw hole is 6 mm lower, so it won't line up with the hole in the wall](examples/pictures/hook.png)
+
+A tune, as written and as played:
+
+![Twinkle Twinkle as blocks on a grid. The fifth note was one key too high, the ninth came late, and the twelfth was skipped](examples/pictures/tune.png)
+
+For two screenshots, the skill finds the changes itself and your agent names them. For anything else, your agent measures with a script and gives the skill a [short list of what changed](skills/diff-anything/references/pictures.md). The skill can't check those numbers, so it says on the picture where they came from.
+
+The files behind every picture are in [`examples/`](examples), with a few more.
 
 ## How it works
 
 1. **Your agent writes the two versions as HTML.** For a piece of UI that is the thing itself. For anything else, it is whatever shows the thing best.
-2. **The skill compares them element by element.** It reads the rendered page, not the pixels, so it can tell you a corner radius went from 8 to 14, and that a row moved because another was added above it.
+2. **The skill compares them element by element.** It reads the rendered page, not the pixels, so it can tell you a corner radius went from 8 to 14, and that a row moved because another was added above it. Two pictures have no elements to read, so there it works from a list of changes.
 3. **Your agent adds the meaning.** It names things the way you do, says why they changed, asks about anything that looks like a mistake, and picks what to show in a close-up.
 
 You get a picture to share, a self-contained HTML page, and the changes as JSON so an agent can check its own work.
@@ -178,11 +190,11 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the building blocks have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the building blocks, and anything made from pictures, have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 
-- **Compare two screenshots or images.** It needs the elements, not the pixels.
+- **Read a screenshot as well as the page itself.** From pictures it finds what moved, came, went or changed colour. It can't read words or tell you a font size, and squashed copies from a chat app hide small changes and make up others. If you have the HTML, use that.
 - **Replace a code diff.** For source code, a text diff is the better tool.
 - **Show a whole page at a glance.** It is at its best on one piece: a card, a message, a panel, a page of text.
 

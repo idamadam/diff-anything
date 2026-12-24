@@ -1,0 +1,73 @@
+{
+ "measuredBy": "a script, from the two 3D files",
+ "changes": [
+  {
+   "name": "The arm",
+   "whereBefore": {
+    "left": 534,
+    "top": 522,
+    "width": 165,
+    "height": 95
+   },
+   "whereAfter": {
+    "left": 534,
+    "top": 522,
+    "width": 165,
+    "height": 95
+   },
+   "measurements": {
+    "Thickness": {
+     "from": "6 mm",
+     "to": "9 mm"
+    }
+   }
+  },
+  {
+   "name": "A rib",
+   "whereAfter": {
+    "left": 590,
+    "top": 624,
+    "width": 210,
+    "height": 165
+   },
+   "measurements": {
+    "Thickness": "5 mm"
+   }
+  },
+  {
+   "name": "The corner",
+   "whereBefore": {
+    "left": 693,
+    "top": 442,
+    "width": 165,
+    "height": 110
+   },
+   "whereAfter": {
+    "left": 693,
+    "top": 442,
+    "width": 165,
+    "height": 110
+   },
+   "comment": "Was sharp, now rounded."
+  },
+  {
+   "name": "The bottom screw hole",
+   "whereBefore": {
+    "left": 729,
+    "top": 816,
+    "width": 75,
+    "height": 95
+   },
+   "whereAfter": {
+    "left": 748,
+    "top": 884,
+    "width": 75,
+    "height": 95
+   },
+   "measurements": {
+    "Lower by": "6 mm"
+   },
+   "comment": "It won\u2019t line up with the hole in your wall."
+  }
+ ]
+}

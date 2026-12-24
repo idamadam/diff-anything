@@ -93,3 +93,9 @@ are written.
 
 In the page itself the same object is `window.diffAnythingResult`, and the
 JSON inside `<script id="diff-anything-result">`.
+
+## Changes from a file
+
+For a version with `changes`, `comparisons` repeats what the file said, and
+`notMeasuredHere` lists each such version with its `measuredBy`. `check` is not
+worked out for them: nothing here can tell whether they are true.

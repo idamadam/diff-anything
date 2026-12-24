@@ -1,0 +1,14 @@
+<!-- Two pictures of anything, with a file saying what changed on them. references/pictures.md has the file.
+     For two screenshots, scripts/read-pictures.sh writes it: name what it found, then draw this. -->
+<diff-version id="was" src="before.png"></diff-version>
+<diff-version id="now" src="after.png" changes="changes.json"></diff-version>
+<style>
+  body { margin: 0; padding: 44px 48px 36px; width: 1080px; box-sizing: border-box; }
+  h1 { margin: 0 0 26px; font-size: 32px; line-height: 38px; letter-spacing: -.02em; }
+  main { display: grid; grid-template-columns: 650px 270px; gap: 64px; align-items: start; }
+</style>
+<h1>What changed, in a few words</h1>
+<main>
+  <diff-view of="now" id="after" width="650"></diff-view>
+  <diff-callouts on="after" closeups="all"></diff-callouts>
+</main>

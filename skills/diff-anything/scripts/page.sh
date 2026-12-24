@@ -56,6 +56,12 @@ printf '%s\n' "$sources" | while IFS= read -r file; do
   case "$file" in /*) path=$file;; *) path="$folder/$file";; esac
   [ -f "$path" ] || fail "No such file: $file, named in a <diff-version> in $page"
 done || exit 1
+lists=$(awk '/<diff-version[^>]* changes="/ { line = $0; sub(/.*<diff-version[^>]* changes="/, "", line); sub(/".*/, "", line); print line }' "$page")
+printf '%s\n' "$lists" | while IFS= read -r file; do
+  [ -z "$file" ] && continue
+  case "$file" in /*) path=$file;; *) path="$folder/$file";; esac
+  [ -f "$path" ] || fail "No such file: $file, the changes of a <diff-version> in $page"
+done || exit 1
 
 {
   echo '<!doctype html>'
@@ -70,8 +76,18 @@ done || exit 1
         case "$file" in /*) path=$file;; *) path="$folder/$file";; esac
         tag=${line#*'<diff-version'}; tag=${tag%%>*}
         printf '%s<diff-version%s><script type="text/plain">\n' "${line%%'<diff-version'*}" "$tag"
-        sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g' "$path"; echo
-        echo '</script></diff-version>';;
+        # A picture is put in whole. Anything else is HTML.
+        case "$(printf '%s' "$file" | tr 'A-Z' 'a-z')" in
+          *.png) kind=image/png;; *.jpg|*.jpeg) kind=image/jpeg;; *.webp) kind=image/webp;; *.gif) kind=image/gif;; *.svg) kind=image/svg+xml;; *) kind="";;
+        esac
+        if [ -n "$kind" ]; then printf '<img src="data:%s;base64,' "$kind"; base64 < "$path" | tr -d '\r\n'; echo '">'
+        else sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g' "$path"; echo; fi
+        echo '</script>'
+        case "$line" in *' changes="'*)
+          list=${line#*' changes="'}; list=${list%%\"*}; case "$list" in /*) ;; *) list="$folder/$list";; esac
+          echo '<script type="application/json" data-changes>'; sed 's|</|<\\/|g' "$list"; echo '</script>';;
+        esac
+        echo '</diff-version>';;
       *) printf '%s\n' "$line";;
     esac
   done < "$page"

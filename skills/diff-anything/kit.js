@@ -3759,7 +3759,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const tagOf = (node) => "<" + node.tagName.toLowerCase() + [...node.attributes].filter(({ name }) => name !== "style").map(({ name, value }) => " " + name + (value ? '="' + value + '"' : "")).join("") + ">";
   const fail = (node, why) => { wrong.push(tagOf(node) + " " + why); return null; };
   const ALLOWED = {
-    "diff-version": ["id", "src", "from", "width", "height"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
+    "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
     "diff-callouts": ["on", "show", "only", "except", "component", "closeups"], "diff-callout": ["on", "about", "name", "show", "closeup"],
     "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to"],
   };
@@ -3770,10 +3770,52 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   // ---- versions: the thing at a moment. Each comes from another: the one named in `from`, else the first.
   const back = String.fromCharCode(92), versions = new Map(), numberOf = (node, name) => { const given = node.getAttribute(name); if (given === null) return null; const value = Number(given); if (!(value > 0)) fail(node, name + " must be a number of pixels."); return value > 0 ? value : null; };
   for (const node of all("diff-version")) {
-    const slot = node.querySelector("script"), html = slot ? slot.textContent.replace(new RegExp("<" + back + back + "/(script)", "gi"), "</$1").trim() : node.innerHTML.trim();
+    const slot = node.querySelector("script:not([data-changes])"), html = slot ? slot.textContent.replace(new RegExp("<" + back + back + "/(script)", "gi"), "</$1").trim() : node.innerHTML.trim();
     if (!node.id) { fail(node, "needs an id."); continue; } if (versions.has(node.id)) { fail(node, "has the same id as another version."); continue; }
     if (!html) { fail(node, "is empty. " + (node.hasAttribute("src") ? "scripts/page.sh puts the file in it: open the page that writes, not this one." : "Put the HTML in a <script type=\"text/plain\"> inside it, or name a file in src.")); continue; }
     versions.set(node.id, { id: node.id, node, html: html + "<style>html{scrollbar-width:none;scroll-behavior:auto!important}</style>", from: node.getAttribute("from"), width: numberOf(node, "width") || 640, height: numberOf(node, "height") });
+  }
+  // A version can be a picture of anything, with a list of what changed on it that somebody else worked out.
+  for (const version of versions.values()) {
+    const picture = /^<img src="([^"]+)"[^>]*>/.exec(version.html); if (!picture) continue;
+    const image = new Image(); if (!(await new Promise((done) => { image.onload = () => done(true); image.onerror = () => done(false); image.src = picture[1]; }))) { fail(version.node, "is a picture that could not be opened."); continue; }
+    if (!version.node.hasAttribute("width")) version.width = image.naturalWidth; version.picture = { src: picture[1], wide: image.naturalWidth, high: image.naturalHeight, scale: version.width / image.naturalWidth, height: image.naturalHeight * version.width / image.naturalWidth };
+  }
+  // The kind of a change is worked out from its places, so there is no word to guess. A word that is given anyway is
+  // taken for what it means.
+  const KINDS = { changed: "changed", new: "new|added|add|inserted|created|appeared", gone: "gone|removed|remove|deleted|missing|disappeared", moved: "moved|move|shifted|repositioned" }, kindOf = (word) => { const said = String(word).trim().toLowerCase(); return Object.keys(KINDS).find((kind) => kind === said || KINDS[kind].split("|").includes(said)) || (/^(re-?colou?red|re-?sized|re-?worded|re-?placed|edited|modified|updated|altered|change)$/.test(said) ? "changed" : null); };
+  const LEADS = { changed: "Changed", new: "New", gone: "Gone", moved: "Moved" }, FIELDS = ["name", "whereBefore", "whereAfter", "measurements", "comment", "kind", "hint"], givenBy = [];
+  const EXAMPLE = '{ "name": "The arm", "whereBefore": { "left": 40, "top": 60, "width": 80, "height": 20 }, "whereAfter": { "left": 40, "top": 60, "width": 80, "height": 30 }, "measurements": { "Thickness": { "from": "6 mm", "to": "9 mm" } } }';
+  for (const version of versions.values()) {
+    if (!version.node.hasAttribute("changes")) continue; const slot = version.node.querySelector("script[data-changes]"), bad = (why) => fail(version.node, why);
+    if (!slot) { bad("names a file of changes that is not in the page. scripts/page.sh puts it there: open the page that writes, not this one."); continue; }
+    let list; try { list = JSON.parse(slot.textContent); } catch (error) { bad("has changes that are not JSON: " + error.message); continue; }
+    const was = versions.get(version.from || [...versions.keys()][0]);
+    if (!was || was === version) { bad("has changes, but nothing they are from. They go on the later version."); continue; }
+    if (!version.picture || !was.picture) { bad("has changes from a file, which is for pictures. For HTML leave `changes` out: the page measures it."); continue; }
+    if (!list || !Array.isArray(list.changes)) { bad("needs a file like this: { \"measuredBy\": \"compare.py\", \"changes\": [" + EXAMPLE + "] }"); continue; }
+    if (!String(list.measuredBy || "").trim()) bad("does not say what measured the changes. Add `measuredBy`: the name of the script, or “by eye”.");
+    version.given = list.changes.map((change, index) => {
+      const which = "change " + (index + 1) + (change && change.name ? " (" + change.name + ")" : ""); if (!change || typeof change !== "object") return bad(which + " is not an object. One looks like this: " + EXAMPLE);
+      for (const field of Object.keys(change)) if (!FIELDS.includes(field)) bad(which + " has no setting called " + field + ". It takes " + FIELDS.slice(0, 6).join(", ") + ".");
+      // A name comes from looking. Nobody should have to read "something changed".
+      if (!String(change.name || "").trim()) bad(which + " has no name." + (change.hint ? " It is “" + change.hint + "”." : "") + " Look at the picture and say what it is, or where it is if you can't tell.");
+      const place = (field, of) => {
+        const at = change[field]; if (at === undefined || at === null) return null; const edges = ["left", "top", "width", "height"];
+        if (Array.isArray(at) || typeof at !== "object" || !edges.every((edge) => Number.isFinite(at[edge]))) return bad(which + " needs numbers for left, top, width and height in " + field + ", in the picture's own pixels.");
+        const [w, h] = [of.picture.wide, of.picture.high]; if (at.width <= 0 || at.height <= 0 || at.left + at.width <= 0 || at.top + at.height <= 0 || at.left >= w || at.top >= h || at.width > w + 1 || at.height > h + 1) return bad(which + " is outside its picture: " + field + " is " + edges.map((edge) => edge + " " + at[edge]).join(", ") + ", and " + of.id + " is " + w + " by " + h + " pixels.");
+        return edges.map((edge) => at[edge] * of.picture.scale);
+      };
+      const then = place("whereBefore", was), now = place("whereAfter", version); if (!then && !now) { if (!change.whereBefore && !change.whereAfter) bad(which + " needs a place: whereBefore, whereAfter or both."); return null; }
+      const kind = change.kind === undefined ? (!now ? "gone" : !then ? "new" : Math.abs(then[0] - now[0]) + Math.abs(then[1] - now[1]) > 2 ? "moved" : "changed") : kindOf(change.kind); if (!kind) bad(which + " is of kind “" + change.kind + "”. It can be changed, new, gone or moved, and it can be left out.");
+      const text = (value) => String(value).trim(), details = Object.entries(change.measurements || {}).map(([property, value]) => {
+        if (value && typeof value === "object") { const from = value.from === undefined ? value.before : value.from, to = value.to === undefined ? value.after : value.to; if (from === undefined || to === undefined) return bad(which + " needs `from` and `to` for " + property + ", or one value."); return { property, before: text(from), after: text(to), ...([from, to].every((one) => /^#[0-9a-f]{3,8}$/i.test(text(one))) ? { color: true } : {}) }; }
+        return { property: property + " " + text(value) };
+      }).filter(Boolean);
+      return { n: index + 1, kind, name: String(change.name || ""), comment: change.comment ? String(change.comment) : "", then: then || now, now: now || then, details };
+    }).filter(Boolean);
+    givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") });
+    for (const [one, key] of [[was, "then"], [version, "now"]]) one.html += "<style>html,body{margin:0;position:relative}body>img:first-child{display:block;width:100%}.given{position:absolute;pointer-events:none}</style>" + version.given.map((change) => { const [x, y, w, h] = change[key]; return '<i class="given" id="change-' + version.id + "-" + change.n + '" data-name="' + change.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + 'px"></i>'; }).join("");
   }
   const ids = [...versions.keys()], listed = () => (ids.length ? "The versions are " + ids.join(", ") + "." : "The page has no versions.");
   for (const version of versions.values()) if (version.from && !versions.has(version.from)) fail(version.node, "comes from a version that is not here. " + listed());
@@ -3824,6 +3866,14 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const compare = async ({ before, after }, own, side, alone) => {
     const opened = { before: side === "before" ? own : await open(before, bench, alone), after: side === "after" ? own : await open(after, bench, alone) }, frames = { before: opened.before.frame, after: opened.after.frame };
     const [b, a] = [frames.before.contentWindow, frames.after.contentWindow], recorded = { before: DiffAnything.record(b), after: DiffAnything.record(a) };
+    const given = versions.get(after).given; if (given && comesFrom(after) === before) {
+      const find = (frame, n) => frame.contentWindow.document.getElementById("change-" + after + "-" + n), changes = given.map((change) => {
+        const own = "given" + change.n; recorded.before.elements.set(own, find(frames.before, change.n)); recorded.after.elements.set(own, find(frames.after, change.n));
+        return { n: change.n, kind: "given", what: change.kind, label: change.name, details: change.details, beforeId: own, afterId: own, before: { name: change.name }, after: { name: change.name }, unmarked: true };
+      });
+      const notes = given.map((change) => ({ kind: "changed", title: change.name, rows: change.details.map((detail) => ({ ...detail })), changes: [change.n], say: change.comment, calm: { lead: LEADS[change.kind], where: change.name, phrases: change.details.map((detail) => detail.property) } })), result = { total: changes.length, consequences: 0, changes, notes };
+      return { before, after, side, frames, recorded, result, changes, given: true, renderings: { before: opened.before.html, after: opened.after.html }, windows: [], byNumber: new Map(changes.map((change) => [change.n, change])) };
+    }
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: a.innerWidth, height: a.innerHeight });
     const both = { before: new Set(), after: new Set() }; try { for (const [was, now] of pairUp({ frames, recorded })) if (was.outerHTML === now.outerHTML) { both.before.add(was); both.after.add(now); } } catch (error) {}
     const same = new Set(result.changes.filter((change) => (change.kind === "removed" && both.before.has(recorded.before.elements.get(change.beforeId))) || (change.kind === "added" && both.after.has(recorded.after.elements.get(change.afterId)))).map((change) => change.n));
@@ -3844,7 +3894,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const quiet = pair.frames[side].contentWindow.document.createElement("style"); quiet.textContent = "#critter-change-islands .critter-wash { border-color: transparent !important; background: none !important; }"; pair.frames[side].contentWindow.document.head.append(quiet);
   };
   // The comparison behind a close-up or a value, made once for each two versions and drawn on, so its words are marked.
-  const pairs = new Map(), known = (which) => { const key = which.before + " " + which.after; if (!pairs.has(key)) pairs.set(key, compare(which).then((pair) => { drawWords(pair, "before", 1); drawWords(pair, "after", 1); return pair; })); return pairs.get(key); };
+  const pairs = new Map(), known = (which) => { const key = which.before + " " + which.after; if (!pairs.has(key)) pairs.set(key, compare(which).then((pair) => { if (!pair.given) { drawWords(pair, "before", 1); drawWords(pair, "after", 1); } return pair; })); return pairs.get(key); };
 
   // ---- what has been said, so that what has not can be listed. By change and property.
   const said = new Map(), tidy = (name) => String(name || "").toLowerCase().replace(/colour/g, "color"), keyOf = (pair) => pair.before + " " + pair.after;
@@ -3852,7 +3902,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const told = (pair, n, property) => { const set = said.get(keyOf(pair)); return Boolean(set) && (set.has(n + "|*") || set.has(n + "|" + tidy(property))); };
   const seenPairs = new Map(), meetPair = (pair) => { if (!seenPairs.has(keyOf(pair))) seenPairs.set(keyOf(pair), pair); };
   const nodeOf = (pair, change, side) => pair.recorded[side].elements.get(side === "before" ? change.beforeId : change.afterId);
-  const query = (tag, where, selector) => { try { return all(selector, where); } catch (error) { fail(tag, "“" + selector + "” is not a CSS selector."); return null; } };
+  const query = (tag, where, selector) => { const given = where.querySelector(".given") ? all(".given", where) : [], names = selector.split(/\s*,\s*/), named = given.filter((node) => node.dataset.name === selector || names.includes(node.dataset.name)); if (named.length) return named; try { return all(selector, where); } catch (error) { fail(tag, "“" + selector + "” is not a CSS selector."); return null; } };
   // The changes on what a selector picks out, on either side.
   const changesOn = (pair, tag, about) => {
     const [now, was] = ["after", "before"].map((side) => query(tag, pair.frames[side].contentWindow.document, about)); if (!now) return null;
@@ -3902,7 +3952,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const ground = groundOf(inner.body); if (ground) shell.style.background = frame.style.background = "rgb(" + ground.slice(0, 3).join(",") + ")";
     show(frame, box, scale);
     const view = { node, id: node.id, of: which.of, side, pair, frame, shell, scale, box, marks: marks.includes("none") ? [] : marks, dots: [] }; node.view = view;
-    if (pair && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
+    if (pair && !pair.given && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
     if (pair && view.marks.includes("space")) markSpace(view);
   };
   await Promise.all(all("diff-view").map(drawView)); views.push(...all("diff-view").map((node) => node.view).filter(Boolean));
@@ -3966,7 +4016,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const valueNode = (pair, change, detail) => {
     if (detail.property === "Text") return wordsOf(pair, change);
     const node = element("span"); if (detail.before === undefined || detail.after === undefined) { node.textContent = detail.property; return node; }
-    [detail.before, detail.after].forEach((raw, index) => { if (index) node.append(element("span", "arrow", "→")); const colour = detail.color && DiffAnything.colourOf(raw); if (colour) { const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "transparent" : colour; swatch.title = colour; node.append(swatch); } else node.append(DiffAnything.tidyValue(detail, raw)); });
+    [detail.before, detail.after].forEach((raw, index) => { if (index) node.append(element("span", "arrow", "→")); const colour = detail.color && DiffAnything.colourOf(raw); if (colour) { const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "transparent" : colour; swatch.title = colour; node.append(swatch); } else node.append(pair.given ? String(raw) : DiffAnything.tidyValue(detail, raw)); });
     return node;
   };
   const measuredOn = (pair, tag, about, show) => {
@@ -4000,7 +4050,24 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
 
   const callouts = [], viewFor = (node) => { const id = node.getAttribute("on") || (node.parentElement.closest("diff-callouts") && node.parentElement.closest("diff-callouts").getAttribute("on")); if (!id) return fail(node, "needs `on`, the id of a diff-view."); const at = document.getElementById(id); if (!at || !at.matches("diff-view")) return fail(node, "is on “" + id + "”, which is not the id of a diff-view."); return at.view || null; };
   const copyRows = (pair, node, note) => { let at = 0; const rows = note.rows.filter((row) => row.text); for (const line of all(".note-row.copy", node)) { const change = note.changes.map((n) => pair.byNumber.get(n)).filter((one) => one && one.details.some((detail) => detail.property === "Text"))[at++]; if (change) line.replaceChildren(wordsOf(pair, change)); } if (note.reworded && rows.length) all(".note-detail > span", node).forEach((one) => one.remove()); };
+  // The same spot on two pictures, enlarged alike. What moved or went leaves a dashed line round where it was.
+  const pictured = (pair, n, room) => {
+    const change = versions.get(pair.after).given.find((one) => one.n === n), sides = [["before", change.then, pair.before], ["after", change.now, pair.after]].map(([side, at, id]) => { const { picture, width } = versions.get(id); return picture ? { side, id, picture, width, at } : null; }); if (sides.some((side) => !side)) return null;
+    const far = change.kind === "moved" && Math.abs(sides[0].at[0] - sides[1].at[0]) + Math.abs(sides[0].at[1] - sides[1].at[1]) < Math.max(...sides.map(({ at }) => Math.max(at[2], at[3]))) * 5, both = [Math.min(sides[0].at[0], sides[1].at[0]), Math.min(sides[0].at[1], sides[1].at[1])], reach = [Math.max(...sides.map(({ at }) => at[0] + at[2])), Math.max(...sides.map(({ at }) => at[1] + at[3]))];
+    if (far) for (const side of sides) side.look = [both[0], both[1], reach[0] - both[0], reach[1] - both[1]];
+    const [w, h] = [2, 3].map((index) => Math.max(...sides.map((side) => (side.look || side.at)[index]))), stacked = w > h * 2.6, wide = stacked ? room : (room - 1) / 2, tall = stacked ? Math.max(40, Math.min(84, wide * h / w * 1.9)) : Math.max(72, Math.min(116, wide * 0.8)), zoom = Math.min(wide / (w * 1.3), tall / (h * 1.45), 4);
+    const node = element("div", "window given-window" + (stacked ? " stacked" : "")); node.style.cssText = "display:grid;gap:1px;width:" + room + "px;" + (stacked ? "" : "grid-template-columns:1fr 1fr;") + "background:var(--rule);overflow:hidden";
+    for (const side of sides) {
+      const [x, y, width, height] = side.look || side.at, pane = element("div"), fit = (middle, seen, whole) => (seen >= whole ? (whole - seen) / 2 : Math.max(0, Math.min(whole - seen, middle - seen / 2))), left = fit(x + width / 2, wide / zoom, side.width), top = fit(y + height / 2, tall / zoom, side.picture.height);
+      pane.style.cssText = "position:relative;overflow:hidden;height:" + tall + "px;background:url(\"" + side.picture.src + "\") " + -left * zoom + "px " + -top * zoom + "px / " + side.width * zoom + "px " + side.picture.height * zoom + "px no-repeat";
+      const ring = side.side === "after" ? (/gone|moved/.test(change.kind) ? sides[0].at : change.kind === "new" ? side.at : null) : null;
+      if (ring) { const mark = element("div"); mark.style.cssText = "position:absolute;box-sizing:border-box;border:1.5px dashed var(--dash,#e4002b);border-radius:5px;left:" + ((ring[0] - left) * zoom - 4) + "px;top:" + ((ring[1] - top) * zoom - 4) + "px;width:" + (ring[2] * zoom + 8) + "px;height:" + (ring[3] * zoom + 8) + "px"; pane.append(mark); }
+      node.append(pane);
+    }
+    return node;
+  };
   const besideText = [], enlarge = (view, note, n, node, always, want) => {
+    if (view.pair.given) { besideText.push(async () => { const made = pictured(view.pair, n, Math.min(270, Math.floor(node.parentElement.getBoundingClientRect().width))); if (made) { made.style.marginTop = "8px"; node.append(made); } }); return; }
     board = view.pair; const real = pairs.get(keyOf(view.pair)); if (!always && (!shapeOnly(note) || (view.marks.includes("space") && note.rows.every((row) => /^(Padding|Margin|Gap|Row gap|Column gap)$/.test(row.property))))) return;
     besideText.push(async () => { board = await (real || known(view.pair)); 
       // Beside the words where there is room for it, narrower if it must be, else under them.
@@ -4021,7 +4088,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const inner = view.frame.contentWindow.document, matched = query(node, inner, about); if (!matched) continue; if (!matched.length) { fail(node, "is about “" + about + "”, which matches nothing in " + view.of + "."); continue; }
     const given = all("diff-value", node).filter((value) => value.hasAttribute("from") || value.hasAttribute("to")).map((value) => { const row = { property: value.textContent.trim(), before: value.getAttribute("from") || "none", after: value.getAttribute("to") || "none" }; value.remove(); return row; });
     const words = [...node.childNodes].filter((child) => child.nodeType === 1 || child.textContent.trim()), show = node.getAttribute("show"), none = show === "none", pair = view.pair;
-    const found = pair && !none ? (changesOn(pair, node, about) || []) : [], want = wanted(show); let change = found[0] || null, note = change && noteOn(pair, change);
+    const found = pair && (!none || node.hasAttribute("closeup")) ? (changesOn(pair, node, about) || []) : [], want = wanted(show); let change = found[0] || null, note = change && noteOn(pair, change);
     if (want && !none) { const hit = measuredOn(pair, node, about, show); if (!hit) continue; change = hit.change; note = noteOn(pair, change); }
     // In a column of what broke, it names and explains the finding on that thing.
     if (column && column.getAttribute("show") === "broke") { onBroke.push({ node, view, column, matched, words, name: node.getAttribute("name"), used: false }); continue; }
@@ -4030,13 +4097,14 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const texts = change && note && change.details.some((detail) => detail.property === "Text") && !note.rows.some((row) => row.text) ? [{ property: "Text", text: true, before: "…", after: "…" }] : [];
     let rows = note && note.calm ? [...texts, ...note.rows.filter((row) => row.text), ...note.rows.filter((row) => !row.text)] : [], phrases = note && note.calm ? note.rows.filter((row) => !row.text).map((row, at) => note.calm.phrases[at] || row.property) : [];
     const plain = rows.filter((row) => !row.text), keep = (row) => !want || want.includes(tidy(row.property)) || (row.text && (want.includes("text") || want.includes("words")));
-    phrases = phrases.filter((phrase, at) => keep(plain[at])); rows = rows.filter(keep);
+    phrases = phrases.filter((phrase, at) => keep(plain[at])); rows = rows.filter(keep); if (none) { rows = []; phrases = []; }
     phrases.push(...given.map((row) => row.property)); rows = [...rows, ...given]; for (const row of given) claimed.push({ about: node.getAttribute("name") || about, value: row.property, from: row.before, to: row.after });
-    const target = change && nodeOf(pair, change, view.side) || matched[0], called = node.getAttribute("name"), full = { kind: "changed", calm: { lead: rows.some((row) => !row.text) ? "Changed" : "", where: called !== null ? called : note && note.calm ? note.calm.where : "", phrases }, rows, changes: note ? note.changes : [], reworded: rows.length > 0 && rows.every((row) => row.text) };
+    const target = change && nodeOf(pair, change, view.side) || matched[0], called = node.getAttribute("name"), full = { kind: "changed", calm: { lead: rows.some((row) => !row.text) ? "Changed" : "", where: called !== null ? called : note && note.calm && !none ? note.calm.where : "", phrases }, rows, changes: note ? note.changes : [], reworded: rows.length > 0 && rows.every((row) => row.text) };
     node.textContent = ""; const made = place(node, view, column, target, full); if (!rows.length) all(".note-detail", made).forEach((one) => one.remove()); else if (rows.every((row) => row.text)) all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!full.calm.where) all(".note-title", made).forEach((one) => one.remove());
     if (pair && change) { const line = all(".note-row.copy", made)[0]; if (line) line.replaceChildren(wordsOf(pair, change)); }
     if (words.length) { const say = element("div", "note-say"); say.append(...words); made.append(say); }
-    if (change) { for (const n of note.changes) for (const row of rows) tell(pair, n, row.text ? "Text" : row.property); if (!byHand.has(view)) byHand.set(view, new Set()); for (const one of note.of ? note.of.filter((one) => one.changes.length === 1) : [note]) byHand.get(view).add(one); if (note.kind !== "changed") tell(pair, change.n, true); if (node.hasAttribute("closeup")) enlarge(view, full, change.n, made, true, want); }
+    if (pair && pair.given && change) { all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!words.length && note.say) made.append(element("div", "note-say", note.say)); }
+    if (change) { for (const n of note.changes) for (const row of rows) tell(pair, n, row.text ? "Text" : row.property); if (!byHand.has(view)) byHand.set(view, new Set()); for (const one of note.of ? note.of.filter((one) => one.changes.length === 1) : [note]) byHand.get(view).add(one); if (note.kind !== "changed") tell(pair, change.n, true); if (node.hasAttribute("closeup")) enlarge(view, none ? { ...full, rows: note.rows } : full, change.n, made, true, none ? null : want); }
     else if (node.hasAttribute("closeup")) fail(node, "has nothing to enlarge: what it is about did not change.");
   }
   const components = all("diff-callouts[component]").map((node) => node.getAttribute("component"));
@@ -4061,6 +4129,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if ((note.reworded || note.silent) && view.marks.includes("words")) continue;
       const seen = note.changes.map((n) => pair.byNumber.get(n)).filter((change) => change && inView(view, change) && allowed(nodeOf(pair, change, view.side))); if (!seen.length) continue;
       const made = element("diff-callout"); node.append(made); const inside = place(made, view, node, nodeOf(pair, seen[0], view.side), note, { others: seen.map((change) => nodeOf(pair, change, view.side)) }); copyRows(pair, inside, note);
+      if (pair.given) all(".note-detail > span:not(.note-rows)", inside).forEach((one) => one.remove());
       for (const n of note.changes) { if (note.kind !== "changed" || !note.rows.length) tell(pair, n, true); for (const row of note.rows) tell(pair, n, row.text ? "Text" : row.property); }
       for (const one of note.inner || []) for (const n of one.changes || []) tell(pair, n, true);
       if (node.getAttribute("closeups") === "none") continue; if (node.getAttribute("closeups") === "all" || node.getBoundingClientRect().width >= 330) enlarge(view, note, seen[0].n, inside, node.getAttribute("closeups") === "all");
@@ -4071,6 +4140,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const which = pairOf(node); if (!which) continue; if (!which.against) { fail(node, "has nothing to compare " + which.of + " with."); continue; }
     const pair = await known(which), found = measuredOn(pair, node, node.getAttribute("about"), node.getAttribute("show")); if (!found) continue; meetPair(pair);
     besideText.push(async () => {
+      if (pair.given) { const made = pictured(pair, found.change.n, numberOf(node, "width") || 240); if (made) { node.append(made); tell(pair, found.change.n, true); } return; }
       board = pair; const { change, details } = found, note = { kind: "changed", rows: details, changes: [change.n], closeUp: change.n, roomy: true }, made = closeUp(note, new Map([[change.n, { ...change, details }]]), pair.frames, change.n, numberOf(node, "width") || WINDOW);
       if (!made) { problems.push(tagOf(node) + " could not be made: there is nothing on both sides to put next to each other."); return; }
       node.append(made.node); await fillWindows([made], pair.renderings); if (!made.node.isConnected) { problems.push(tagOf(node) + " came out different from its version, so it was left out."); return; }
@@ -4083,6 +4153,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   for (const job of besideText) await job();
   // Close-ups in one column share an edge, as near the words as the longest line lets them be.
   for (const column of all("diff-callouts")) { const texts = all(".note-text", column); if (texts.length > 1) { const wide = Math.max(...texts.map((text) => Math.ceil(text.getBoundingClientRect().width))); for (const text of texts) text.style.minWidth = wide + "px"; } }
+
+  // Numbers from outside are said to be: whoever looks at the picture can tell them from ones measured here.
+  if (givenBy.length) { const by = element("p", "given-by", "Measured by " + [...new Set(givenBy.map((one) => one.measuredBy))].join(" and ")); by.style.cssText = "grid-column:1/-1;flex-basis:100%;margin:28px 0 0;font:400 12px/16px var(--sans);color:var(--ink-3)"; document.body.append(by); }
 
   // ---- where callouts go. In a column beside the view each is level with its place; anywhere else they stay put.
   const boxOf = (node) => {
@@ -4142,7 +4215,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
 
   // ---- what a reader should know that the page does not say, and what is wrong with how it came out
   // What is worth a second look before this is sent: a fact in the words that changed, and words that got hard to read.
-  const check = [...seenPairs.values()].flatMap((pair) => secondLook(pair).map((one) => ({ before: pair.before, after: pair.after, ...one })));
+  const check = [...seenPairs.values()].filter((pair) => !pair.given).flatMap((pair) => secondLook(pair).map((one) => ({ before: pair.before, after: pair.after, ...one })));
   const notShown = [], plainValue = (value) => String(value).replace(/([0-9])px\b/g, "$1");
   for (const pair of seenPairs.values()) for (const note of pair.result.notes) {
     const rows = note.rows.length ? note.rows.filter((row) => !note.changes.some((n) => told(pair, n, row.text ? "Text" : row.property))) : note.changes.some((n) => told(pair, n, true) || (note.reworded && told(pair, n, "Text"))) ? [] : [{ property: note.calm ? note.calm.lead : note.kind }];
@@ -4162,7 +4235,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   for (let i = 0; i < solid.length; i += 1) for (let j = i + 1; j < solid.length; j += 1) { const [a, b] = [solid[i][1], solid[j][1]]; if (a.contains(b) || b.contains(a)) continue; const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()]; if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) problems.push(solid[i][0] + " runs into " + solid[j][0].replace(/^The/, "the") + "."); }
   const page = { width: Math.ceil(document.body.getBoundingClientRect().right), height: Math.ceil(Math.max(document.body.getBoundingClientRect().bottom, root.getBoundingClientRect().height)) };
   for (const [what, node] of solid) { const box = node.getBoundingClientRect(); if (box.right > page.width + 1 || box.left < -1) problems.push(what + " runs off the page, which is " + page.width + " wide."); }
-  const data = { comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest) })),
+  const data = { ...(givenBy.length ? { notMeasuredHere: givenBy } : {}), comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, what, ...rest }) => (what ? { ...rest, kind: what } : rest)) })),
     sizes: Object.fromEntries([...versions.values()].filter((version) => version.size).map((version) => [version.id, version.size])), ...(broke.length ? { broke } : {}), check, notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
   const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(element("script"), { type: "application/json", id: "diff-anything-result" })); window.diffAnythingResult = data; out.textContent = JSON.stringify(data, null, 2).replace(/<\//g, "<\\/");
   root.dataset.diffAnythingPage = page.width + "x" + page.height; root.dataset.diffAnything = "ready";

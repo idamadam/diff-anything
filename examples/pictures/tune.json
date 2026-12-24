@@ -1,0 +1,55 @@
+{
+ "measuredBy": "tune.py",
+ "changes": [
+  {
+   "name": "The fifth note",
+   "whereBefore": {
+    "left": 278,
+    "top": 106,
+    "width": 48,
+    "height": 22
+   },
+   "whereAfter": {
+    "left": 278,
+    "top": 62,
+    "width": 48,
+    "height": 22
+   },
+   "measurements": {
+    "Note": {
+     "from": "A",
+     "to": "B"
+    }
+   },
+   "comment": "One key too high."
+  },
+  {
+   "name": "The ninth note",
+   "whereBefore": {
+    "left": 538,
+    "top": 194,
+    "width": 48,
+    "height": 22
+   },
+   "whereAfter": {
+    "left": 561,
+    "top": 194,
+    "width": 48,
+    "height": 22
+   },
+   "measurements": {
+    "Late by": "0.22 beats"
+   }
+  },
+  {
+   "name": "The twelfth note",
+   "whereBefore": {
+    "left": 694,
+    "top": 260,
+    "width": 48,
+    "height": 22
+   },
+   "comment": "D was skipped."
+  }
+ ]
+}
