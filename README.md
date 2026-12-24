@@ -24,13 +24,17 @@ Then ask for it in your own words:
 
 If your agent can write it as HTML, it can diff it. That covers a lot more than interfaces.
 
-### A recipe
+### An app screen
 
-![A dal recipe scaled from four people to six, with the changed quantities, a swapped ingredient and a new step marked](examples/recipe.png)
+![A plant watering list redesigned with rounder pictures and roomier rows, with a close-up of a schedule that went from every 14 days to every 4](examples/watering.png)
 
-### A seating plan
+### A menu
 
-![An office seating plan, with two new starters, two people who moved desks and a new phone booth marked](examples/seating.png)
+![A supper menu before and after, with a close-up showing that toasted seeds became toasted hazelnuts, and a note that the allergy line is gone](examples/menu.png)
+
+### A settings file
+
+![A deployment file where a version bump also turns debug on and cuts the replicas from six to two, each shown in a close-up](examples/config.png)
 
 ### A contract
 
@@ -40,21 +44,17 @@ If your agent can write it as HTML, it can diff it. That covers a lot more than 
 
 ![Instructions for an AI model, with the vague wording struck out and the specific wording that replaced it marked](examples/prompt.png)
 
-### A roadmap
-
-![A product roadmap, with items that shipped, slipped a quarter, changed owner or were added marked](examples/roadmap.png)
-
 ### A message
 
 ![A chat message before and after a rewrite, with new wording, spacing and button colours marked](examples/message.png)
 
-The HTML and notes behind every picture are in [`examples/`](examples).
+The HTML and notes behind every picture are in [`examples/`](examples), along with a recipe, a seating plan and a roadmap.
 
 ## How it works
 
 1. **Your agent writes the two versions as HTML.** For a piece of UI that is the thing itself. For anything else, it is whatever shows the thing best.
 2. **The skill compares them element by element.** It reads the rendered page, not the pixels, so it can tell you a corner radius went from 8 to 14, and that a row moved because another was added above it.
-3. **Your agent adds the meaning.** It names things the way you do, says why they changed, and asks about anything that looks like a mistake.
+3. **Your agent adds the meaning.** It names things the way you do, says why they changed, asks about anything that looks like a mistake, and picks what to show in a close-up.
 
 You get a picture to share, a self-contained HTML page, and the changes as JSON so an agent can check its own work.
 

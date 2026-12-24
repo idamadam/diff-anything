@@ -16,3 +16,6 @@ draw contract 560
 draw prompt 520
 draw seating 600
 draw roadmap 720
+draw watering 360 --close-ups chosen
+draw menu 430 --close-ups chosen
+draw config 470 --close-ups chosen

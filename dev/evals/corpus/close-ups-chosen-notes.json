@@ -1,0 +1,29 @@
+{
+  "notes": [
+    {
+      "changes": [
+        2,
+        3
+      ],
+      "title": "Price",
+      "say": "The price drops because billing moves to annual, so it is not a like-for-like cut.",
+      "closeUp": 2
+    },
+    {
+      "changes": [
+        7
+      ],
+      "title": "Button",
+      "say": "Now the brand indigo and fully rounded. Is every other button moving too?",
+      "closeUp": true
+    },
+    {
+      "changes": [
+        6
+      ],
+      "title": "Guest access",
+      "say": "Gone from the plan. Was that intended?",
+      "closeUp": true
+    }
+  ]
+}

@@ -108,6 +108,7 @@ there. `--png` is for when a picture file is needed.
 | `--side` | Keep the annotations beside the pair even for a wide piece. The piece shrinks to fit, down to 30%. |
 | `--stack` | Before above after. Harder to compare; for a piece that is very wide and short. |
 | `--bands` | Also draw padding and gap bands on the elements whose spacing changed. Off by default: on a small piece they crowd everything else. |
+| `--close-ups auto` | `auto` gives a close-up to each change that is only of shape or spacing. `chosen` shows only the ones your notes ask for. `none` shows none. See "Choosing what to enlarge". |
 | `--json` | Also print the changes as JSON. Needs a browser the script can start. |
 | `--png file.png` | Also save a picture of the whole page, at twice the page's pixel size. Needs the same. Implies `--json`. |
 
@@ -189,6 +190,30 @@ Run once with `--json` (or `--png`, which prints the same data), read
 - A piece with a lot of changes stays busy even when grouped. That is yours
   to judge. If the picture is slow to read, compare a smaller part, or send
   two or three pictures that each show one part or one kind of change.
+
+### Choosing what to enlarge
+
+A close-up shows one place before and after, enlarged, beside its
+annotation. Left alone, changes of shape and spacing get one and nothing
+else does. You know which change matters, so choose when it helps:
+
+```json
+{ "changes": [4], "title": "Card padding",
+  "say": "Tighter than the other cards. Intended?", "closeUp": true }
+```
+
+- `"closeUp": true` enlarges any change that is on both sides: a colour, a
+  weight, a reworded button. Over several changes, give the number of the
+  one to enlarge: `"closeUp": 4`. `false` leaves the close-up out.
+- With nothing but `changes` and `closeUp`, the change keeps its measured
+  annotation. You are only choosing the close-up.
+- Enlarge what you are asking about or what looks unintended, usually one to
+  three. When everything is enlarged nothing stands out. `--close-ups chosen`
+  keeps the picture to your picks.
+- Leaving a close-up out never hides a change: its name and values stay.
+- `closeUps` in the data lists what was enlarged. `closeUpsNotShown` lists a
+  pick that could not be, and why: something added, removed or only moved has
+  nothing to compare.
 
 `references/notes.md` has what makes notes land and exactly what a note
 shows and hides. Read it before writing notes for a real reviewer.

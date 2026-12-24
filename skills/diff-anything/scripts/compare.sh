@@ -5,7 +5,7 @@
 #
 #   compare.sh <before.html> <after.html> [--out compare.html] [--width 640]
 #              [--labels "Before,After"] [--notes notes.json]
-#              [--side | --stack] [--fit 900] [--bands] [--json] [--png picture.png]
+#              [--side | --stack] [--fit 900] [--bands] [--close-ups auto|chosen|none] [--json] [--png picture.png]
 #
 # What it does, for doing the same by hand or in another shell: copies
 # ../compare-template.html and puts the two files in its two slots and the
@@ -18,7 +18,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 template="$here/../compare-template.html"
 
 usage() {
-  echo 'Usage: compare.sh <before.html> <after.html> [--out compare.html] [--width 640] [--labels "Before,After"] [--notes notes.json] [--side | --stack] [--fit 900] [--bands] [--json] [--png picture.png]' >&2
+  echo 'Usage: compare.sh <before.html> <after.html> [--out compare.html] [--width 640] [--labels "Before,After"] [--notes notes.json] [--side | --stack] [--fit 900] [--bands] [--close-ups auto|chosen|none] [--json] [--png picture.png]' >&2
   exit 1
 }
 fail() { echo "$1" >&2; exit 1; }
@@ -26,7 +26,7 @@ number() { case "$2" in ''|*[!0-9]*) fail "$1 takes a whole number of pixels, no
 absolute() { case "$1" in /*) printf '%s' "$1";; *) printf '%s' "$PWD/$1";; esac; }
 
 out=compare.html width=640 labels="Before,After" notes="" layout=auto fit=null
-bands=false json="" png="" before="" after=""
+bands=false closeups=auto json="" png="" before="" after=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -ge 2 ] || usage; out=$2; shift 2;;
@@ -37,6 +37,8 @@ while [ $# -gt 0 ]; do
     --side) layout=side; shift;;
     --stack) layout=stack; shift;;
     --bands) bands=true; shift;;
+    --close-ups) [ $# -ge 2 ] || usage; closeups=$2; shift 2
+      case "$closeups" in auto|chosen|none) ;; *) fail "--close-ups takes auto, chosen or none, not \"$closeups\".";; esac;;
     --json) json=yes; shift;;
     --png) [ $# -ge 2 ] || usage; png=$2; shift 2;;
     --*) fail "Unknown option $1.";;
@@ -78,6 +80,7 @@ out=$(absolute "$out")
   echo "  \"fit\": $fit,"
   echo "  \"layout\": \"$layout\","
   echo "  \"bands\": $bands,"
+  echo "  \"closeUps\": \"$closeups\","
   printf '  "notes": '
   if [ -n "$notes" ]; then sed 's|</|<\\/|g' "$notes"; echo; else echo "null"; fi
   echo "}"

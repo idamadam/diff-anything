@@ -74,12 +74,14 @@
           const at = part.match(/-?[0-9.]+(?:e-?[0-9]+)?/g).map(Number);
           return [at[0], at[1]];
         }));
-        return { outer, inner, zoom, filled: Boolean(frame.contentWindow.document.body.children.length), boxes: space.map((path) => clip(path.getBoundingClientRect())), corners, numbers: [...pane.querySelectorAll("text")].map((text) => text.textContent) };
+        const struck = [...frame.contentWindow.document.querySelectorAll("#critter-change-islands .critter-annotation")].map((mark) => mark.getBoundingClientRect())
+          .filter((rect) => { const x = inner.left + (rect.left + rect.width / 2) * zoom, y = inner.top + (rect.top + rect.height / 2) * zoom; return rect.width > 0 && x > outer.left && x < outer.right && y > outer.top && y < outer.bottom; }).length;
+        return { outer, inner, zoom, struck, filled: Boolean(frame.contentWindow.document.body.children.length), boxes: space.map((path) => clip(path.getBoundingClientRect())), corners, numbers: [...pane.querySelectorAll("text")].map((text) => text.textContent) };
       });
       if (halves.some((half) => !half)) return { filled: false, apart: 0, shows: { left: 0, right: 0, top: 0, bottom: 0 } };
       const [was, now] = halves, after = board.querySelector('iframe[data-side="after"]').getBoundingClientRect(), by = after.width / node.querySelector("iframe").offsetWidth;
       const far = (a, b) => Math.max(0, ...a.flatMap((one, index) => one.map((value, at) => Math.abs(value - ((b[index] || [])[at] || 0)))));
-      return { filled: was.filled && now.filled, alike: Math.abs(was.zoom - now.zoom) < 0.001, spaces: was.boxes.length + now.boxes.length, numbers: [was.numbers, now.numbers],
+      return { n: Number(node.dataset.change), struck: was.struck + now.struck, filled: was.filled && now.filled, alike: Math.abs(was.zoom - now.zoom) < 0.001, spaces: was.boxes.length + now.boxes.length, numbers: [was.numbers, now.numbers],
         apart: Math.max(far(was.boxes, now.boxes), far(now.boxes, was.boxes), far(was.corners, now.corners)),
         shows: { left: after.left + (now.outer.left - now.inner.left) / now.zoom * by, right: after.left + (now.outer.right - now.inner.left) / now.zoom * by, top: after.top + (now.outer.top - now.inner.top) / now.zoom * by, bottom: after.top + (now.outer.bottom - now.inner.top) / now.zoom * by } };
     };
@@ -121,6 +123,7 @@
       captions: [...document.querySelectorAll("figcaption")].map((node) => flat(node.textContent)),
       notShown: flat((document.querySelector(".also") || {}).textContent),
       layout: board.dataset.layout || "", scale: data.scale, page: data.page, total: data.total,
+      closeUps: data.closeUps || [], closeUpsNotShown: (data.closeUpsNotShown || []).flatMap((item) => item.changes),
       changes: (data.changes || []).map((change) => ({ n: change.n, kind: change.kind, label: change.label, consequence: Boolean(change.consequence),
         details: (change.details || []).map((detail) => ({ property: detail.property, before: detail.before, after: detail.after })) })),
     };

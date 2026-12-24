@@ -1476,6 +1476,37 @@ function wordMarks(beforeText, afterText) {
   return { a, b, removed, added, rewritten: false, kept: share };
 }
 
+// The colour a word mark is drawn in: the usual red or teal, unless what the words sit on hides it (red on an
+// orange ticket, teal on an indigo button). Then a light or a dark shade of it, whichever can be told from both
+// the ground and the lettering.
+function markInk(element, side) {
+  const usual = side === "after" ? PALETTE.added.solid : PALETTE.removed.strike;
+  const numbers = (colour) => {
+    const hex = /^#([0-9a-f]{6})$/i.exec(colour);
+    if (hex) return [0, 2, 4].map((at) => parseInt(hex[1].slice(at, at + 2), 16));
+    const found = /^rgba?\(([^)]+)\)/.exec(colour);
+    if (!found) return null;
+    const parts = found[1].split(/[ ,/]+/).map(Number);
+    return parts.length > 3 && parts[3] < 0.5 ? null : parts.slice(0, 3);
+  };
+  const light = (rgb) => { const [r, g, b] = rgb.map((value) => { const part = value / 255; return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const view = element.ownerDocument.defaultView;
+  let ground = null;
+  for (let at = element; at && !ground; at = at.parentElement) {
+    const style = view.getComputedStyle(at);
+    // A gradient is judged by the first of its colours, a photograph not at all.
+    const painted = style.backgroundImage !== "none" ? (/rgba?\([^)]+\)/.exec(style.backgroundImage) || [""])[0] : style.backgroundColor;
+    if (style.backgroundImage !== "none" && !painted) return usual;
+    ground = numbers(painted);
+  }
+  const words = numbers(view.getComputedStyle(element).color), mark = numbers(usual);
+  if (!ground || !mark || contrast(mark, ground) >= 2.2) return usual;
+  const shades = side === "after" ? ["#7ff0dc", "#042f2e"] : ["#ffc9c9", "#450a0a"];
+  const reads = (shade) => Math.min(contrast(numbers(shade), ground), words ? contrast(numbers(shade), words) * 1.6 : 99);
+  return shades.sort((a, b) => reads(b) - reads(a))[0];
+}
+
 // Mark words in an element's own text; words are matched in reading order,
 // and words next to each other are marked as one run.
 function markWords(root, element, indices, style, strike) {
@@ -1489,7 +1520,7 @@ function markWords(root, element, indices, style, strike) {
     for (const box of range.getClientRects()) {
       if (box.width < 1) continue;
       annotationBox(root, { x: box.left - 1, y: box.top, width: box.width + 2, height: box.height }, style);
-      if (strike) annotationBox(root, { x: box.left - 1, y: box.top + box.height * 0.55, width: box.width + 2, height: 1.5 }, { background: PALETTE.removed.strike });
+      if (strike) annotationBox(root, { x: box.left - 1, y: box.top + box.height * 0.55, width: box.width + 2, height: 1.5 }, { background: markInk(element, "before") });
     }
   };
   for (const node of element.childNodes) {
@@ -1523,10 +1554,11 @@ function markAll(root, element, side) {
     for (const box of range.getClientRects()) {
       if (box.width < 1) continue;
       const rect = { x: box.left - 1, y: box.top, width: box.width + 2, height: box.height };
-      if (side === "after") annotationBox(root, rect, { background: PALETTE.added.tint, borderBottom: "2px solid " + PALETTE.added.solid, borderRadius: "2px" });
+      const ink = markInk(node.parentElement, side);
+      if (side === "after") annotationBox(root, rect, { background: PALETTE.added.tint, borderBottom: "2px solid " + ink, borderRadius: "2px" });
       else {
         annotationBox(root, rect, { background: PALETTE.removed.tint, borderRadius: "2px" });
-        annotationBox(root, { ...rect, y: box.top + box.height * 0.55, height: 1.5 }, { background: PALETTE.removed.strike });
+        annotationBox(root, { ...rect, y: box.top + box.height * 0.55, height: 1.5 }, { background: ink });
       }
     }
   }
@@ -1722,7 +1754,7 @@ function draw(targetWindow, result, side, recorded, other, options = {}) {
         const beforeElement = side === "before" ? own : opposite;
         const afterElement = side === "before" ? opposite : own;
         const { removed, added } = wordMarks(ownWords(beforeElement), ownWords(afterElement));
-        if (side === "after") markWords(root, own, added, { background: PALETTE.added.tint, borderBottom: "2px solid " + PALETTE.added.solid, borderRadius: "2px" }, false);
+        if (side === "after") markWords(root, own, added, { background: PALETTE.added.tint, borderBottom: "2px solid " + markInk(own, "after"), borderRadius: "2px" }, false);
         else markWords(root, own, removed, { background: PALETTE.removed.tint, borderRadius: "2px" }, true);
       }
       // options.words = "whole": what was added or removed is marked on its words too.
@@ -2421,6 +2453,11 @@ function notes(result, written, options = {}) {
   for (const item of items) {
     const members = (item.changes || []).map((n) => byNumber.get(Number(n))).filter(Boolean);
     if (!members.length) continue;
+    // Only a choice of close-up, in no words: the change keeps the annotation it was measured to have.
+    if (item.closeUp !== undefined && !["title", "say", "ask", "properties", "values"].some((key) => item[key] !== undefined)) {
+      result.closeUps = (result.closeUps || []).concat({ changes: members.map((change) => change.n), show: item.closeUp });
+      continue;
+    }
     const named = Array.isArray(item.properties) ? item.properties.map((name) => String(name).toLowerCase().replace("colour", "color")) : null;
     const rows = [];
     let unshown = 0;
@@ -2444,6 +2481,7 @@ function notes(result, written, options = {}) {
       // Values left out without being named are counted, so the reader knows there is more.
       ...(unshown ? { unshown } : {}),
       rows, changes: members.map((change) => change.n), written: true,
+      ...(item.closeUp !== undefined ? { closeUp: item.closeUp } : {}),
     });
   }
   if (!written || written.rest !== "hide") {

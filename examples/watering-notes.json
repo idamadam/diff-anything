@@ -1,0 +1,39 @@
+{
+  "headline": "Roomier list, and one odd number",
+  "notes": [
+    {
+      "changes": [
+        1,
+        3,
+        5
+      ],
+      "closeUp": true,
+      "title": "Roomier rows",
+      "say": "A little more space."
+    },
+    {
+      "changes": [
+        2,
+        4,
+        6
+      ],
+      "closeUp": true,
+      "title": "Round pictures"
+    },
+    {
+      "changes": [
+        8
+      ],
+      "closeUp": false,
+      "title": "Darker button"
+    },
+    {
+      "changes": [
+        7
+      ],
+      "closeUp": true,
+      "title": "String of pearls",
+      "say": "From every 14 days to every 4. That would drown it. Typo?"
+    }
+  ]
+}
