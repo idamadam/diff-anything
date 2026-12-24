@@ -255,7 +255,8 @@
     const which = pairOf(node); if (!which) continue; if (!which.against) { fail(node, "has nothing to compare " + which.of + " with."); continue; }
     const pair = await known(which), found = measuredOn(pair, node, node.getAttribute("about"), node.getAttribute("show")); if (!found) continue; meetPair(pair);
     const detail = found.details[0]; if (!detail) { fail(node, "is about something that was only added, removed or moved: it has no value."); continue; }
-    node.textContent = ""; node.append(valueNode(pair, found.change, detail)); tell(pair, found.change.n, detail.property);
+    const bare = tidy(node.getAttribute("show")) === "words";
+    node.textContent = ""; node.append(valueNode(pair, found.change, detail)); if (bare) { const line = node.querySelector(".words"), kept = all("del, ins", line); line.replaceChildren(...kept.flatMap((one, at) => (at ? [" ", one] : [one]))); } tell(pair, found.change.n, detail.property);
     // The same value on several alike things is said once for all of them.
     for (const other of pair.changes) if (other.details.some((one) => one.property === detail.property && String(one.before) === String(detail.before) && String(one.after) === String(detail.after))) tell(pair, other.n, detail.property);
   }

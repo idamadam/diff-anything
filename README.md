@@ -1,6 +1,8 @@
 # Diff Anything
 
-**A visual diff skill for coding agents.** Ask Claude Code, Codex, Cursor or any other agent what changed, and get a before and after picture with every change marked and named.
+**Agents make a lot of changes. This makes them easy to read.**
+
+Diff Anything is a skill for Claude Code, Codex, Cursor and other agents. Ask what changed, and you get a clear picture: every change marked, named and explained right where it happened.
 
 ![A pricing plan before and after. Changed words are marked on the card, and each change to spacing, corners, type and colour is named beside it](examples/plan.png)
 
@@ -30,22 +32,80 @@ A before and after, with every change found, measured and named. The two below, 
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
-## Six parts, any page
+## Why it's made this way
 
-A before and after isn't always the right shape. The skill is made of parts, and your agent can lay them out however the change needs.
+An agent can change thirty things while you make a cup of tea. Then you have to understand all of them. The hard part isn't getting a list. It's holding the list in your head while you hunt for each change on the screen.
 
-| Part | What it does |
+![The same four changes shown two ways. On the left, numbered dots with a list underneath. On the right, each note sits beside its change, joined by a line](examples/primitives/why.png)
+
+Both sides say the same thing. The left makes you look up a number, find it, and come back, four times over. The right you just read. ([There's research behind this](https://doi.org/10.3389/feduc.2019.00086): people learn more when words sit close to the picture they explain.)
+
+So every picture follows a few rules:
+
+- **The note goes where the change is.** No numbers, no key, nothing to look up.
+- **Every change is written the same way.** Old, then new. Learn it once and you can read all of them.
+- **Each thing is said once.** Exact values stay, repetition goes.
+- **It should be nice to look at.** You're more likely to read it.
+
+### Couldn't an agent just do this from scratch?
+
+It can, and a good one will find the same things. We gave the same three jobs to agents with and without the skill, once each, and both groups found every mistake we'd planted.
+
+But without it, each agent invented its own way to show them, so every picture had to be learned from scratch. The building blocks handle what should be the same every time, and leave the rest to your agent.
+
+| The same every time | Up to your agent |
 | --- | --- |
-| Version | The thing at one moment. As many as you like |
-| View | Shows a version, with changed words struck or underlined |
-| Callouts | Everything measured on a view, each with a line to its place |
-| Callout | One of those, in your agent's own words, with the measured values kept |
-| Close-up | One thing before and after, enlarged, anywhere on the page |
-| Value | One measured change inside a sentence, like 12 → 17 |
+| Notes joined to the change they're about | Which changes matter, and why |
+| One way of marking words and writing values | What to call things, and what to ask |
+| Old and new values read from the versions, not typed | The layout, type and colour |
+| A list of the changes a page doesn't mention | How much to show |
 
-They're HTML tags, so the layout, type and colour are ordinary HTML and CSS. The skill comes with a few pages to start from.
+## Five building blocks
 
-Each change is said once, in the place that shows it best, with its exact values.
+Everything the skill makes is put together from five building blocks. In the code and the agent's instructions they're called primitives.
+
+Here they are with one real kind of mistake. Someone restyled a train ticket, and along the way the deadline for free changes slipped from 6 pm to 6 am.
+
+### Version
+
+One state of the thing you're comparing: before, after, or design option B. Your agent adds one for each state, and the other four building blocks are how you see them. Can you spot the mistake?
+
+<img src="examples/primitives/version.png" width="620" alt="A train ticket card before and after a restyle">
+
+### View
+
+A picture of one version, whole or cropped, with the words that changed marked on it. Use it to see where each change sits among everything around it.
+
+<img src="examples/primitives/view.png" width="620" alt="The whole new ticket, with To, am and Show underlined in green">
+
+### Callout
+
+A note beside a view, joined by a line to the spot it's about. It gives the old and new, and your agent can add a comment or a question. Use it when a change needs explaining.
+
+<img src="examples/primitives/callout.png" width="620" alt="A line from the deadline to a note. It shows pm struck out and am underlined, and asks: did you mean to move this?">
+
+### Close-up
+
+The same small part, before and after, enlarged and put together. Use it when a difference is easy to miss at normal size. Here, the text also got fainter.
+
+<img src="examples/primitives/closeup.png" width="620" alt="The deadline enlarged, before above after. The new line is paler, and pm has become am">
+
+### Value
+
+The old and new wording, number or colour, set inside a sentence or a table. It's read from the versions, not typed by your agent. Use it to explain a change in writing.
+
+<img src="examples/primitives/value.png" width="620" alt="The deadline for free changes is now 6 am, the day before, with pm struck out">
+
+## What you can make with them
+
+The skill comes with a page to start from for each of these. Your agent can use it, change it, or make its own.
+
+| To | It uses |
+| --- | --- |
+| Review a change | Two versions, two views and callouts |
+| Choose between directions | A version and a view for each, and a table of values |
+| See what a component change broke | A before and after version of every place it's used, with callouts on what broke |
+| Explain a change in writing | Values inside your sentences, and a close-up where words aren't enough |
 
 ### Choose between directions
 
@@ -59,15 +119,13 @@ It finds labels that wrap or get cut short, things that drop a line, rows that n
 
 ### Explain it in writing
 
-The numbers in the text are measured, not typed.
-
 ![A written note about an email settings panel, in a few sentences beside a picture of it, with measured values in the text](examples/written-note.png)
 
 ### Show only the new version
 
 ![The new pricing plan on deep blue, with every change named beside it and the old words struck through](examples/one-picture.png)
 
-A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention, so it can tell you. It also points out what's easy to miss, like a 6 pm that became 6 am in a restyle, or text that got too faint to read.
+A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention. It also points out what's easy to miss, like that 6 am, or text that got too faint to read.
 
 ## Add to a before and after
 
@@ -120,7 +178,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the parts have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the building blocks have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 

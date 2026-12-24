@@ -114,7 +114,9 @@ One measured change, in a line of text.
 
 It gives 12 → 17, two swatches for a colour, or the words themselves, struck
 and underlined. Use it instead of typing a number: it cannot be wrong.
-`show="Height"` and `show="Width"` give how large anything is drawn, even where
+`show="Text"` gives the whole line with its changes marked, and `show="Words"`
+only the words that changed, for a sentence of your own. `show="Height"` and
+`show="Width"` give how large anything is drawn, even where
 nobody wrote that size down. When choosing between designs that is often what
 one costs. It prints no unit and no name, so write those round it: "16 → 18 px
 type".
