@@ -1,0 +1,85 @@
+#!/bin/sh
+# Builds a page you laid out yourself from the diff-... parts, and takes its
+# picture. The page is ordinary HTML with the parts in it:
+#
+#   page.sh <page.html> [--out built.html] [--png picture.png] [--json]
+#           [--theme diff-theme.json|none]
+#
+# It puts the files named in <diff-version src="..."> and the kit into one file
+# that opens anywhere. A src is looked for beside the page. Write each
+# <diff-version> on a line of its own. Needs only a shell; --png and --json
+# also need a browser, as screenshot.sh does.
+set -eu
+LC_ALL=C
+export LC_ALL
+
+here=$(cd "$(dirname "$0")" && pwd)
+kit="$here/../kit.js"
+fail() { echo "$1" >&2; exit 1; }
+usage() { fail 'Usage: page.sh <page.html> [--out built.html] [--png picture.png] [--json] [--theme diff-theme.json|none]'; }
+
+page="" out="" png="" json="" theme=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) [ $# -ge 2 ] || usage; out=$2; shift 2;;
+    --png) [ $# -ge 2 ] || usage; png=$2; shift 2;;
+    --theme) [ $# -ge 2 ] || usage; theme=$2; shift 2;;
+    --json) json=yes; shift;;
+    --*) fail "Unknown option $1.";;
+    *) [ -z "$page" ] || usage; page=$1; shift;;
+  esac
+done
+[ -n "$page" ] || usage
+[ -f "$page" ] || fail "No such file: $page"
+[ -f "$kit" ] || fail "kit.js is missing from $here/.."
+folder=$(cd "$(dirname "$page")" && pwd)
+[ -n "$out" ] || out="${page%.html}.built.html"
+[ "$out" != "$page" ] || fail "--out must not be the page itself."
+
+# The project's own look: the nearest diff-theme.json, up to the top of its repository.
+if [ -z "$theme" ]; then
+  at=$PWD
+  while :; do
+    if [ -f "$at/diff-theme.json" ]; then theme="$at/diff-theme.json"; break; fi
+    if [ -e "$at/.git" ] || [ "$at" = / ]; then break; fi
+    at=$(dirname "$at")
+  done
+elif [ "$theme" = none ]; then theme=""
+else [ -f "$theme" ] || fail "No such file: $theme"
+fi
+
+# Every version's file, checked before anything is written.
+sources=$(awk '/<diff-version[^>]* src="/ { line = $0; sub(/.*<diff-version[^>]* src="/, "", line); sub(/".*/, "", line); print line }' "$page")
+[ "$(grep -c '<diff-version' "$page" || true)" = "$(grep -o '<diff-version' "$page" | wc -l | tr -d ' ')" ] || fail "Write each <diff-version> on a line of its own."
+printf '%s\n' "$sources" | while IFS= read -r file; do
+  [ -z "$file" ] && continue
+  case "$file" in /*) path=$file;; *) path="$folder/$file";; esac
+  [ -f "$path" ] || fail "No such file: $file, named in a <diff-version> in $page"
+done || exit 1
+
+{
+  echo '<!doctype html>'
+  echo '<html lang="en"><head><meta charset="utf-8">'
+  printf '<script type="application/json" id="diff-anything-settings">\n{\n"width": 700\n}\n</script>\n'
+  if [ -n "$theme" ]; then echo '<script type="application/json" id="diff-anything-theme">'; sed 's|</|<\\/|g' "$theme"; echo '</script>'; fi
+  echo '</head><body>'
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      *'<diff-version'*' src="'*)
+        file=${line#*' src="'}; file=${file%%\"*}
+        case "$file" in /*) path=$file;; *) path="$folder/$file";; esac
+        tag=${line#*'<diff-version'}; tag=${tag%%>*}
+        printf '%s<diff-version%s><script type="text/plain">\n' "${line%%'<diff-version'*}" "$tag"
+        sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g' "$path"; echo
+        echo '</script></diff-version>';;
+      *) printf '%s\n' "$line";;
+    esac
+  done < "$page"
+  echo '<script type="application/json" id="diff-anything-result"></script>'
+  echo '<script>'; cat "$kit"; echo '</script>'
+  echo '</body></html>'
+} > "$out"
+
+if [ -z "$json" ] && [ -z "$png" ]; then printf '%s\n' "$out"; exit 0; fi
+if [ -n "$png" ]; then exec sh "$here/screenshot.sh" "$out" --png "$png"; fi
+exec sh "$here/screenshot.sh" "$out"

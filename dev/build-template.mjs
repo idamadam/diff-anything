@@ -1,26 +1,26 @@
 #!/usr/bin/env node
-// Writes ../skills/diff-anything/compare-template.html and rollout-template.html: the two pages
-// (dev/compare-page.html, dev/rollout-page.html) with the engine (../skills/diff-anything/diff-anything.js)
-// and what they share (dev/look.css, dev/parts.js, dev/dress.js) put inside, so each is one file that needs nothing else.
-// Development only. Run after editing any of them.
+// Writes two files into ../skills/diff-anything, each needing nothing else:
+//   compare-template.html  the before and after page (compare-page.html)
+//   kit.js                 the same parts as tags, for a page somebody else lays out (page.js, page.css)
+// Both hold the engine (../skills/diff-anything/diff-anything.js) and are drawn with the same shared files: look.css,
+// parts.js and dress.js. Development only. Run after editing any of them.
 //
 //   node dev/build-template.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const MARK = "<script>/*DIFF-ANYTHING-KIT*/</script>";
-// Written once and put in both pages: the look, the drawn parts and the theme code.
-const SHARED = { "/*DIFF-ANYTHING-LOOK*/\n": "look.css", "/*DIFF-ANYTHING-PARTS*/\n": "parts.js", "/*DIFF-ANYTHING-DRESS*/\n": "dress.js" };
-// The engine must not be able to close its own <script> tag.
-const kit = readFileSync(join(here, "../skills/diff-anything/diff-anything.js"), "utf8").replace(/<\/(script)/gi, "<\\/$1");
-for (const [from, to] of [["compare-page.html", "compare-template.html"], ["rollout-page.html", "rollout-template.html"]]) {
-  const page = readFileSync(join(here, from), "utf8");
-  for (const mark of [MARK, ...Object.keys(SHARED)]) if (page.split(mark).length !== 2) throw new Error(`${from} must hold the line ${mark.trim()} exactly once.`);
-  let filled = page;
-  for (const [mark, file] of Object.entries(SHARED)) filled = filled.split(mark).join(readFileSync(join(here, file), "utf8"));
-  const out = filled.split(MARK).join("<script>" + kit + "</script>");
-  writeFileSync(join(here, "../skills/diff-anything", to), out);
-  console.log(`Wrote ${to} (${(out.length / 1024).toFixed(0)} KB).`);
-}
+const here = dirname(fileURLToPath(import.meta.url)), read = (name) => readFileSync(join(here, name), "utf8");
+const engine = read("../skills/diff-anything/diff-anything.js");
+// Script inside a page must not be able to close its own tag.
+const safe = (code) => code.replace(/<\/(script)/gi, "<\\/$1");
+const fill = (from, slots) => {
+  let text = read(from);
+  for (const [mark, value] of Object.entries(slots)) { if (text.split(mark).length !== 2) throw new Error(`${from} must hold ${mark.trim()} exactly once.`); text = text.split(mark).join(value); }
+  return text;
+};
+const write = (name, text) => { writeFileSync(join(here, "../skills/diff-anything", name), text); console.log(`Wrote ${name} (${(text.length / 1024).toFixed(0)} KB).`); };
+const shared = { "/*DIFF-ANYTHING-PARTS*/\n": read("parts.js"), "/*DIFF-ANYTHING-DRESS*/\n": read("dress.js") };
+
+write("compare-template.html", fill("compare-page.html", { ...shared, "/*DIFF-ANYTHING-LOOK*/\n": read("look.css"), "<script>/*DIFF-ANYTHING-KIT*/</script>": "<script>" + safe(engine) + "</script>" }));
+write("kit.js", safe(engine + "\n" + fill("page.js", { ...shared, "/*DIFF-ANYTHING-EFFECTS*/\n": read("effects.js"), '"/*DIFF-ANYTHING-CSS*/"': JSON.stringify(read("look.css") + read("page.css")) })));

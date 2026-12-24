@@ -30,21 +30,44 @@ A before and after, with every change found, measured and named. The two below, 
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
-## Change a component, see where it lands
+## Six parts, any page
 
-A new button looks great on its own. What you need to know is where it broke something.
+A before and after isn't always the right shape. The skill is made of parts, and your agent can lay them out however the change needs.
 
-Give the skill the places a component is used, before and after. The change is said once, the places that need you come first, and the ones that are fine stay out of the way.
+| Part | What it does |
+| --- | --- |
+| Version | The thing at one moment. As many as you like |
+| View | Shows a version, with changed words struck or underlined and changed spacing shaded |
+| Callouts | Everything measured on a view, each with a line to its place |
+| Callout | One of those, in your agent's own words, with the measured values kept |
+| Close-up | One thing before and after, enlarged, anywhere on the page |
+| Value | One measured change inside a sentence, like 12 → 17 |
 
-![A sheet for a bigger, rounder button. A German label is cut short, a checkout label wraps, a list shows three rows where it showed four, and a dialog button drops to its own line. Three other places are probably fine](examples/rollout.png)
+They're HTML tags, so the layout, type and colour are ordinary HTML and CSS. The skill comes with a few pages to start from.
 
-It also counts how far the change reached. We gave [Bootstrap](https://getbootstrap.com)'s button new padding, corners and weight, and ran its own example pages through: of 144 buttons, 15 took all of it, 120 took some, and 9 looked the same as before.
+### Choose between directions
 
-Your agent can read the same list, fix what it finds, and run it again until nothing needs a look.
+![Today's booking sheet beside two new directions. Changed words are underlined, changed gaps are shaded, and each direction has its deciding changes named and enlarged](examples/directions.png)
 
-> Make the button bigger and rounder, then show me everywhere it breaks.
+### Change a component, see what it broke
 
-## Your agent can make it say more
+It finds labels that wrap or get cut short, things that drop a line, rows that no longer fit, and places that didn't take the change. Your agent can fix what it finds and run it again.
+
+![A bigger, rounder button and the seven places it is used. In four of them something broke: a German label is cut short, a checkout label wraps, a list shows three rows where it showed four, and a dialog button drops to its own line](examples/rollout.png)
+
+### Explain it in writing
+
+Every number and changed word in the text is measured, not typed.
+
+![A written note about an email settings panel, with changed values and words inside the sentences and close-ups between them](examples/written-note.png)
+
+### Show one picture
+
+![The new pricing plan on deep blue, with the old price, trial and storage struck through beside the new ones](examples/one-picture.png)
+
+A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention.
+
+## Add to a before and after
 
 The skill knows what changed. Your agent knows why, and which part matters.
 
@@ -89,7 +112,6 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - **Spacing, size and position**
 - **Things added, removed or moved**
 - **State**, such as a toggle that is now on
-- **What a component change broke**: labels that wrap or are cut short, things that drop a line, rows that no longer fit, places that didn't take the change
 
 ## What it needs
 

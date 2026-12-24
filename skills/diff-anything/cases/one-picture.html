@@ -1,0 +1,26 @@
+<!--
+Only the new version, large, with what matters pointed at from both sides and
+  what it was before struck through beside it. For showing people outside the
+  work. It leaves things out on purpose: read notShown and be sure of them.
+-->
+<title>Studio costs less and holds more</title>
+<diff-version id="was" src="before.html" width="380"></diff-version>
+<diff-version id="now" src="after.html" width="380"></diff-version>
+<style>
+:root { --sans: system-ui, sans-serif; --paper: #0c2a3a; --ink: #fff; --ink-2: #c3d5dd; --ink-3: #a5bdc8; --ink-4: #6f8e9c; --leader: #4b6d7d; --dot: #f7c59f; --rule: transparent; --radius: 24px; --added: #6fe0c8; --removed: #ff9b8a }
+body { width: 1160px; padding: 60px; box-sizing: border-box; background: var(--paper) }
+h1 { font: 700 46px/50px var(--sans); letter-spacing: -.03em; text-align: center; margin-bottom: 44px }
+main { display: grid; grid-template-columns: 260px 400px 260px; gap: 60px }  diff-callouts:first-child { text-align: right }
+.note-title { font-size: 20px; line-height: 27px; letter-spacing: -.012em }  .note, .note-say { font-size: 16px; line-height: 24px }  .shell { box-shadow: none }
+</style>
+<h1>Studio costs less and holds more</h1>
+<main>
+  <diff-callouts on="view" show="written">
+    <diff-callout about=".price" name="A lower price" show="Text">For each person, when you pay for the year.</diff-callout>
+    <diff-callout about="button" name="Says how long you get" show="Text"></diff-callout>
+  </diff-callouts>
+  <diff-view id="view" of="now" width="400" marks="words"></diff-view>
+  <diff-callouts on="view" show="written">
+    <diff-callout about="li:nth-child(2) span" name="More room" show="Text">Enough for a year of weddings.</diff-callout>
+  </diff-callouts>
+</main>

@@ -21,9 +21,12 @@ draw booking 400
 # The same plan with the agent's words and close-ups, then in the project's look as well.
 picture plan plan-notes 380 --notes plan-notes.json --close-ups chosen --theme none
 picture plan plan-themed 380 --notes plan-notes.json --close-ups chosen --theme plan-theme.json
-# One change to a button, in seven places.
-sh ../skills/diff-anything/scripts/rollout.sh rollout/before rollout/after --notes rollout/notes.json --theme none --out rollout.html --png rollout.png > /dev/null
-echo rollout.png
+# Pages laid out by hand from the parts: pages/<name>.html to <picture>.png.
+page() { sh ../skills/diff-anything/scripts/page.sh "pages/$1.html" --theme none --out "$2.html" --png "$2.png" > /dev/null; echo "$2.png"; }
+page directions directions
+page rollout rollout
+page note written-note
+page launch one-picture
 draw watering 372 --close-ups chosen
 draw menu 400 --close-ups chosen
 draw config 432 --close-ups chosen

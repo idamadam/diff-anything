@@ -1,6 +1,6 @@
 ---
 name: diff-anything
-description: "A visual diff of anything. Makes a before and after picture of two versions of a thing, with every change marked and named, and lists the changes as data. Finds changed words, colours, type, spacing, and things added, removed or moved. Use to see, check or show what changed between two versions of a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, explaining a design or copy change to a person, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, also shows every place it is used and what it broke there: labels that wrap or are cut short, buttons that drop, rows that no longer fit, places that did not take it. The way in is HTML, so anything you can write as HTML can be compared. It cannot compare two images or screenshots, and for source code a text diff is the better tool."
+description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, changed spacing shaded, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, so anything you can write as HTML can be compared. It cannot compare two images or screenshots, and for source code a text diff is the better tool."
 license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
@@ -27,8 +27,10 @@ Use it to:
 - **Read a change you did not make.** Get the list of what differs between
   two versions as data, with exact values.
 
-- **See where a component change lands.** Change a button or a token, and get
-  one sheet of every place it is used, with what broke first.
+- **Choose between designs.** Two or more directions beside what there is now.
+- **See where a component change lands.** Change a button or a token, and find
+  every place it broke.
+- **Explain a change.** Prose with the measured change in the sentence.
 
 It cannot compare two images or screenshots: it reads the elements of a
 page, not pixels. For source code, a text diff is the better tool.
@@ -77,6 +79,13 @@ with your own browser tool.
 
 It works out cause where it can. An added row that pushes everything below it
 down is one change (the row), not twenty.
+
+## Two ways in
+
+- **One command** for a before and after: `scripts/compare.sh`, next. It is
+  the right one most of the time.
+- **A page of your own** from the same parts, for anything else: several
+  versions, many places, prose, another layout. See "A page of your own".
 
 ## The commands
 
@@ -222,31 +231,57 @@ else does. You know which change matters, so choose when it helps:
 `references/notes.md` has what makes notes land and exactly what a note
 shows and hides. Read it before writing notes for a real reviewer.
 
-## When a component changes
+## A page of your own
 
-A change to a shared component is the same everywhere, so a picture of each
-place says it over and over and hides what matters: where it broke
-something. For that, make a rollout sheet:
+`compare.sh` makes one layout. When the change needs another, lay the page out
+yourself. It is ordinary HTML with six tags in it:
 
-```bash
-sh scripts/rollout.sh before/ after/ --png rollout.png
+| Tag | What it is |
+| --- | --- |
+| `<diff-version>` | The thing at one moment. As many as you like. |
+| `<diff-view>` | Shows a version, whole or cropped, with its changed words and spaces marked. |
+| `<diff-callouts>` | Everything measured on a view, each joined to its place by a line. |
+| `<diff-callout>` | One of those, with a name and words of your own. |
+| `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
+| `<diff-value>` | One measured change inside a sentence: 12 → 17, or the words struck and underlined. |
+
+```html
+<diff-version id="was" src="before.html" width="380"></diff-version>
+<diff-version id="now" src="after.html" width="380"></diff-version>
+<main style="display:flex; gap:56px">
+  <diff-view of="now" id="after" width="300"></diff-view>
+  <diff-callouts on="after" style="width:300px">
+    <diff-callout about=".price" name="A lower price">When you pay for the year.</diff-callout>
+  </diff-callouts>
+</main>
 ```
 
-- `before/` and `after/` hold one HTML file for each place, with the same
-  names in both. Each file is a whole small page or fragment, with its styles.
-- The sheet says the change once, then the places that need a look, worst
-  first, then the ones that are probably fine.
-- It finds the component by itself. `--component ".btn"` names it.
-- `--width 400` is how wide every place is rendered. A place can have its own,
-  and its own name, in `--notes`.
-- **Then fix what it found and run it again.** `needALook` in the data is how
-  many are left and `places[].found` says what is wrong in each.
-- Choose places that are hard on the component: the narrowest one, the longest
-  label, another language, a list of many, on a dark ground, beside another
-  one. Ten easy places prove nothing.
+```bash
+sh scripts/page.sh page.html --png page.png
+```
 
-`references/rollout.md` has how to get the places out of a project, what it
-looks for and what it does not see.
+- **Keep the marks.** They are how a reader sees what changed. A page of nice
+  pictures with a story beside them is not a diff. Every view is compared and
+  marked unless you turn it off, and something on the page should always show
+  the old against the new.
+- **Use measured values.** Write `<diff-value>` instead of typing a number.
+- **Read `notShown` before you send it.** It lists every change the page leaves
+  out. Say anything there that matters or that nobody meant.
+- **Make it look good.** Choose the type, the colours and the space round
+  things as you would for any page, from the project the change is for.
+- Then look at the picture and put right what `problems` lists.
+
+`cases/` has whole pages to copy and change, or to ignore:
+
+| File | For |
+| --- | --- |
+| `before-and-after.html` | What `compare.sh` makes, when you want to change it |
+| `directions.html` | Choosing between two or more designs |
+| `rollout.html` | A change to a shared component or token: what it broke in every place it is used |
+| `written-note.html` | A change explained in prose, with close-ups between the sentences |
+| `one-picture.html` | One large picture for people outside the work |
+
+`references/page.md` has every setting.
 
 ## Matching the project's look
 
@@ -285,7 +320,7 @@ The picture can use the project's own colours and typeface. Put a
 
 `references/data.md` has every field.
 
-## The engine in your own page
+## The engine, from code
 
 `diff-anything.js` is the engine as one browser file. It sets a global,
 `DiffAnything`, with `record`, `diff`, `draw`, `compare`, `notes`, `settle`
