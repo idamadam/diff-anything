@@ -1920,6 +1920,10 @@ function extraDetails(beforeElement, afterElement, beforeRect, afterRect, parent
         details.push({ property: name, before: tidy(a[property]), after: tidy(b[property]) });
       }
     }
+    // What is typed in a field is not text of its own, so the engine does not look at its lettering.
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(beforeElement.tagName) && !/^(checkbox|radio|range|color|file|hidden)$/.test(afterElement.type || "")) {
+      for (const [property, name] of [["fontSize", "Font size"], ["fontWeight", "Weight"], ["color", "Text color"]]) if (a[property] !== b[property]) details.push({ property: name, before: a[property].replace(/px$/, ""), after: b[property], ...(name === "Text color" ? { color: true } : {}) });
+    }
     const lays = (style) => /flex|grid/.test(style.display);
     for (const [property, name] of BOX_EXTRAS) {
       if (a[property] === b[property] || (property !== "position" && !lays(a) && !lays(b))) continue;

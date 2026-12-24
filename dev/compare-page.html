@@ -55,6 +55,7 @@ PASTE THE AFTER HTML HERE
   // meets it, the room between two callouts, and how far a line keeps from words and things it does not belong to.
   const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 160, PANE = 80;
 /*DIFF-ANYTHING-PARTS*/
+/*DIFF-ANYTHING-EFFECTS*/
   const settings = {"bands":false,"layout":"auto","fit":900,"fitGiven":false,"margin":268,"gap":20,"closeUps":"auto"};
   let written = JSON.parse(document.getElementById("diff-anything-written").textContent);
   const status = document.getElementById("status");
@@ -216,7 +217,7 @@ PASTE THE AFTER HTML HERE
     // Rects are for drawing; the data an agent reads does without them.
     const boards = [...document.querySelectorAll(".board")];
     const { also, small, count, closeUps, closeUpsLost, ...measured } = result;
-    const data = { ...measured, notes: grouped, changes: result.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest), layout: stack ? "stack" : "side", ...(scale < 1 ? { scale: Number(scale.toFixed(2)) } : {}),
+    const data = { ...measured, notes: grouped, check: secondLook({ changes: result.changes, recorded }), changes: result.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest), layout: stack ? "stack" : "side", ...(scale < 1 ? { scale: Number(scale.toFixed(2)) } : {}),
       // How many of the notes are on the picture. Fewer than notes.length when a
       // removal is labelled on the element itself and needs no note.
       drawn: document.querySelectorAll(".note").length,

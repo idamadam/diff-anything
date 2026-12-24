@@ -20,7 +20,16 @@ const fill = (from, slots) => {
   return text;
 };
 const write = (name, text) => { writeFileSync(join(here, "../skills/diff-anything", name), text); console.log(`Wrote ${name} (${(text.length / 1024).toFixed(0)} KB).`); };
-const shared = { "/*DIFF-ANYTHING-PARTS*/\n": read("parts.js"), "/*DIFF-ANYTHING-DRESS*/\n": read("dress.js") };
+// The compare page's styles, for the kit: its own layout is left out, and the rest reaches only what is in a part, so
+// a page can call its own things what it likes.
+const inside = (css) => {
+  const PARTS = ":where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) ";
+  return css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/([^{}]+)\{([^{}]*)\}/g, (all, names, rules) => {
+    const kept = names.split(",").map((name) => name.trim()).filter((name) => name && !/^(header|h1|figure|figcaption|iframe|#status|\.(board|sides|margin|notes|bands|plain-list|also|leaders))\b/.test(name)).map((name) => (/^(:root|body)/.test(name) ? name.replace(/^(:root\S*) (?=\.)/, "$1 " + PARTS) : PARTS + name));
+    return kept.length ? "\n  " + kept.join(", ") + " {" + rules + "}" : "";
+  });
+};
+const shared = { "/*DIFF-ANYTHING-PARTS*/\n": read("parts.js"), "/*DIFF-ANYTHING-EFFECTS*/\n": read("effects.js"), "/*DIFF-ANYTHING-DRESS*/\n": read("dress.js") };
 
 write("compare-template.html", fill("compare-page.html", { ...shared, "/*DIFF-ANYTHING-LOOK*/\n": read("look.css"), "<script>/*DIFF-ANYTHING-KIT*/</script>": "<script>" + safe(engine) + "</script>" }));
-write("kit.js", safe(engine + "\n" + fill("page.js", { ...shared, "/*DIFF-ANYTHING-EFFECTS*/\n": read("effects.js"), '"/*DIFF-ANYTHING-CSS*/"': JSON.stringify(read("look.css") + read("page.css")) })));
+write("kit.js", safe(engine + "\n" + fill("page.js", { ...shared, '"/*DIFF-ANYTHING-CSS*/"': JSON.stringify(inside(read("look.css")) + read("page.css")) })));

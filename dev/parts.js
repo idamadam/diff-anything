@@ -458,6 +458,9 @@
     const space = has("Gap", "Row gap", "Column gap", "Margin", "Padding");
     const plain = Boolean(note.closeUp) && !space && !shapeOnly({ ...note, written: false, kind: "changed", inner: [], rows: [...names].map((property) => ({ property })) });
     const start = (side, strip) => Math.max(strip.x, Math.min(strip.x + strip.width - 20, side.kids.length ? Math.min(...side.kids.map((kid) => kid.left)) : strip.x)) - 5;
+    // In a grid the first two things can sit side by side when it is the space between the rows that changed. Then
+    // the first thing and the one under it are the two to show.
+    if (has("Gap", "Row gap") && sides.every((side) => side.kids.length > 2) && Math.abs(was.gap[0] - now.gap[0]) > 0.4 && Math.abs(was.gap[1] - now.gap[1]) <= 0.4) for (const side of sides) { const first = side.kids[0], under = side.kids.find((kid) => kid.top >= first.bottom - 1 && kid.left < first.right && kid.right > first.left); if (under) side.kids = [first, under]; }
     if (has("Gap", "Row gap", "Column gap") && sides.every((side) => side.kids.length > 1)) {
       // Two neighbours with nothing but the gap between them, the same two on both sides: a margin of their own
       // would make the space more than the note says. Else the first two, with no amount on it.

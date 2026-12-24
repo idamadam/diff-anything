@@ -1,39 +1,48 @@
 <!--
   Two or more directions beside what there is today, for choosing between them.
-  The first version is what the others are compared with. Under each, the same
-  things in the same order, so they can be compared: the values that differ, a
-  close-up of the one that matters most, and what it costs.
+  The first version is what the others are compared with. The table lines up what
+  differs, so it can be read across: how it looks, what it says, and what it
+  costs, such as how much taller it is. Leave out rows where nothing differs.
 -->
 <title>Two ways to show the chosen time</title>
 <diff-version id="today" src="today.html" width="400"></diff-version>
 <diff-version id="calm" src="calm.html" width="400"></diff-version>
 <diff-version id="bold" src="bold.html" width="400"></diff-version>
 <style>
-:root { --sans: system-ui, sans-serif; --ink: #17352a; --ink-3: #5a7268; --ink-4: #8fa399; --rule: #dbe5dd; --radius: 16px }
-body { padding: 64px; background: #fffef9 }
-main { display: grid; grid-template-columns: repeat(3, 302px); gap: 40px }
-h2 { margin: 0 0 16px; font: 700 21px/26px var(--sans); letter-spacing: -.015em }
-diff-callouts { margin-top: 28px }  .note-title { font-size: 15px; line-height: 21px }  .note { font-size: 14px; line-height: 21px }
+:root { --sans: system-ui, sans-serif; --ink: #17352a; --ink-3: #5a7268; --rule: #dbe5dd; --radius: 16px }
+body { padding: 56px; background: #fffef9; font-size: 15px; line-height: 22px }
+main { display: grid; grid-template-columns: 104px repeat(3, 286px); column-gap: 32px }
+main > * { padding: 12px 0; border-top: 1px solid var(--rule) }  main > .top { padding: 0 0 26px; border: 0 }
+h2 { margin: 0 0 14px; font: 700 21px/26px var(--sans); letter-spacing: -.015em }  h3 { margin: 0; font: 600 15px/22px var(--sans) }  p { margin: 0 }  .same { color: var(--ink-3) }
 </style>
 <main>
-  <section>
-    <h2>Today</h2>
-    <diff-view of="today" width="300"></diff-view>
-  </section>
-  <section>
-    <h2>Calm</h2>
-    <diff-view of="calm" id="calm-view" width="300"></diff-view>
-    <diff-callouts on="calm-view" show="written">
-      <diff-callout about=".slot.chosen" name="Chosen time" closeup></diff-callout>
-      <diff-callout about=".slots" name="Time slots"></diff-callout>
-    </diff-callouts>
-  </section>
-  <section>
-    <h2>Bold</h2>
-    <diff-view of="bold" id="bold-view" width="300"></diff-view>
-    <diff-callouts on="bold-view" show="written">
-      <diff-callout about=".slot.chosen" name="Chosen time" show="Background, Weight, Radius" closeup></diff-callout>
-      <diff-callout about=".slots" name="Time slots">Two more rows, so the sheet is taller.</diff-callout>
-    </diff-callouts>
-  </section>
+  <div class="top"></div>
+  <div class="top"><h2>Today</h2><diff-view of="today" width="284"></diff-view></div>
+  <div class="top"><h2>Calm</h2><diff-view of="calm" width="284" marks="none"></diff-view></div>
+  <div class="top"><h2>Bold</h2><diff-view of="bold" width="284" marks="none"></diff-view></div>
+
+  <h3>Chosen time</h3>
+  <p class="same">Pale green</p>
+  <p><diff-value of="calm" about=".slot.chosen" show="Background"></diff-value> filled</p>
+  <p><diff-value of="bold" about=".slot.chosen" show="Background"></diff-value> filled, bold type</p>
+
+  <h3>Button</h3>
+  <p class="same">Does not say what happens</p>
+  <p><diff-value of="calm" about=".go" show="Text"></diff-value></p>
+  <p><diff-value of="bold" about=".go" show="Text"></diff-value></p>
+
+  <h3>Times</h3>
+  <p class="same">Three across, close together</p>
+  <p><diff-value of="calm" about=".slots" show="Gap"></diff-value> px apart</p>
+  <p><diff-value of="bold" about=".slots" show="Columns"></diff-value> across</p>
+
+  <h3>Appointment</h3>
+  <p class="same">Two hours</p>
+  <p><diff-value of="calm" about=".with" show="Text"></diff-value></p>
+  <p class="same">Two hours</p>
+
+  <h3>Height</h3>
+  <p class="same">Shortest</p>
+  <p><diff-value of="calm" about=".sheet" show="Height"></diff-value> px</p>
+  <p><diff-value of="bold" about=".sheet" show="Height"></diff-value> px</p>
 </main>

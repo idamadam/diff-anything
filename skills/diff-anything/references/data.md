@@ -78,6 +78,9 @@ are written.
     (`everywhere: true`), with `on` saying where;
   - copy changes are rows with `text: true`;
   - with `--notes`, yours are here too, marked `written`.
+- `check`: changes worth a second look, with why: a number, a time or a "not"
+  that changed inside the words, and words that fell under the contrast they
+  need.
 - `page`, `pageFile`, `picture`, `layout` and `scale` say where the page and
   picture were written, how big the page is, whether it came out `side` or
   `stack`, and how much the pair was shrunk to fit. `drawn` is how many

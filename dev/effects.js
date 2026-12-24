@@ -1,7 +1,7 @@
   // What a change did to the things around it. Read off the two renderings and never typed by anyone: words that
   // wrap or are cut short, a thing pushed to a line of its own, fewer rows in view, words that got hard to read.
   // Each one is a fact in the same shape as a measured change: a name, rows of old and new, and what it is about.
-  const { effects, pairUp } = (() => {
+  const { effects, pairUp, secondLook } = (() => {
   const VISIBLE = (node) => { const box = node.getBoundingClientRect(); return box.width > 0.5 && box.height > 0.5 && node.ownerDocument.defaultView.getComputedStyle(node).visibility !== "hidden"; };
   const ownText = (node) => [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim());
   // How one of them looks: read off the element, and for its lettering off what holds the words, so that a value
@@ -9,7 +9,7 @@
   const differ = (was, now) => {
     const look = (node) => {
       const view = node.ownerDocument.defaultView, style = view.getComputedStyle(node), out = {};
-      const letters = [node, ...node.querySelectorAll("*")].find(ownText), type = letters && view.getComputedStyle(letters), four = (name, end = "") => { const [t, r, b, l] = ["Top", "Right", "Bottom", "Left"].map((side) => style[name + side + end]); return t === b && r === l ? (t === r ? t : t + " " + r) : [t, r, b, l].join(" "); };
+      const letters = [node, ...node.querySelectorAll("*")].find((one) => ownText(one) || /^(INPUT|SELECT|TEXTAREA)$/.test(one.tagName)), type = letters && view.getComputedStyle(letters), four = (name, end = "") => { const [t, r, b, l] = ["Top", "Right", "Bottom", "Left"].map((side) => style[name + side + end]); return t === b && r === l ? (t === r ? t : t + " " + r) : [t, r, b, l].join(" "); };
       const clear = (colour) => /^transparent$|, 0\)$/.test(colour);
       out["Background"] = style.backgroundImage !== "none" ? style.backgroundImage : clear(style.backgroundColor) ? "none" : style.backgroundColor;
       if (type) Object.assign(out, { "Text colour": type.color, "Font size": type.fontSize, "Weight": type.fontWeight, "Typeface": type.fontFamily.split(",")[0].replace(/["']/g, ""), "Letter spacing": type.letterSpacing, "Case": type.textTransform });
@@ -37,7 +37,8 @@
       const ground = numbers(style.backgroundColor); if (ground.length < 3 || ground[3] === 0) continue; if (ground[3] < 0.95) return null;
       const [x, y] = [lit(ink.slice(0, 3)), lit(ground.slice(0, 3))]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
     }
-    return null;
+    // Nothing behind it has a colour: it is on the white of the page.
+    const x = lit(ink.slice(0, 3)); return 1.05 / (x + 0.05);
   };
   const RANK = { sideways: 1, cut: 1, covers: 1, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, lines: 4, rows: 5, taller: 6 };
   // Which element is which on the two sides. A change of style leaves the markup alone, and then things pair up by
@@ -65,7 +66,7 @@
       if (!VISIBLE(now) || !VISIBLE(was) || now.ownerSVGElement) continue;
       const part = inPart(now), style = doc.defaultView.getComputedStyle(now);
       const clipped = (node, seen) => (seen.overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1) || (/hidden|clip/.test(seen.overflowY) && ownText(node) && node.scrollHeight > node.clientHeight + 2);
-      if ((ownText(now) || parts.has(now)) && clipped(now, style) && !clipped(was, old.defaultView.getComputedStyle(was)) && words(now)) { add("cut", now, { name: words(now) }); continue; }
+      if ((ownText(now) || parts.has(now)) && clipped(now, style) && !clipped(was, old.defaultView.getComputedStyle(was)) && words(now)) { add("cut", now, { name: words(now), by: Math.max(now.scrollWidth - now.clientWidth, now.scrollHeight - now.clientHeight) }); continue; }
       if (ownText(now)) {
         const [m, n] = [linesOf(was), linesOf(now)];
         if (n > m) add(part ? "wraps" : "lines", part || now, { name: words(part || now), m, n });
@@ -89,7 +90,7 @@
       const [x, y] = [shown(kin.map((node) => was_of.get(node))), shown(kin)];
       if (y < x) add("fewer", kin[0], { m, n, x, y }); else add("rows", kin[0], { m, n });
     }
-    if (component && changedSomewhere) for (const now of parts) { const was = was_of.get(now); if (was && VISIBLE(now) && !differ(was, now).length) add("kept", now, { name: words(now) || "One" }); }
+    if (component && changedSomewhere) for (const now of parts) { const was = was_of.get(now); if (was && VISIBLE(now) && !differ(was, now).length && Math.abs(was.getBoundingClientRect().height - now.getBoundingClientRect().height) < 1) add("kept", now, { name: words(now) || "One" }); }
     const one = (item) => (item.name ? (item.now && parts.has(item.now) ? item.name + (noun ? " " + noun : "") : "“" + item.name + "”") : "");
     const called = (list) => { const names = [...new Set(list.map(one))]; return names[0] + (names.length > 1 ? " and " + (names.length - 1) + " more" : ""); };
     const row = (property, before, after) => ({ property, before: String(before), after: String(after) }), only = (property) => ({ property });
@@ -100,7 +101,18 @@
       fewer: (list) => ["Each row", [row("Height", list[0].m, list[0].n), row("Rows in view", list[0].x, list[0].y)]], kept: (list) => [called(list), [only("Same as before")]],
       lines: (list) => [called(list), [row("Lines", list[0].m, list[0].n)]], rows: (list) => ["Each row", [row("Height", list[0].m, list[0].n)]], taller: (list) => ["Whole page", [row("Height", list[0].m, list[0].n)]],
     };
-    return [...found].map(([kind, list]) => ({ kind, needsALook: RANK[kind] <= 3, rank: RANK[kind], name: callout[kind](list)[0], rows: callout[kind](list)[1], about: list.filter((item) => item.now).map(({ was, now }) => ({ was, now })) })).sort((a, b) => a.rank - b.rank);
+    return [...found].map(([kind, list]) => ({ kind, needsALook: RANK[kind] <= 3, rank: RANK[kind], name: callout[kind](list)[0], rows: callout[kind](list)[1], ...(kind === "cut" ? { by: Math.max(...list.map((item) => item.by)) } : {}), about: list.filter((item) => item.now).map(({ was, now }) => ({ was, now })) })).sort((a, b) => a.rank - b.rank);
   }
-  return { effects, pairUp };
+  // A changed word that is a fact (a number, a time, a price, a not), and words that fell under what can be read.
+  const FACT = /[0-9$€£¥%]|^(am|pm|a\.m\.|p\.m\.|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|double|twice|once|not|no|never|only|free|must|may|cannot|can.t|won.t|don.t|before|after|until|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)$/i;
+  function secondLook(pair) {
+    const out = [];
+    for (const change of pair.changes) {
+      if (change.consequence) continue; const [was, now] = [pair.recorded.before.elements.get(change.beforeId), pair.recorded.after.elements.get(change.afterId)]; if (!was || !now || !was.isConnected || !now.isConnected) continue;
+      if (change.words && [...change.words.removed, ...change.words.added].some((run) => run.split(/\s+/).some((word) => FACT.test(word.replace(/^[(“"']+|[.,;:!?)”"']+$/g, ""))))) out.push({ n: change.n, what: words(now), why: "A fact changed in the words", from: change.words.removed.join(", "), to: change.words.added.join(", ") });
+      for (const node of [now, ...now.querySelectorAll("*")].filter(ownText)) { const twin = node === now ? was : null; if (!twin) continue; const [x, y] = [reads(twin), reads(node)], style = node.ownerDocument.defaultView.getComputedStyle(node), need = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontSize) >= 18.6 && Number(style.fontWeight) >= 700) ? 3 : 4.5; if (x && y && y < need && y < x - 0.05) out.push({ n: change.n, what: words(node), why: "Harder to read: needs " + need + " to 1 against what is behind it", from: x.toFixed(1), to: y.toFixed(1) }); }
+    }
+    return out;
+  }
+  return { effects, pairUp, secondLook };
   })();

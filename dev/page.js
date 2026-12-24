@@ -22,7 +22,7 @@
   const tagOf = (node) => "<" + node.tagName.toLowerCase() + [...node.attributes].filter(({ name }) => name !== "style").map(({ name, value }) => " " + name + (value ? '="' + value + '"' : "")).join("") + ">";
   const fail = (node, why) => { wrong.push(tagOf(node) + " " + why); return null; };
   const ALLOWED = {
-    "diff-version": ["id", "src", "from", "width", "height"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height"],
+    "diff-version": ["id", "src", "from", "width", "height"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
     "diff-callouts": ["on", "show", "only", "except", "component", "closeups"], "diff-callout": ["on", "about", "name", "show", "closeup"],
     "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to"],
   };
@@ -62,7 +62,7 @@
   const heightOf = (frame) => {
     const view = frame.contentWindow, inner = view.document, style = view.getComputedStyle(inner.body), end = inner.body.getBoundingClientRect().bottom + (parseFloat(style.marginBottom) || 0);
     if (/hidden|clip/.test(style.overflowY) && style.height !== "auto" && end < frame.offsetHeight) return Math.ceil(end);
-    let low = 0; for (const node of all("*", inner.body)) { const box = node.getBoundingClientRect(); if (box.width > 0 && box.height > 0 && view.getComputedStyle(node).position !== "fixed") low = Math.max(low, box.bottom); }
+    let low = 0; for (const node of all("*", inner.body)) { const box = node.getBoundingClientRect(); if (box.width <= 0 || box.height <= 0 || view.getComputedStyle(node).position === "fixed") continue; let bottom = box.bottom; for (let up = node.parentElement; up && up !== inner.body; up = up.parentElement) if (/hidden|clip|auto|scroll/.test(view.getComputedStyle(up).overflowY)) bottom = Math.min(bottom, up.getBoundingClientRect().bottom); low = Math.max(low, bottom); }
     return Math.ceil(Math.max(20, end < frame.offsetHeight - 1 || end <= low + 60 ? Math.max(end, low) : low + 24));
   };
   const load = async (frame, html) => {
@@ -70,7 +70,7 @@
     frame.srcdoc = html; await ready; await DiffAnything.settle(frame.contentWindow);
   };
   const open = async (id, into, alone) => {
-    const version = versions.get(id), frame = element("iframe"); frame.tabIndex = -1; frame.title = id; frame.style.width = version.width + "px"; frame.style.height = (version.height || 640) + "px"; into.append(frame);
+    const version = versions.get(id), frame = element("iframe"); frame.tabIndex = -1; frame.title = id; frame.style.border = "0"; frame.style.width = version.width + "px"; frame.style.height = (version.height || 640) + "px"; into.append(frame);
     let html = version.html; await load(frame, html);
     if (alone) {
       const node = frame.contentWindow.document.querySelector(alone);
@@ -81,12 +81,16 @@
     }
     const wide = frame.contentWindow.document.documentElement.scrollWidth; if (wide > version.width + 1) problems.push("Version " + id + " is " + wide + " wide and is shown at " + version.width + ", so its right side is cut off.");
     frame.fullHeight = heightOf(frame); if (!version.height) { frame.style.height = frame.fullHeight + "px"; await DiffAnything.settle(frame.contentWindow); }
+    if (!alone) version.size = { width: version.width, height: Math.min(frame.fullHeight, frame.offsetHeight) };
     return { frame, html };
   };
   const compare = async ({ before, after }, own, side, alone) => {
     const opened = { before: side === "before" ? own : await open(before, bench, alone), after: side === "after" ? own : await open(after, bench, alone) }, frames = { before: opened.before.frame, after: opened.after.frame };
     const [b, a] = [frames.before.contentWindow, frames.after.contentWindow], recorded = { before: DiffAnything.record(b), after: DiffAnything.record(a) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: a.innerWidth, height: a.innerHeight });
+    const both = { before: new Set(), after: new Set() }; try { for (const [was, now] of pairUp({ frames, recorded })) if (was.outerHTML === now.outerHTML) { both.before.add(was); both.after.add(now); } } catch (error) {}
+    const same = new Set(result.changes.filter((change) => (change.kind === "removed" && both.before.has(recorded.before.elements.get(change.beforeId))) || (change.kind === "added" && both.after.has(recorded.after.elements.get(change.afterId)))).map((change) => change.n));
+    if (same.size) { result.changes = result.changes.filter((change) => !same.has(change.n)); result.notes = result.notes.map((note) => ({ ...note, changes: note.changes.filter((n) => !same.has(n)) })).filter((note) => note.changes.length); result.total = result.changes.filter((change) => !change.consequence).length; }
     calm(result, recorded);
     for (const note of result.notes) if (note.calm && note.calm.lead === "Reworded") note.reworded = true;
     // A value shared by many is a note called after the property, with none on its row.
@@ -229,6 +233,12 @@
     return node;
   };
   const measuredOn = (pair, tag, about, show) => {
+    const size = show && /^\s*(height|width)\s*$/i.exec(show);
+    if (size) {
+      const axis = size[1].toLowerCase(), [was, now] = ["before", "after"].map((side) => query(tag, pair.frames[side].contentWindow.document, about)); if (!was || !now) return null; if (!was.length || !now.length) return fail(tag, "matches nothing in " + (was.length ? pair.after : pair.before) + ".");
+      const [before, after] = [was[0], now[0]].map((node) => String(Math.round(node.getBoundingClientRect()[axis]))); if (before === after) return fail(tag, "asks for " + show + ", which is " + before + " on both.");
+      const change = pair.changes.find((one) => nodeOf(pair, one, "after") === now[0]) || { n: -1, details: [] }, property = axis[0].toUpperCase() + axis.slice(1); return { change, details: [{ property, before, after }], found: [change] };
+    }
     const found = changesOn(pair, tag, about); if (!found) return null; if (!found.length) return fail(tag, "is about something that did not change.");
     const want = wanted(show); if (!want) return { change: found[0], details: found[0].details.filter((detail) => !detail.follows), found };
     for (const change of found) { const details = change.details.filter((detail) => want.includes(tidy(detail.property)) || (want.includes("words") && detail.property === "Text")); if (details.length) return { change, details, found }; }
@@ -237,7 +247,10 @@
   // Every comparison a value or a close-up needs, made together.
   { const before = wrong.length, needed = all("diff-value:not([from]):not([to]), diff-closeup").map((node) => pairOf(node)).filter((which) => which && which.against); wrong.length = before; await Promise.all(needed.map(known)); }
   for (const node of all("diff-value")) {
-    if (node.hasAttribute("from") || node.hasAttribute("to")) continue;
+    if (node.hasAttribute("from") || node.hasAttribute("to")) {
+      if (node.closest("diff-callout")) continue;
+      const label = node.textContent.trim(), [from, to] = ["from", "to"].map((name) => node.getAttribute(name) || "none"); node.textContent = label ? label + " " : ""; node.append(from, element("span", "arrow", "→"), to); claimed.push({ about: label || node.parentElement.textContent.trim().slice(0, 40), value: label, from, to }); continue;
+    }
     if (!node.getAttribute("about")) { fail(node, "needs `about`, a CSS selector, or `from` and `to` for a value of your own."); continue; }
     const which = pairOf(node); if (!which) continue; if (!which.against) { fail(node, "has nothing to compare " + which.of + " with."); continue; }
     const pair = await known(which), found = measuredOn(pair, node, node.getAttribute("about"), node.getAttribute("show")); if (!found) continue; meetPair(pair);
@@ -264,7 +277,7 @@
     const phrased = about.map((note) => { let at = 0; return note.rows.map((row) => ({ row, phrase: row.text ? null : (note.calm && note.calm.phrases[at++]) || row.property })); }).flat();
     return { ...about[0], calm: { ...about[0].calm, lead: "Changed", phrases: phrased.filter(({ row }) => !row.text).map(({ phrase }) => phrase) }, rows: phrased.map(({ row }) => row), changes: [change.n], reworded: about.every((note) => note.reworded), of: about };
   };
-  const byHand = new Map();
+  const byHand = new Map(), onBroke = [];
   for (const node of all("diff-callout")) {
     const view = viewFor(node); if (!view) continue; const column = node.parentElement.closest("diff-callouts"), about = node.getAttribute("about"); if (!about) { fail(node, "needs `about`, a CSS selector for what it points at in " + view.of + "."); continue; }
     const inner = view.frame.contentWindow.document, matched = query(node, inner, about); if (!matched) continue; if (!matched.length) { fail(node, "is about “" + about + "”, which matches nothing in " + view.of + "."); continue; }
@@ -272,6 +285,8 @@
     const words = [...node.childNodes].filter((child) => child.nodeType === 1 || child.textContent.trim()), show = node.getAttribute("show"), none = show === "none", pair = view.pair;
     const found = pair && !none ? (changesOn(pair, node, about) || []) : [], want = wanted(show); let change = found[0] || null, note = change && noteOn(pair, change);
     if (want && !none) { const hit = measuredOn(pair, node, about, show); if (!hit) continue; change = hit.change; note = noteOn(pair, change); }
+    // In a column of what broke, it names and explains the finding on that thing.
+    if (column && column.getAttribute("show") === "broke") { onBroke.push({ node, view, column, matched, words, name: node.getAttribute("name"), used: false }); continue; }
     if (!change && !words.length && !given.length && !node.getAttribute("name")) { fail(node, "is about something that did not change, so it needs words of its own."); continue; }
     // What was measured there stays, whatever is written: words add to it.
     const texts = change && note && change.details.some((detail) => detail.property === "Text") && !note.rows.some((row) => row.text) ? [{ property: "Text", text: true, before: "…", after: "…" }] : [];
@@ -295,10 +310,12 @@
     if (show === "broke") {
       const component = node.getAttribute("component"); if (component && !query(node, inner, component)) continue;
       const facts = effects(pair, component, component && changedSomewhere(component));
-      broke.push({ view: view.id || view.of, version: view.of, needsALook: facts.some((fact) => fact.needsALook), found: facts.map(({ kind, name, rows, needsALook, about }) => ({ kind, name, count: Math.max(1, about.length), needsALook, ...(rows[0].before !== undefined ? { values: rows.map((row) => row.property + " " + row.before + " → " + row.after) } : {}) })) });
+      broke.push({ view: view.id || view.of, version: view.of, needsALook: facts.some((fact) => fact.needsALook), found: facts.map(({ kind, name, rows, needsALook, about, by }) => ({ kind, name, ...(by ? { tooLongBy: by } : {}), count: Math.max(1, about.length), needsALook, ...(rows[0].before !== undefined ? { values: rows.map((row) => row.property + " " + row.before + " → " + row.after) } : {}) })) });
       // Where only part of a place is shown, it is the part where something broke, on both sides.
       const worst = facts.find((fact) => fact.needsALook && fact.about.length); if (worst && !view.node.hasAttribute("crop")) { const { was, now } = worst.about[0]; const twins = views.filter((other) => other !== view && other.side === "before" && other.pair && keyOf(other.pair) === keyOf(pair) && !other.node.hasAttribute("crop") && was).map((other) => [other, nodeAt(other.frame, pathTo(was))]).filter(([, node]) => node), both = [[view, now], ...twins]; if (both.some(([one, node]) => !inViewNode(one, node))) for (const [one, node] of both) lookAt(one, node); }
-      for (const fact of facts.filter((fact) => fact.needsALook)) { const about = fact.about.find((one) => allowed(one.now)); if (!about) continue; const made = element("diff-callout"); node.append(made); place(made, view, node, about.now, { kind: "changed", calm: { lead: "Changed", where: fact.name, phrases: fact.rows.map((row) => row.property) }, rows: fact.rows }); }
+      for (const fact of facts.filter((fact) => fact.needsALook)) { const about = fact.about.find((one) => allowed(one.now)); if (!about) continue; const mine = onBroke.find((one) => one.column === node && !one.used && one.matched.some((node) => fact.about.some(({ now }) => now === node || now.contains(node) || node.contains(now)))), made = mine ? mine.node : element("diff-callout"); if (mine) { mine.used = true; made.textContent = ""; } node.append(made);
+        const inside = place(made, view, node, about.now, { kind: "changed", calm: { lead: "Changed", where: (mine && mine.name) || fact.name, phrases: fact.rows.map((row) => row.property) }, rows: fact.rows }); if (mine && mine.words.length) { const say = element("div", "note-say"); say.append(...mine.words); inside.append(say); } }
+      for (const one of onBroke.filter((one) => one.column === node && !one.used)) fail(one.node, "is in a column of what broke, and nothing broke there. " + (facts.length ? "What did: " + facts.map((fact) => fact.name).join(", ") + "." : "Nothing did on this view."));
       continue;
     }
     for (const note of pair.result.notes) {
@@ -386,6 +403,8 @@
   }
 
   // ---- what a reader should know that the page does not say, and what is wrong with how it came out
+  // What is worth a second look before this is sent: a fact in the words that changed, and words that got hard to read.
+  const check = [...seenPairs.values()].flatMap((pair) => secondLook(pair).map((one) => ({ before: pair.before, after: pair.after, ...one })));
   const notShown = [], plainValue = (value) => String(value).replace(/([0-9])px\b/g, "$1");
   for (const pair of seenPairs.values()) for (const note of pair.result.notes) {
     const rows = note.rows.length ? note.rows.filter((row) => !note.changes.some((n) => told(pair, n, row.text ? "Text" : row.property))) : note.changes.some((n) => told(pair, n, true) || (note.reworded && told(pair, n, "Text"))) ? [] : [{ property: note.calm ? note.calm.lead : note.kind }];
@@ -406,7 +425,7 @@
   const page = { width: Math.ceil(document.body.getBoundingClientRect().right), height: Math.ceil(Math.max(document.body.getBoundingClientRect().bottom, root.getBoundingClientRect().height)) };
   for (const [what, node] of solid) { const box = node.getBoundingClientRect(); if (box.right > page.width + 1 || box.left < -1) problems.push(what + " runs off the page, which is " + page.width + " wide."); }
   const data = { comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest) })),
-    ...(broke.length ? { broke } : {}), notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
+    sizes: Object.fromEntries([...versions.values()].filter((version) => version.size).map((version) => [version.id, version.size])), ...(broke.length ? { broke } : {}), check, notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
   const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(element("script"), { type: "application/json", id: "diff-anything-result" })); window.diffAnythingResult = data; out.textContent = JSON.stringify(data, null, 2).replace(/<\//g, "<\\/");
   root.dataset.diffAnythingPage = page.width + "x" + page.height; root.dataset.diffAnything = "ready";
   };

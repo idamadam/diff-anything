@@ -49,7 +49,7 @@ Each change is said once, in the place that shows it best, with its exact values
 
 ### Choose between directions
 
-![Today's booking sheet beside two new directions. Under each direction are the values that differ, with the chosen time enlarged](examples/directions.png)
+![Today's booking sheet beside two new directions. A table under them lines up what differs: the chosen time, the button, the spacing, the appointment and the height](examples/directions.png)
 
 ### Change a component, see what it broke
 
@@ -67,7 +67,7 @@ The numbers in the text are measured, not typed.
 
 ![The new pricing plan on deep blue, with every change named beside it and the old words struck through](examples/one-picture.png)
 
-A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention, so it can tell you.
+A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention, so it can tell you. It also points out what's easy to miss, like a 6 pm that became 6 am in a restyle, or text that got too faint to read.
 
 ## Add to a before and after
 

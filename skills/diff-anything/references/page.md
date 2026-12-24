@@ -27,7 +27,7 @@ The thing at one moment. Not shown by itself. One to a line.
   `<script type="text/plain">` inside the tag, with `</script>` written
   `<\/script>`.
 - `width` is how wide it is rendered. `height` is for a thing that is as tall
-  as its window, or a list that is cut off: leave it out otherwise.
+  as its window: leave it out otherwise.
 - **What it is compared with:** the first version on the page, unless `from`
   names another. For steps in a row give each the one before it. For many
   places, give each "after" its own "before".
@@ -49,6 +49,8 @@ Shows a version, compared and marked.
   the same crop and they come out the same size. Add `alone` to hide everything
   but the thing itself.
 - `height` shows no more than that much of a long one.
+- `frame="none"` takes away the border and shadow, when they would look like
+  part of the design.
 - `against` compares it with a version of your choice, `none` with nothing.
 
 ## diff-callouts and diff-callout
@@ -65,7 +67,8 @@ with its place. Under or over a view they stay where you put them.
 
 - `only=".card, .price"` and `except="..."` pick by selector.
 - `show="broke"` shows what the change did to the things around it instead.
-  `component=".btn"` says what was changed on purpose. See below.
+  `component=".btn"` says what was changed on purpose. A `diff-callout` inside
+  renames or explains what was found on the thing it is about. See below.
 - `show="written"` shows only the callouts you put inside.
 - 330 pixels wide or more leaves room for close-ups of changed shapes.
   `closeups="all"` or `"none"` says it outright.
@@ -85,8 +88,8 @@ and nothing is said twice:
 - `closeup` puts a close-up with it.
 - It can stand anywhere by itself with `on`, not only in a column.
 - For a fact you worked out yourself, put
-  `<diff-value from="7.1" to="4.6">Contrast</diff-value>` inside. The data
-  lists it under `notMeasured`: be sure of it.
+  `<diff-value from="7.1" to="4.6">Contrast</diff-value>` inside, or in any
+  sentence. The data lists it under `notMeasured`: be sure of it.
 
 ## diff-closeup
 
@@ -111,6 +114,10 @@ One measured change, in a line of text.
 
 It gives 12 → 17, two swatches for a colour, or the words themselves, struck
 and underlined. Use it instead of typing a number: it cannot be wrong.
+`show="Height"` and `show="Width"` give how large anything is drawn, even where
+nobody wrote that size down. When choosing between designs that is often what
+one costs. It prints no unit and no name, so write those round it: "16 → 18 px
+type".
 
 ## What a change broke
 
@@ -127,6 +134,9 @@ and underlined. Use it instead of typing a number: it cannot be wrong.
 | `drops` | Something beside it moved to a line of its own |
 | `kept` | It is the component and nothing about it changed: a local style wins |
 
+`kept` is a question, not a fault: ask whether it was meant to stay. `cut`
+gives `tooLongBy` in pixels, for whoever fixes it.
+
 `lines`, `rows` and `taller` are in the data and not drawn: other text that
 wraps, rows that grew with room to spare, a page that got longer.
 
@@ -135,6 +145,9 @@ is saved that way. A place with nothing found can still be ugly.
 
 ## The data
 
+- `check`: a fact that changed inside the words, and words that became hard to
+  read. Read it first.
+- `sizes`: how large each version is.
 - `notShown`: every change the page does not say anywhere, with its values.
   Read it for anything the reader needs or that nobody meant. What only follows
   from another change can stay there.
@@ -165,7 +178,7 @@ The kit's style comes first, so yours wins. These are the names it reads:
 ```
 
 `.note-title`, `.note` and `.note-say` are a callout's name, values and words.
-The kit also uses the classes `pair`, `value`, `prop`, `arrow`, `swatch`,
-`words`, `window`, `pane`, `marks` and `shell`: give yours other names.
+The kit's own styles only reach inside its tags, so your classes can have any
+name.
 On a dark page set `--added` and `--removed` lighter, and look at the picture.
 A project's `diff-theme.json` is used too.
