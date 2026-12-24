@@ -120,7 +120,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. It has been tested on a Mac with Chrome and WebKit; Linux and the other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the parts have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 
@@ -157,7 +157,7 @@ gh skill install idamadam/diff-anything diff-anything
 
 Made by [Idam Adam](https://idamadam.com). The diff engine comes from [Critter](https://critter.sh), a tool for browsing and comparing versions of a UI while you design with coding agents.
 
-The typefaces in the examples are open source, from [Google Fonts](https://fonts.google.com): Schibsted Grotesk, Onest, Hanken Grotesk, Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk and Sofia Sans.
+The typefaces in the examples are open source, from [Google Fonts](https://fonts.google.com): Schibsted Grotesk, Onest, Hanken Grotesk, Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk, Sofia Sans, Literata, Rethink Sans and Instrument Sans.
 
 To change the skill, start with [`dev/README.md`](dev/README.md).
 

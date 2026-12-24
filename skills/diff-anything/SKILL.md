@@ -244,8 +244,9 @@ no visible difference. `references/data.md` has every field, and
 - **2,500 elements per side.** Past that, `truncated` is true in the data.
 - **A whole page is shown small.** A small change on it cannot be seen in
   the picture, only read in its annotation. Compare the changed region.
-- **Tested in Chrome and in macOS's own WebKit, on a Mac.** Safari itself,
-  Firefox, Edge, Brave, Linux and Windows are untested: look at the picture
-  before relying on it there.
+- **`compare.sh` is tested in Chrome on a Mac and on Linux, and in macOS's own
+  WebKit.** Pages of your own are tested in Chrome on Linux only. Safari itself,
+  Firefox, Edge, Brave and Windows are untested. Look at the picture before
+  relying on it.
 
 `references/limits.md` has the finer ones.
