@@ -57,7 +57,8 @@ Shows a version, compared and marked.
 - `width` is how wide it is drawn. It is scaled, not laid out again.
 - `crop=".price"` shows that part, with `pad` pixels round it. Give both sides
   the same crop and they come out the same size. Add `alone` to hide everything
-  but the thing itself.
+  but the thing itself. `crop="40, 120, 300, 90"` shows an area instead: left,
+  top, width and height, in the picture's own pixels or the page's.
 - `height` shows no more than that much of a long one.
 - `frame="none"` takes away the border and shadow, when they would look like
   part of the design.

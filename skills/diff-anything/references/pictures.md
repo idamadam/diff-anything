@@ -34,7 +34,8 @@ printed on the page. `changes` is a list, and each has:
 
 What moved or went gets a dashed line round where it was, in its close-up.
 Something new is shown with what stands round it, before and after, so it is clear
-where it went in. Something larger than its close-up would be gets none.
+where it went in. Something so large that a close-up would only shrink it gets none, and
+`closeUpsNotShown` in the data says which.
 
 For somebody who has to find each spot, crop both sides to it by its name, with as
 much round it as you like, and put a box on it. As many as you want, anywhere on
@@ -47,7 +48,8 @@ the page, with your own words between:
 ```
 
 The last is the whole picture with a box round every place in the file.
-`box="The arm"` picks one. If a box is too tight, make its place larger in the
+`box="The arm"` picks one. To show an area that is not in the file, crop to it:
+`crop="620, 90, 180, 80"`, left, top, width and height in the picture's pixels. If a box is too tight, make its place larger in the
 file.
 
 If something gone would now be somewhere else, because the rest shifted, give

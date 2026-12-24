@@ -42,7 +42,7 @@
   for (const version of versions.values()) {
     const picture = /^<img src="([^"]+)"[^>]*>/.exec(version.html); if (!picture) continue;
     const image = new Image(); if (!(await new Promise((done) => { image.onload = () => done(true); image.onerror = () => done(false); image.src = picture[1]; }))) { fail(version.node, "is a picture that could not be opened."); continue; }
-    if (!version.node.hasAttribute("width")) version.width = image.naturalWidth; version.picture = { src: picture[1], wide: image.naturalWidth, high: image.naturalHeight, scale: version.width / image.naturalWidth, height: image.naturalHeight * version.width / image.naturalWidth };
+    if (!version.node.hasAttribute("width")) version.width = image.naturalWidth; version.picture = { src: picture[1], wide: image.naturalWidth, high: image.naturalHeight, scale: version.width / image.naturalWidth, height: image.naturalHeight * version.width / image.naturalWidth }; version.html += "<style>html,body{margin:0;position:relative}body>img:first-child{display:block;width:100%}.given{position:absolute;pointer-events:none}</style>";
   }
   // The kind of a change is worked out from its places, so there is no word to guess. A word that is given anyway is
   // taken for what it means.
@@ -78,7 +78,7 @@
       return { n: index + 1, kind, name: String(change.name || ""), comment: change.comment ? String(change.comment) : "", then: then || now, now: now || then, details };
     }).filter(Boolean);
     givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") });
-    for (const [one, key] of [[was, "then"], [version, "now"]]) one.html += "<style>html,body{margin:0;position:relative}body>img:first-child{display:block;width:100%}.given{position:absolute;pointer-events:none}</style>" + version.given.map((change) => { const [x, y, w, h] = change[key]; return '<i class="given" id="change-' + version.id + "-" + change.n + '" data-name="' + change.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + 'px"></i>'; }).join("");
+    for (const [one, key] of [[was, "then"], [version, "now"]]) one.html += version.given.map((change) => { const [x, y, w, h] = change[key]; return '<i class="given" id="change-' + version.id + "-" + change.n + '" data-name="' + change.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + 'px"></i>'; }).join("");
   }
   const ids = [...versions.keys()], listed = () => (ids.length ? "The versions are " + ids.join(", ") + "." : "The page has no versions.");
   for (const version of versions.values()) if (version.from && !versions.has(version.from)) fail(version.node, "comes from a version that is not here. " + listed());
@@ -237,7 +237,7 @@
   // All at once: a page can hold many. They keep the order they are written in.
   const drawView = async (node) => {
     const which = pairOf(node); if (!which) return;
-    const crop = node.getAttribute("crop"), alone = node.hasAttribute("alone") ? crop : null; if (node.hasAttribute("alone") && !crop) { fail(node, "needs `crop` to say what is shown alone."); return; }
+    const crop = node.getAttribute("crop"), alone = node.hasAttribute("alone") ? crop : null; if (node.hasAttribute("alone") && !/[a-z.#\[*]/i.test(crop || "")) { fail(node, "needs `crop` with a selector to say what is shown alone."); return; }
     const marks = (node.getAttribute("marks") || "words").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "together", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, together, space and none.");
     const shell = element("div", "shell"); node.append(shell);
     const own = await open(which.of, shell, alone), frame = own.frame, side = which.of === which.before ? "before" : "after";
@@ -247,7 +247,14 @@
     if (together) { for (const [n, property] of weave(pair)) tell(pair, n, property); frame.style.height = "10px"; frame.fullHeight = heightOf(frame); frame.style.height = (versions.get(which.of).height || frame.fullHeight) + "px"; await DiffAnything.settle(frame.contentWindow); if (!marks.includes("words")) marks.push("words"); }
     // A part of it: the same size of window on both sides, so the two can be compared, round where the thing is on each.
     const inner = frame.contentWindow.document, frameWidth = frame.offsetWidth, full = Math.min(frame.fullHeight, frame.offsetHeight); let box = { x: 0, y: 0, width: frameWidth, height: full }, scale = (numberOf(node, "width") || frameWidth) / frameWidth;
-    if (crop) {
+    // An area as four numbers, in the picture's own pixels, or the page's.
+    const area = crop && /^\s*-?[\d.]+(\s*,\s*-?[\d.]+){3}\s*$/.test(crop) ? crop.split(",").map(Number) : null;
+    if (area) {
+      const { picture } = versions.get(which.of), [x, y, w, h] = area.map((value) => value * (picture ? picture.scale : 1)), pad = Number(node.getAttribute("pad")) || 0;
+      if (!(w > 0 && h > 0) || x >= frameWidth || y >= full || x + w <= 0 || y + h <= 0) { fail(node, "crops to an area that is not on " + which.of + ". It is left, top, width, height, and " + which.of + " is " + (picture ? picture.wide + " by " + picture.high : frameWidth + " by " + full) + "."); return; }
+      const [l, t] = [Math.max(0, x - pad), Math.max(0, y - pad)]; box = { x: l, y: t, width: Math.min(frameWidth, x + w + pad) - l, height: Math.min(full, y + h + pad) - t }; scale = (numberOf(node, "width") || box.width) / box.width;
+    }
+    else if (crop) {
       const found = query(node, inner, crop); if (!found) return; if (!found.length) { fail(node, "crops to “" + crop + "”, which matches nothing in " + which.of + "."); return; }
       const mine = found[0].getBoundingClientRect(), twin = pair && pair.frames[side === "before" ? "after" : "before"].contentWindow.document.querySelector(crop), theirs = twin ? twin.getBoundingClientRect() : mine, pad = node.hasAttribute("pad") ? Number(node.getAttribute("pad")) || 0 : alone ? 18 : 16;
       const [w, h] = [Math.max(mine.width, theirs.width) + pad * 2, Math.max(mine.height, theirs.height) + pad * 2], width = numberOf(node, "width") || w; scale = Math.min(width / w, alone ? 2 : 1.5);
@@ -375,16 +382,16 @@
   const callouts = [], viewFor = (node) => { const id = node.getAttribute("on") || (node.parentElement.closest("diff-callouts") && node.parentElement.closest("diff-callouts").getAttribute("on")); if (!id) return fail(node, "needs `on`, the id of a diff-view."); const at = document.getElementById(id); if (!at || !at.matches("diff-view")) return fail(node, "is on “" + id + "”, which is not the id of a diff-view."); return at.view || null; };
   const copyRows = (pair, node, note) => { let at = 0; const rows = note.rows.filter((row) => row.text); for (const line of all(".note-row.copy", node)) { const change = note.changes.map((n) => pair.byNumber.get(n)).filter((one) => one && one.details.some((detail) => detail.property === "Text"))[at++]; if (change) line.replaceChildren(wordsOf(pair, change)); } if (note.reworded && rows.length) all(".note-detail > span", node).forEach((one) => one.remove()); };
   // The same spot on two pictures, enlarged alike. What moved or went leaves a dashed line round where it was.
-  const pictured = (pair, n, room, least) => {
+  const tooLarge = [], pictured = (pair, n, room, least) => {
     const change = versions.get(pair.after).given.find((one) => one.n === n), sides = [["before", change.then, pair.before], ["after", change.now, pair.after]].map(([side, at, id]) => { const { picture, width } = versions.get(id); return picture ? { side, id, picture, width, at } : null; }); if (sides.some((side) => !side)) return null;
     const far = change.kind === "moved" && Math.abs(sides[0].at[0] - sides[1].at[0]) + Math.abs(sides[0].at[1] - sides[1].at[1]) < Math.max(...sides.map(({ at }) => Math.max(at[2], at[3]))) * 5, both = [Math.min(sides[0].at[0], sides[1].at[0]), Math.min(sides[0].at[1], sides[1].at[1])], reach = [Math.max(...sides.map(({ at }) => at[0] + at[2])), Math.max(...sides.map(({ at }) => at[1] + at[3]))];
     if (far) for (const side of sides) side.look = [both[0], both[1], reach[0] - both[0], reach[1] - both[1]];
     // Something new has nothing to show on the before but the place it went into, and that only means something with
     // what stands round it. The same the other way for something gone.
-    const only = change.kind === "new" || change.kind === "gone"; if (only) for (const side of sides) { const [x, y, width, height] = side.at, above = Math.max(30, height * 1.7), below = Math.max(16, height * 0.9), beside = Math.max(12, width * 0.12); side.look = [x - beside, y - above, width + beside * 2, height + above + below]; }
+    const only = change.kind === "new" || change.kind === "gone"; if (only) for (const side of sides) { const [x, y, width, height] = side.at, above = Math.max(30, Math.min(60, height * 1.7)), below = Math.max(16, Math.min(40, height * 0.9)), beside = Math.max(12, Math.min(40, width * 0.12)); side.look = [x - beside, y - above, width + beside * 2, height + above + below]; }
     const [w, h] = [2, 3].map((index) => Math.max(...sides.map((side) => (side.look || side.at)[index]))), stacked = w > h * 2.6, wide = stacked ? room : (room - 1) / 2, tall = only && stacked ? Math.max(56, Math.min(150, wide * h / w)) : stacked ? Math.max(40, Math.min(84, wide * h / w * 1.9)) : Math.max(72, Math.min(116, wide * 0.8)), zoom = only ? Math.min(wide / w, tall / h, 3) : Math.min(wide / (w * 1.3), tall / (h * 1.45), 4);
-    // Smaller than it is on the picture beside it, it is no close-up.
-    if (least && zoom < least) return null;
+    // Much smaller than it is on the picture beside it, it is no close-up. That one was left out is said in the data.
+    if (least && zoom < least * 0.55) { tooLarge.push(change.name); return null; }
     const node = element("div", "window given-window" + (stacked ? " stacked" : "")); node.style.cssText = "display:grid;gap:1px;width:" + room + "px;" + (stacked ? "" : "grid-template-columns:1fr 1fr;") + "background:var(--rule);overflow:hidden";
     for (const side of sides) {
       const [x, y, width, height] = side.look || side.at, pane = element("div"), fit = (middle, seen, whole) => (seen >= whole ? (whole - seen) / 2 : Math.max(0, Math.min(whole - seen, middle - seen / 2))), left = fit(x + width / 2, wide / zoom, side.width), top = fit(y + height / 2, tall / zoom, side.picture.height);
@@ -568,7 +575,7 @@
   for (let i = 0; i < solid.length; i += 1) for (let j = i + 1; j < solid.length; j += 1) { const [a, b] = [solid[i][1], solid[j][1]]; if (a.contains(b) || b.contains(a)) continue; const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()]; if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) problems.push(solid[i][0] + " runs into " + solid[j][0].replace(/^The/, "the") + "."); }
   const page = { width: Math.ceil(document.body.getBoundingClientRect().right), height: Math.ceil(Math.max(document.body.getBoundingClientRect().bottom, root.getBoundingClientRect().height)) };
   for (const [what, node] of solid) { const box = node.getBoundingClientRect(); if (box.right > page.width + 1 || box.left < -1) problems.push(what + " runs off the page, which is " + page.width + " wide."); }
-  const data = { ...(givenBy.length ? { notMeasuredHere: givenBy } : {}), comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, what, ...rest }) => (what ? { ...rest, kind: what } : rest)) })),
+  const data = { ...(givenBy.length ? { notMeasuredHere: givenBy } : {}), ...(tooLarge.length ? { closeUpsNotShown: tooLarge.map((name) => ({ name, why: "It is so large that a close-up would show it smaller than the picture does." })) } : {}), comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, what, ...rest }) => (what ? { ...rest, kind: what } : rest)) })),
     sizes: Object.fromEntries([...versions.values()].filter((version) => version.size).map((version) => [version.id, version.size])), ...(broke.length ? { broke } : {}), check, notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
   const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(element("script"), { type: "application/json", id: "diff-anything-result" })); window.diffAnythingResult = data; out.textContent = JSON.stringify(data, null, 2).replace(/<\//g, "<\\/");
   root.dataset.diffAnythingPage = page.width + "x" + page.height; root.dataset.diffAnything = "ready";
