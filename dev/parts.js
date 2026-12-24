@@ -598,6 +598,16 @@
         const right = Math.max(...row.map((mark) => mark.right));
         return { left: row[0].left, right: right - row[0].left < size.width - 8 ? right : Math.min(row[0].right, row[0].left + size.width - 48), top, height: row[0].height };
       });
+      // Words were only added, or only taken out: the other side is shown at the word they come after.
+      const bare = marked.findIndex((mark) => !mark);
+      if (reworded && bare >= 0 && marked[1 - bare]) {
+        const texts = sides.map(({ own }) => own.textContent.replace(/\s+/g, " ").trim()), first = DiffAnything.wordRuns(texts[0], texts[1])[0], own = sides[bare].own, walker = own.ownerDocument.createTreeWalker(own, 4);
+        let left = first && first.kind === "same" ? first.words.length : 1;
+        for (let text = walker.nextNode(); text && left > 0; text = walker.nextNode()) for (const word of text.data.matchAll(/\S+/g)) {
+          left -= 1; if (left) continue; const range = own.ownerDocument.createRange(); range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length); const box = range.getBoundingClientRect();
+          if (box.width) marked[bare] = { left: box.left, right: box.right, top: box.top, height: box.height }; break;
+        }
+      }
       // A passage of several lines is shown at the line where its words first changed.
       const line = Math.max(0, ...marked.map((mark) => (mark ? mark.height : 0))), lines = stacked && marked.every(Boolean) && sides.some(({ own }) => {
         const range = own.ownerDocument.createRange(); range.selectNodeContents(own);

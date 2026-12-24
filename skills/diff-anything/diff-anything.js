@@ -1463,17 +1463,92 @@ function withoutChaff(a, b, removed, added) {
   return out;
 }
 
+// A comma that came or went with the words round it is not a change to the word it hangs on.
+const bareWord = (word) => word.replace(/[.,;:]+$/, "") || word;
+
+// Where each sentence of a run of words starts and ends. "9 a.m. on Friday" is not two.
+function sentencesOf(words) {
+  const out = [];
+  let from = 0;
+  words.forEach((word, index) => {
+    const next = words[index + 1];
+    if (next !== undefined && (!/[.!?][)”"'’]*$/.test(word) || /^([a-z]\.)+$/i.test(word) || !/^[(“"'‘]*[A-Z0-9$€£]/.test(next))) return;
+    out.push([from, index + 1]);
+    from = index + 1;
+  });
+  return out;
+}
+
+// The words that went and came between two runs of them. Commas only count when nothing else changed.
+function runMarks(a, b) {
+  const loose = [a, b].map((words) => words.map(bareWord).join(" "));
+  const raw = loose[0] === loose[1] ? wordChanges(a.join(" "), b.join(" ")) : wordChanges(loose[0], loose[1]);
+  return { raw, marks: a.length > 2000 || b.length > 2000 ? raw : withoutChaff(a, b, raw.removed, raw.added) };
+}
+
+// Sentences are paired before their words are compared, so that a sentence that was dropped is struck whole, and the
+// words left over from it are not taken for part of the next one.
+function pairSentences(a, b) {
+  const [left, right] = [sentencesOf(a), sentencesOf(b)];
+  if ((left.length < 2 && right.length < 2) || left.length > 200 || right.length > 200) return null;
+  const like = (one, two) => {
+    const [x, y] = [a.slice(...one).map(bareWord), b.slice(...two).map(bareWord)];
+    const gone = wordChanges(x.join(" "), y.join(" ")).removed.length;
+    const share = (x.length - gone) * 2 / (x.length + y.length);
+    return share >= 0.4 ? share : 0;
+  };
+  // Between two as alike as each other, the one in the same place.
+  const score = left.map((one, i) => right.map((two, j) => { const share = like(one, two); return share && share + (i === j ? 0.12 : 0); }));
+  const best = Array.from({ length: left.length + 1 }, () => new Array(right.length + 1).fill(0));
+  for (let i = left.length - 1; i >= 0; i -= 1) for (let j = right.length - 1; j >= 0; j -= 1) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], score[i][j] ? score[i][j] + best[i + 1][j + 1] : 0);
+  const pairs = [];
+  for (let i = 0, j = 0; i < left.length && j < right.length;) {
+    if (score[i][j] && Math.abs(best[i][j] - score[i][j] - best[i + 1][j + 1]) < 1e-9) { pairs.push([left[i], right[j]]); i += 1; j += 1; }
+    else if (best[i + 1][j] >= best[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  return pairs.length ? pairs : null;
+}
+
 function wordMarks(beforeText, afterText) {
   const a = beforeText.split(" ").filter(Boolean);
   const b = afterText.split(" ").filter(Boolean);
-  const raw = wordChanges(a.join(" "), b.join(" "));
-  const { removed, added } = a.length > 2000 || b.length > 2000 ? raw : withoutChaff(a, b, raw.removed, raw.added);
   const longer = Math.max(a.length, b.length);
+  const pairs = longer > 2000 ? null : pairSentences(a, b);
+  let { raw, marks: { removed, added } } = runMarks(a, b);
+  if (pairs) {
+    const [gone, come, rawGone] = [new Set(a.keys()), new Set(b.keys()), new Set(a.keys())];
+    for (const [[a0, a1], [b0, b1]] of pairs) {
+      const inside = runMarks(a.slice(a0, a1), b.slice(b0, b1));
+      const [went, came, rawWent] = [inside.marks.removed, inside.marks.added, inside.raw.removed].map((list) => new Set(list));
+      for (let at = a0; at < a1; at += 1) { if (!went.has(at - a0)) gone.delete(at); if (!rawWent.has(at - a0)) rawGone.delete(at); }
+      for (let at = b0; at < b1; at += 1) if (!came.has(at - b0)) come.delete(at);
+    }
+    [removed, added, raw] = [[...gone], [...come], { ...raw, removed: raw.removed.length < rawGone.size ? raw.removed : [...rawGone] }];
+  }
   // Whether it was rewritten is judged on every word that survived, before the coincidences are taken out.
   const kept = a.length - raw.removed.length;
   const share = Number((kept / Math.max(a.length, 1)).toFixed(2));
   if (longer >= 6 && kept / longer < 0.3) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
   return { a, b, removed, added, rewritten: false, kept: share };
+}
+
+// The same as one text, in reading order: what stayed, what went, what came.
+function wordRuns(beforeText, afterText) {
+  const { a, b, removed, added } = wordMarks(...[beforeText, afterText].map((text) => text.replace(/\s+/g, " ").trim()));
+  const [gone, come] = [new Set(removed), new Set(added)];
+  const runs = [];
+  const push = (kind, word) => { const last = runs[runs.length - 1]; if (last && last.kind === kind) last.words.push(word); else runs.push({ kind, words: [word] }); };
+  if (a.length - gone.size < Math.min(a.length, b.length) * 0.4) return [a.length && { kind: "del", words: a }, b.length && { kind: "ins", words: b }].filter(Boolean);
+  const [starts, begins] = [a, b].map((words) => new Set(sentencesOf(words).map(([from]) => from)));
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    // The end of one sentence comes before the start of the next, whichever of them went.
+    if (gone.has(i) && !(starts.has(i) && come.has(j) && !begins.has(j))) push("del", a[i++]);
+    else if (come.has(j)) push("ins", b[j++]);
+    else if (gone.has(i)) push("del", a[i++]);
+    else { push("same", b[j] ?? a[i]); i += 1; j += 1; }
+  }
+  return runs;
 }
 
 // The colour a word mark is drawn in: the usual red or teal, unless what the words sit on hides it (red on an
@@ -2652,6 +2727,6 @@ async function settle(targetWindow) {
   ]);
 }
 
-globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, notes, settle, clear: clearMarks, palette: PALETTE, tidyValue, colourOf, engine: { matchRecords, diffSemanticRecords } };
+globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, notes, settle, clear: clearMarks, palette: PALETTE, tidyValue, colourOf, wordRuns, engine: { matchRecords, diffSemanticRecords } };
 
 })();

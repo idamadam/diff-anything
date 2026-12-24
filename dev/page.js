@@ -182,14 +182,7 @@
   const wanted = (show) => (show === null || show === undefined ? null : show.split(",").map((name) => tidy(name.trim())).filter(Boolean));
 
   // Two texts as one: what stayed, struck what went, underlined what came. Long ones keep a few words either side.
-  const runsOf = (from, to) => {
-    const [a, b] = [from, to].map((text) => text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean)), grid = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
-    for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) grid[i][j] = a[i] === b[j] ? grid[i + 1][j + 1] + 1 : Math.max(grid[i + 1][j], grid[i][j + 1]);
-    const runs = [], push = (kind, word) => { const last = runs[runs.length - 1]; if (last && last.kind === kind) last.words.push(word); else runs.push({ kind, words: [word] }); };
-    if (grid[0][0] < Math.min(a.length, b.length) * 0.4) { if (a.length) runs.push({ kind: "del", words: a }); if (b.length) runs.push({ kind: "ins", words: b }); }
-    else { let [i, j] = [0, 0]; while (i < a.length || j < b.length) { if (i < a.length && j < b.length && a[i] === b[j]) { push("same", a[i]); i += 1; j += 1; } else if (i < a.length && (j === b.length || grid[i + 1][j] >= grid[i][j + 1])) { push("del", a[i]); i += 1; } else { push("ins", b[j]); j += 1; } } }
-    return runs;
-  };
+  const runsOf = DiffAnything.wordRuns;
   const inWords = (from, to) => {
     const runs = runsOf(from, to), node = element("span", "words");
     runs.forEach(({ kind, words }, at) => {
@@ -650,6 +643,7 @@
       if (item.start && item.start.y !== undefined) { const want = head.top + levelOf(item.node); if (Math.abs(want - start.y) < 9 && want > start.at.top + 2 && want < start.at.bottom - 2) start.y = want; }
       const sign = side === "right" ? 1 : -1, edge = side === "right" ? shell.right : shell.left, near = side === "right" ? item.node.getBoundingClientRect().left : item.node.getBoundingClientRect().right, y = Math.round(start.y) + 0.5, level = Math.round(head.top + levelOf(item.node)) + 0.5;
       const dot = start.open ? (side === "right" ? start.at.right : start.at.left) + sign * 5 : edge + sign * 8, turn = edge + sign * 14, stop = near - sign * 8, run = Math.max(0, sign * (stop - turn) - 2), across = Math.min(Math.abs(level - y), run);
+      item.strain = Math.abs(level - y);
       put(dot, y, "M" + (dot + sign * 3.5) + " " + y + (Math.abs(level - y) < 2 ? "" : "H" + turn + "L" + (turn + sign * across) + " " + level) + "H" + stop);
     } else {
       const down = side === "under" ? 1 : -1, x = Math.round(start.x) + 0.5, end = Math.round(Math.max(words.left + 4, Math.min(words.right - 4, x))) + 0.5, from = start.open ? start.y + down * 5 : (side === "under" ? shell.bottom : shell.top) + down * 8, stop = side === "under" ? head.top - 5 : item.node.getBoundingClientRect().bottom + 5, turn = (side === "under" ? shell.bottom : shell.top) + down * 12;
@@ -672,7 +666,16 @@
   }
   // Too much for a person to take in. Not a fault in the page, so it is said apart from the problems.
   const crowded = [], perView = new Map(); for (const item of callouts) perView.set(item.view, (perView.get(item.view) || 0) + 1);
-  for (const [view, count] of perView) if (count > 8) crowded.push(count + " callouts on the view of " + view.of + ". Past about eight they are hard to follow. Show part of it with `crop`, or make two pages.");
+  const strained = (view) => callouts.filter((item) => item.view === view && item.strain > 70).length, tiny = new Map(); for (const [view, count] of perView) if (count > 14 || (count > 8 && strained(view) > 4)) crowded.push(count + " callouts on the view of " + view.of + ". Past about eight they are hard to follow. Show part of it with `crop`, or make two pages.");
+  for (const view of views) {
+    // How large the words that changed come out, on the page as it is.
+    if (view.pair && !view.pair.given) {
+      const sizes = view.pair.changes.filter((change) => inView(view, change) && !change.consequence).map((change) => nodeOf(view.pair, change, view.side)).filter((node) => [...node.childNodes].some((child) => child.textContent.trim() && (child.nodeType === 3 || (child.dataset && child.dataset.diffWord)))).map((node) => parseFloat(node.ownerDocument.defaultView.getComputedStyle(node).fontSize) * view.scale).sort((one, two) => one - two), middle = sizes[Math.floor(sizes.length / 2)];
+      if (middle < 9) tiny.set(view.of, Math.round(middle));
+    }
+    const far = strained(view); if (far > 4 && (perView.get(view) || 0) <= 8) crowded.push(far + " callouts on the view of " + view.of + " have been pushed far from their places, so their lines tangle. Give each part its own view with `crop`, or say fewer things.");
+  }
+  if (tiny.size) crowded.push("The changed words come out at about " + Math.min(...tiny.values()) + " pixels on the view" + (tiny.size > 1 ? "s" : "") + " of " + [...tiny.keys()].join(" and ") + ", too small to read. Show the part that matters closer with `crop`, or make the view wider.");
   for (const item of callouts) { const rows = all(".note-row", item.node).length; if (rows > 6) crowded.push("“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” lists " + rows + " values. Leave out what only follows from another with `show`."); }
   for (const view of views) if (view.marks.includes("space") && callouts.some((item) => item.view === view && all(".note-row .prop", item.node).some((node) => /^(Padding|Margin|Gap)/.test(node.textContent)))) crowded.push("Space on the view of " + view.of + " is both shaded and listed in a callout. Once is enough.");
   if (views.length > 16) crowded.push(views.length + " views on one page. Show the ones to act on and name the others in a sentence.");

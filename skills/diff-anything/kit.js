@@ -1463,17 +1463,92 @@ function withoutChaff(a, b, removed, added) {
   return out;
 }
 
+// A comma that came or went with the words round it is not a change to the word it hangs on.
+const bareWord = (word) => word.replace(/[.,;:]+$/, "") || word;
+
+// Where each sentence of a run of words starts and ends. "9 a.m. on Friday" is not two.
+function sentencesOf(words) {
+  const out = [];
+  let from = 0;
+  words.forEach((word, index) => {
+    const next = words[index + 1];
+    if (next !== undefined && (!/[.!?][)”"'’]*$/.test(word) || /^([a-z]\.)+$/i.test(word) || !/^[(“"'‘]*[A-Z0-9$€£]/.test(next))) return;
+    out.push([from, index + 1]);
+    from = index + 1;
+  });
+  return out;
+}
+
+// The words that went and came between two runs of them. Commas only count when nothing else changed.
+function runMarks(a, b) {
+  const loose = [a, b].map((words) => words.map(bareWord).join(" "));
+  const raw = loose[0] === loose[1] ? wordChanges(a.join(" "), b.join(" ")) : wordChanges(loose[0], loose[1]);
+  return { raw, marks: a.length > 2000 || b.length > 2000 ? raw : withoutChaff(a, b, raw.removed, raw.added) };
+}
+
+// Sentences are paired before their words are compared, so that a sentence that was dropped is struck whole, and the
+// words left over from it are not taken for part of the next one.
+function pairSentences(a, b) {
+  const [left, right] = [sentencesOf(a), sentencesOf(b)];
+  if ((left.length < 2 && right.length < 2) || left.length > 200 || right.length > 200) return null;
+  const like = (one, two) => {
+    const [x, y] = [a.slice(...one).map(bareWord), b.slice(...two).map(bareWord)];
+    const gone = wordChanges(x.join(" "), y.join(" ")).removed.length;
+    const share = (x.length - gone) * 2 / (x.length + y.length);
+    return share >= 0.4 ? share : 0;
+  };
+  // Between two as alike as each other, the one in the same place.
+  const score = left.map((one, i) => right.map((two, j) => { const share = like(one, two); return share && share + (i === j ? 0.12 : 0); }));
+  const best = Array.from({ length: left.length + 1 }, () => new Array(right.length + 1).fill(0));
+  for (let i = left.length - 1; i >= 0; i -= 1) for (let j = right.length - 1; j >= 0; j -= 1) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], score[i][j] ? score[i][j] + best[i + 1][j + 1] : 0);
+  const pairs = [];
+  for (let i = 0, j = 0; i < left.length && j < right.length;) {
+    if (score[i][j] && Math.abs(best[i][j] - score[i][j] - best[i + 1][j + 1]) < 1e-9) { pairs.push([left[i], right[j]]); i += 1; j += 1; }
+    else if (best[i + 1][j] >= best[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  return pairs.length ? pairs : null;
+}
+
 function wordMarks(beforeText, afterText) {
   const a = beforeText.split(" ").filter(Boolean);
   const b = afterText.split(" ").filter(Boolean);
-  const raw = wordChanges(a.join(" "), b.join(" "));
-  const { removed, added } = a.length > 2000 || b.length > 2000 ? raw : withoutChaff(a, b, raw.removed, raw.added);
   const longer = Math.max(a.length, b.length);
+  const pairs = longer > 2000 ? null : pairSentences(a, b);
+  let { raw, marks: { removed, added } } = runMarks(a, b);
+  if (pairs) {
+    const [gone, come, rawGone] = [new Set(a.keys()), new Set(b.keys()), new Set(a.keys())];
+    for (const [[a0, a1], [b0, b1]] of pairs) {
+      const inside = runMarks(a.slice(a0, a1), b.slice(b0, b1));
+      const [went, came, rawWent] = [inside.marks.removed, inside.marks.added, inside.raw.removed].map((list) => new Set(list));
+      for (let at = a0; at < a1; at += 1) { if (!went.has(at - a0)) gone.delete(at); if (!rawWent.has(at - a0)) rawGone.delete(at); }
+      for (let at = b0; at < b1; at += 1) if (!came.has(at - b0)) come.delete(at);
+    }
+    [removed, added, raw] = [[...gone], [...come], { ...raw, removed: raw.removed.length < rawGone.size ? raw.removed : [...rawGone] }];
+  }
   // Whether it was rewritten is judged on every word that survived, before the coincidences are taken out.
   const kept = a.length - raw.removed.length;
   const share = Number((kept / Math.max(a.length, 1)).toFixed(2));
   if (longer >= 6 && kept / longer < 0.3) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
   return { a, b, removed, added, rewritten: false, kept: share };
+}
+
+// The same as one text, in reading order: what stayed, what went, what came.
+function wordRuns(beforeText, afterText) {
+  const { a, b, removed, added } = wordMarks(...[beforeText, afterText].map((text) => text.replace(/\s+/g, " ").trim()));
+  const [gone, come] = [new Set(removed), new Set(added)];
+  const runs = [];
+  const push = (kind, word) => { const last = runs[runs.length - 1]; if (last && last.kind === kind) last.words.push(word); else runs.push({ kind, words: [word] }); };
+  if (a.length - gone.size < Math.min(a.length, b.length) * 0.4) return [a.length && { kind: "del", words: a }, b.length && { kind: "ins", words: b }].filter(Boolean);
+  const [starts, begins] = [a, b].map((words) => new Set(sentencesOf(words).map(([from]) => from)));
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    // The end of one sentence comes before the start of the next, whichever of them went.
+    if (gone.has(i) && !(starts.has(i) && come.has(j) && !begins.has(j))) push("del", a[i++]);
+    else if (come.has(j)) push("ins", b[j++]);
+    else if (gone.has(i)) push("del", a[i++]);
+    else { push("same", b[j] ?? a[i]); i += 1; j += 1; }
+  }
+  return runs;
 }
 
 // The colour a word mark is drawn in: the usual red or teal, unless what the words sit on hides it (red on an
@@ -2652,7 +2727,7 @@ async function settle(targetWindow) {
   ]);
 }
 
-globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, notes, settle, clear: clearMarks, palette: PALETTE, tidyValue, colourOf, engine: { matchRecords, diffSemanticRecords } };
+globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, notes, settle, clear: clearMarks, palette: PALETTE, tidyValue, colourOf, wordRuns, engine: { matchRecords, diffSemanticRecords } };
 
 })();
 
@@ -3265,6 +3340,16 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         const right = Math.max(...row.map((mark) => mark.right));
         return { left: row[0].left, right: right - row[0].left < size.width - 8 ? right : Math.min(row[0].right, row[0].left + size.width - 48), top, height: row[0].height };
       });
+      // Words were only added, or only taken out: the other side is shown at the word they come after.
+      const bare = marked.findIndex((mark) => !mark);
+      if (reworded && bare >= 0 && marked[1 - bare]) {
+        const texts = sides.map(({ own }) => own.textContent.replace(/\s+/g, " ").trim()), first = DiffAnything.wordRuns(texts[0], texts[1])[0], own = sides[bare].own, walker = own.ownerDocument.createTreeWalker(own, 4);
+        let left = first && first.kind === "same" ? first.words.length : 1;
+        for (let text = walker.nextNode(); text && left > 0; text = walker.nextNode()) for (const word of text.data.matchAll(/\S+/g)) {
+          left -= 1; if (left) continue; const range = own.ownerDocument.createRange(); range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length); const box = range.getBoundingClientRect();
+          if (box.width) marked[bare] = { left: box.left, right: box.right, top: box.top, height: box.height }; break;
+        }
+      }
       // A passage of several lines is shown at the line where its words first changed.
       const line = Math.max(0, ...marked.map((mark) => (mark ? mark.height : 0))), lines = stacked && marked.every(Boolean) && sides.some(({ own }) => {
         const range = own.ownerDocument.createRange(); range.selectNodeContents(own);
@@ -4024,14 +4109,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const wanted = (show) => (show === null || show === undefined ? null : show.split(",").map((name) => tidy(name.trim())).filter(Boolean));
 
   // Two texts as one: what stayed, struck what went, underlined what came. Long ones keep a few words either side.
-  const runsOf = (from, to) => {
-    const [a, b] = [from, to].map((text) => text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean)), grid = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
-    for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) grid[i][j] = a[i] === b[j] ? grid[i + 1][j + 1] + 1 : Math.max(grid[i + 1][j], grid[i][j + 1]);
-    const runs = [], push = (kind, word) => { const last = runs[runs.length - 1]; if (last && last.kind === kind) last.words.push(word); else runs.push({ kind, words: [word] }); };
-    if (grid[0][0] < Math.min(a.length, b.length) * 0.4) { if (a.length) runs.push({ kind: "del", words: a }); if (b.length) runs.push({ kind: "ins", words: b }); }
-    else { let [i, j] = [0, 0]; while (i < a.length || j < b.length) { if (i < a.length && j < b.length && a[i] === b[j]) { push("same", a[i]); i += 1; j += 1; } else if (i < a.length && (j === b.length || grid[i + 1][j] >= grid[i][j + 1])) { push("del", a[i]); i += 1; } else { push("ins", b[j]); j += 1; } } }
-    return runs;
-  };
+  const runsOf = DiffAnything.wordRuns;
   const inWords = (from, to) => {
     const runs = runsOf(from, to), node = element("span", "words");
     runs.forEach(({ kind, words }, at) => {
@@ -4492,6 +4570,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if (item.start && item.start.y !== undefined) { const want = head.top + levelOf(item.node); if (Math.abs(want - start.y) < 9 && want > start.at.top + 2 && want < start.at.bottom - 2) start.y = want; }
       const sign = side === "right" ? 1 : -1, edge = side === "right" ? shell.right : shell.left, near = side === "right" ? item.node.getBoundingClientRect().left : item.node.getBoundingClientRect().right, y = Math.round(start.y) + 0.5, level = Math.round(head.top + levelOf(item.node)) + 0.5;
       const dot = start.open ? (side === "right" ? start.at.right : start.at.left) + sign * 5 : edge + sign * 8, turn = edge + sign * 14, stop = near - sign * 8, run = Math.max(0, sign * (stop - turn) - 2), across = Math.min(Math.abs(level - y), run);
+      item.strain = Math.abs(level - y);
       put(dot, y, "M" + (dot + sign * 3.5) + " " + y + (Math.abs(level - y) < 2 ? "" : "H" + turn + "L" + (turn + sign * across) + " " + level) + "H" + stop);
     } else {
       const down = side === "under" ? 1 : -1, x = Math.round(start.x) + 0.5, end = Math.round(Math.max(words.left + 4, Math.min(words.right - 4, x))) + 0.5, from = start.open ? start.y + down * 5 : (side === "under" ? shell.bottom : shell.top) + down * 8, stop = side === "under" ? head.top - 5 : item.node.getBoundingClientRect().bottom + 5, turn = (side === "under" ? shell.bottom : shell.top) + down * 12;
@@ -4514,7 +4593,16 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   }
   // Too much for a person to take in. Not a fault in the page, so it is said apart from the problems.
   const crowded = [], perView = new Map(); for (const item of callouts) perView.set(item.view, (perView.get(item.view) || 0) + 1);
-  for (const [view, count] of perView) if (count > 8) crowded.push(count + " callouts on the view of " + view.of + ". Past about eight they are hard to follow. Show part of it with `crop`, or make two pages.");
+  const strained = (view) => callouts.filter((item) => item.view === view && item.strain > 70).length, tiny = new Map(); for (const [view, count] of perView) if (count > 14 || (count > 8 && strained(view) > 4)) crowded.push(count + " callouts on the view of " + view.of + ". Past about eight they are hard to follow. Show part of it with `crop`, or make two pages.");
+  for (const view of views) {
+    // How large the words that changed come out, on the page as it is.
+    if (view.pair && !view.pair.given) {
+      const sizes = view.pair.changes.filter((change) => inView(view, change) && !change.consequence).map((change) => nodeOf(view.pair, change, view.side)).filter((node) => [...node.childNodes].some((child) => child.textContent.trim() && (child.nodeType === 3 || (child.dataset && child.dataset.diffWord)))).map((node) => parseFloat(node.ownerDocument.defaultView.getComputedStyle(node).fontSize) * view.scale).sort((one, two) => one - two), middle = sizes[Math.floor(sizes.length / 2)];
+      if (middle < 9) tiny.set(view.of, Math.round(middle));
+    }
+    const far = strained(view); if (far > 4 && (perView.get(view) || 0) <= 8) crowded.push(far + " callouts on the view of " + view.of + " have been pushed far from their places, so their lines tangle. Give each part its own view with `crop`, or say fewer things.");
+  }
+  if (tiny.size) crowded.push("The changed words come out at about " + Math.min(...tiny.values()) + " pixels on the view" + (tiny.size > 1 ? "s" : "") + " of " + [...tiny.keys()].join(" and ") + ", too small to read. Show the part that matters closer with `crop`, or make the view wider.");
   for (const item of callouts) { const rows = all(".note-row", item.node).length; if (rows > 6) crowded.push("“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” lists " + rows + " values. Leave out what only follows from another with `show`."); }
   for (const view of views) if (view.marks.includes("space") && callouts.some((item) => item.view === view && all(".note-row .prop", item.node).some((node) => /^(Padding|Margin|Gap)/.test(node.textContent)))) crowded.push("Space on the view of " + view.of + " is both shaded and listed in a callout. Once is enough.");
   if (views.length > 16) crowded.push(views.length + " views on one page. Show the ones to act on and name the others in a sentence.");
