@@ -65,7 +65,7 @@ def examples(only):
             found.append({"id": "corpus/" + item["name"], "group": "corpus", "piece": item.get("about", item["name"]), "kind": "real", "does": item.get("about", ""), "width": item["width"],
                           "before": read(os.path.join(folder, item["before"])), "after": read(os.path.join(folder, item["after"])),
                           "notes": os.path.join(folder, item["notes"]) if item.get("notes") else None, "options": item.get("options", []), "expect": None,
-                          "closeUps": item.get("closeUps"), "notShown": item.get("notShown", []), "keeps": item.get("keeps", [])})
+                          "closeUps": item.get("closeUps"), "notShown": item.get("notShown", []), "keeps": item.get("keeps", []), "themeChanged": item.get("themeChanged")})
     return [example for example in found if not only or any(word in example["id"] for word in only)]
 
 
@@ -80,7 +80,10 @@ def look(example, work, picture=False):
     page = os.path.join(folder, "compare.html")
     command = ["sh", os.path.join(SKILL, "scripts/compare.sh"), os.path.join(folder, "before.html"), os.path.join(folder, "after.html"), "--width", str(example["width"]), "--out", page]
     if example.get("notes"): command += ["--notes", example["notes"]]
-    command += example.get("options", [])
+    options = list(example.get("options", []))
+    if "--theme" in options: options[options.index("--theme") + 1] = os.path.join(os.path.dirname(os.path.dirname(HERE)), options[options.index("--theme") + 1])
+    else: options += ["--theme", "none"]
+    command += options
     if picture:
         made = subprocess.run(command + ["--png", os.path.join(folder, "picture.png")], capture_output=True, text=True)
         return os.path.join(folder, "picture.png") if os.path.exists(os.path.join(folder, "picture.png")) else None
@@ -237,6 +240,15 @@ def judge(example, seen):
     empty += [callout["name"] + (" has changed words that its close-up does not mark" if window["n"] in reworded else " has words marked in its close-up that are not its own")
               for callout, window in close if window["filled"] and bool(window["struck"]) != (window["n"] in reworded)]
     if close: out[10] = (not empty, "; ".join(empty))
+    if example.get("themeChanged") is not None:
+        theme, look, faults = seen.get("theme") or {}, seen["look"], []
+        changed = sorted({item["key"] for item in theme.get("changed", [])})
+        if changed != sorted(example["themeChanged"]): faults.append(f"put right {changed}, and {sorted(example['themeChanged'])} needed it")
+        faults += [f"{what} is {value:.1f} to 1 against the page" for what, value in look["contrast"].items() if value < 4.4]
+        faults += [f"a word mark is {look['marks']:.1f} to 1 against what it is on"] if look["marks"] < 2 else []
+        said = " ".join(" ".join(callout["text"].split()) for callout in seen["callouts"])
+        faults += [f"“{text}” is no longer in the picture" for text in example["keeps"] if text not in said]
+        out[12] = (not faults, "; ".join(faults))
     if example.get("closeUps") is not None:
         drawn, faults = sum(len(callout["windows"]) for callout in seen["callouts"]), []
         if sorted(seen["closeUps"]) != sorted(example["closeUps"]) or drawn != len(example["closeUps"]): faults.append(f"close-ups of {seen['closeUps']} ({drawn} drawn), and {example['closeUps']} were asked for")
@@ -295,7 +307,7 @@ def judge(example, seen):
 def selftest(results):
     """Each check must be able to fail. Take a picture that passes, plant one fault in what was read, judge again."""
     def passing(principle, wanted=lambda example: True):
-        return next(((example, seen) for example, seen, verdict in results if example["group"] == ("corpus" if principle == 11 else "grid") and wanted(example) and verdict.get(principle, (False,))[0]), None)
+        return next(((example, seen) for example, seen, verdict in results if example["group"] == ("corpus" if principle >= 11 else "grid") and wanted(example) and verdict.get(principle, (False,))[0]), None)
     fake = lambda **more: dict({"name": "Planted", "text": "Planted · Weight 1 → 2", "rows": [], "kind": "changed", "written": False, "listed": False, "rect": {"left": 0, "top": 0, "right": 1, "bottom": 1}, "lines": [], "windows": []}, **more)
     def plant_missing(example, seen): seen["callouts"] = []; seen["before"]["marked"] = []; seen["after"]["marked"] = []
     def plant_extra(example, seen): seen["callouts"].append(fake())
@@ -320,6 +332,8 @@ def selftest(results):
             for window in callout["windows"]: window["shows"] = {"left": -9, "right": -8, "top": -9, "bottom": -8}
     def plant_unasked(example, seen): seen["closeUps"].append(99)
     def plant_buried(example, seen): seen["callouts"] = [callout for callout in seen["callouts"] if callout["windows"]]
+    def plant_faint(example, seen): seen["look"]["contrast"]["a name"] = 1.2
+    def plant_silent(example, seen): seen["theme"]["changed"] = []
     plants = [(1, "the annotation and marks are taken away", plant_missing, lambda example: True),
               (2, "an annotation about nothing is added", plant_extra, lambda example: True),
               (2, "an unedited value is listed in the right annotation", plant_row, lambda example: example["kind"].startswith("restyle")),
@@ -334,6 +348,8 @@ def selftest(results):
               (10, "the two sides of a close-up look the same", plant_blank, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap")),
               (11, "a close-up nobody asked for is there", plant_unasked, lambda example: True),
               (11, "a change loses its annotation with its close-up", plant_buried, lambda example: True),
+              (12, "a theme makes the words too faint", plant_faint, lambda example: True),
+              (12, "a bad theme is used without a word", plant_silent, lambda example: bool(example.get("themeChanged"))),
               (10, "a close-up looks at the wrong place", plant_astray, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap", "border-radius"))]
     ok = True
     for principle, what, plant, wanted in plants:

@@ -1,0 +1,12 @@
+{
+  "paper": "#171c47",
+  "ink": "#f3f2ff",
+  "quiet": "#a9aee6",
+  "line": "#6a72bd",
+  "added": "#7fe3bd",
+  "removed": "#ff9a8f",
+  "font": "Geist",
+  "titleSize": 27,
+  "titleWeight": 600,
+  "radius": 12
+}

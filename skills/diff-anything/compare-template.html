@@ -29,6 +29,7 @@ PASTE THE AFTER HTML HERE
   "layout": "auto",
   "bands": false,
   "closeUps": "auto",
+  "theme": null,
   "notes": null
 }
 </script>
@@ -37,12 +38,13 @@ PASTE THE AFTER HTML HERE
   /* One type scale and one ramp of greys. Nothing here reaches into the two renderings. */
   :root { color-scheme: light;
     --ink: #18181b; --ink-2: #3f3f46; --ink-3: #71717a; --ink-4: #a1a1aa; --rule: #e4e4e7;
-    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff;
+    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff; --shape-ink: #4c1d95;
+    --paper: #fff; --edge: #d4d4da; --radius: 10px; --line-weight: 1px; --line-dash: none; --title: 600 21px/27px var(--sans);
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
-  body { margin: 0; padding: 32px; background: #fff; color: var(--ink); font: 400 12.5px/19px var(--sans); -webkit-font-smoothing: antialiased; font-kerning: normal; }
+  body { margin: 0; padding: 32px; background: var(--paper); color: var(--ink); font: 400 12.5px/19px var(--sans); -webkit-font-smoothing: antialiased; font-kerning: normal; }
   header { margin: 0 0 26px; max-width: 760px; }
-  h1 { margin: 0; font: 600 21px/27px var(--sans); letter-spacing: -.014em; text-wrap: balance; }
+  h1 { margin: 0; font: var(--title); letter-spacing: -.014em; text-wrap: balance; }
   header p { margin: 6px 0 0; font: 400 14px/21px var(--sans); color: var(--ink-2); text-wrap: pretty; }
 
   /* The pair */
@@ -51,8 +53,9 @@ PASTE THE AFTER HTML HERE
   .board[data-layout="stack"] .sides { flex-direction: column; }
   figure { margin: 0; }
   figcaption { font: 500 12px/16px var(--sans); color: var(--ink-3); margin-bottom: 10px; }
-  .shell { position: relative; box-sizing: content-box; overflow: hidden; background: #fff; border: 1px solid var(--rule); border-radius: 10px;
+  .shell { position: relative; box-sizing: content-box; overflow: hidden; background: #fff; border: 1px solid var(--rule); border-radius: var(--radius);
     box-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 12px 28px -18px rgba(24, 24, 27, .18); }
+  :root[data-dark] .shell { box-shadow: none; }
   iframe { display: block; border: 0; background: #fff; height: 200px; transform-origin: 0 0; }
 
   /* A callout: the thing's name, then what changed on it. Two kinds of text and no more. */
@@ -97,14 +100,14 @@ PASTE THE AFTER HTML HERE
   /* A close-up of a change in shape or spacing, beside the words about it. */
   .note.with-window { display: flex; gap: 14px; align-items: flex-start; }
   .note-text { flex: none; }
-  .window { position: relative; flex: none; overflow: hidden; border-radius: 8px; background: #fff; }
-  .window::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px #e4e4e9; }
+  .window { position: relative; flex: none; overflow: hidden; border-radius: min(8px, var(--radius)); background: #fff; }
+  .window::after { content: ""; position: absolute; inset: 0; border-radius: min(8px, var(--radius)); box-shadow: inset 0 0 0 1px var(--rule); }
   .window { width: 160px; display: flex; }
   .pane { position: relative; flex: 1 1 0; overflow: hidden; }
-  .pane + .pane { box-shadow: -1px 0 0 #d4d4da; z-index: 1; }
+  .pane + .pane { box-shadow: -1px 0 0 var(--edge); z-index: 1; }
   .window::after { z-index: 2; }
   .window[data-stacked] { flex-direction: column; }
-  .window[data-stacked] .pane + .pane { box-shadow: 0 -1px 0 #d4d4da; }
+  .window[data-stacked] .pane + .pane { box-shadow: 0 -1px 0 var(--edge); }
   .callout > .window, .plain-list .window { margin-top: 8px; }
   .window text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
   .window .view, .window svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
@@ -120,7 +123,7 @@ PASTE THE AFTER HTML HERE
 
   /* The line from a callout to its place */
   .leaders { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-  .leaders path { fill: none; stroke: var(--leader); stroke-width: 1; }
+  .leaders path { fill: none; stroke: var(--leader); stroke-width: var(--line-weight); stroke-dasharray: var(--line-dash); }
   .leaders circle { fill: var(--dot); }
 
   /* Under the picture */
@@ -1642,9 +1645,11 @@ function markInk(element, side) {
     ground = numbers(painted);
   }
   const words = numbers(view.getComputedStyle(element).color), mark = numbers(usual);
-  if (!ground || !mark || contrast(mark, ground) >= 2.2) return usual;
-  const shades = side === "after" ? ["#7ff0dc", "#042f2e"] : ["#ffc9c9", "#450a0a"];
-  const reads = (shade) => Math.min(contrast(numbers(shade), ground), words ? contrast(numbers(shade), words) * 1.6 : 99);
+  if (!ground || !mark || contrast(mark, ground) >= 2.8) return usual;
+  const toward = (end, share) => "#" + mark.map((part) => Math.round(part * (1 - share) + end * share).toString(16).padStart(2, "0")).join("");
+  const own = /^(#0d9488|rgba\(220, 38, 38, 0\.85\))$/.test(usual);
+  const shades = !own ? [toward(255, 0.72), toward(0, 0.75)] : side === "after" ? ["#7ff0dc", "#042f2e"] : ["#ffc9c9", "#450a0a"];
+  const reads = (shade) => Math.min(contrast(numbers(shade), ground), words ? contrast(numbers(shade), words) * 2.2 : 99);
   return shades.sort((a, b) => reads(b) - reads(a))[0];
 }
 
@@ -2850,6 +2855,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       frame.srcdoc = sides[side];
     }
     await Promise.all(loaded);
+    if (given.theme) settings.themed = await dress(given.theme, board.querySelector('iframe[data-side="after"]').contentWindow);
   }
   try {
     const frames = { before: board.querySelector('iframe[data-side="before"]'), after: board.querySelector('iframe[data-side="after"]') };
@@ -2882,6 +2888,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const renderings = {};
     for (const side of ["before", "after"]) renderings[side] = frames[side].srcdoc || "<!doctype html>" + frames[side].contentWindow.document.documentElement.outerHTML;
     DiffAnything.clear(before); DiffAnything.clear(after);
+    // Under each rendering, its own ground: no white hairline shows where a dark piece is scaled.
+    for (const frame of Object.values(frames)) { const ground = groundOf(frame.contentWindow.document.body); if (ground) frame.style.background = frame.parentElement.style.background = "rgb(" + ground.slice(0, 3).join(",") + ")"; }
     const recorded = { before: DiffAnything.record(before), after: DiffAnything.record(after) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: after.innerWidth, height: after.innerHeight });
     if (written) result.notes = DiffAnything.notes(result, written, { missing: "report" });
@@ -2971,6 +2979,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       drawn: document.querySelectorAll(".note").length,
       closeUps: board.windows.filter(({ node }) => node.isConnected).map(({ n }) => n),
       ...(unmet.length ? { closeUpsNotShown: unmet } : {}),
+      ...(settings.themed ? { theme: settings.themed } : {}),
       page: { width: Math.ceil(Math.max(...boards.map((node) => node.getBoundingClientRect().right), document.querySelector("header") ? document.querySelector("header").getBoundingClientRect().right : 0) + window.scrollX + PAD),
         height: Math.ceil(Math.max(...[...document.body.children].map((node) => node.getBoundingClientRect().bottom)) + window.scrollY + PAD) } };
     window.diffAnythingResult = data;
@@ -2984,6 +2993,98 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     status.textContent = "Could not compare: " + error.message;
     document.getElementById("diff-anything-result").textContent = JSON.stringify({ error: String(error && error.message || error) });
     document.documentElement.dataset.diffAnything = "failed";
+  }
+
+  // The project's own look: a few colours, a typeface and a line. It can change how the picture looks and never
+  // whether a change can be seen: what fails to be read, or to be told apart, is put right and reported.
+  async function dress(theme, view) {
+    const root = document.documentElement.style, used = [], changed = [];
+    const put = (name, value) => root.setProperty("--" + name, value);
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const rgb = (value) => {
+      if (typeof value !== "string" || !CSS.supports("color", value)) return null;
+      canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = value; canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+      return a < 250 ? null : [r, g, b];
+    };
+    const hex = (colour) => "#" + colour.map((part) => Math.round(part).toString(16).padStart(2, "0")).join("");
+    const mix = (a, b, share) => a.map((part, index) => part * share + b[index] * (1 - share));
+    const lit = (colour) => { const [r, g, b] = colour.map((part) => { const value = part / 255; return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const contrast = (a, b) => { const [x, y] = [lit(a), lit(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    // How far apart two colours look, also to someone who does not tell red from green: by lightness and blue to yellow.
+    const apart = (a, b) => {
+      const [x, y] = [a, b].map((colour) => { const [r, g, l] = colour.map((part) => part / 255); return [0.299 * r + 0.587 * g + 0.114 * l, 0.5 * r + 0.5 * g - l]; });
+      const hue = (colour) => { const [r, g, l] = colour; return Math.atan2(Math.sqrt(3) * (g - l), 2 * r - g - l); };
+      let turn = Math.abs(hue(a) - hue(b)); if (turn > Math.PI) turn = 2 * Math.PI - turn;
+      return { any: Math.hypot(...a.map((part, index) => part - b[index])) / 441, blind: Math.hypot(x[0] - y[0], (x[1] - y[1]) / 1.5), turn };
+    };
+    const KNOWN = ["paper", "ink", "quiet", "line", "added", "removed", "wash", "space", "font", "titleFont", "titleSize", "titleWeight", "radius", "lineWeight", "lineStyle"];
+    const no = (key, why) => changed.push({ key, given: theme[key], why });
+    for (const key of Object.keys(theme)) if (!KNOWN.includes(key)) no(key, "not a theme setting");
+    const colour = (key) => { if (theme[key] === undefined) return null; const found = rgb(theme[key]); if (found) used.push(key); else no(key, "not a solid colour"); return found; };
+
+    const paper = colour("paper") || [255, 255, 255];
+    let ink = colour("ink") || (contrast([24, 24, 27], paper) >= 4.5 ? [24, 24, 27] : [255, 255, 255]);
+    if (contrast(ink, paper) < 4.5) { if (theme.ink !== undefined) no("ink", "too close to the paper to read"); ink = contrast([24, 24, 27], paper) > contrast([255, 255, 255], paper) ? [24, 24, 27] : [255, 255, 255]; }
+    let quiet = colour("quiet") || mix(ink, paper, 0.62);
+    if (contrast(quiet, paper) < 4.5) {
+      if (theme.quiet !== undefined) no("quiet", "too faint on the paper to read, so it was darkened or lightened");
+      for (let share = 0.1; share <= 1 && contrast(quiet, paper) < 4.5; share += 0.1) quiet = mix(ink, quiet, share);
+    }
+    let line = colour("line");
+    if (line && contrast(line, paper) < 1.25) { no("line", "cannot be seen on the paper"); line = null; }
+    put("paper", hex(paper)); put("ink", hex(ink));
+    let body2 = mix(ink, paper, 0.84); for (let share = 0.86; share <= 1.001 && contrast(body2, paper) < 4.6; share += 0.02) body2 = mix(ink, paper, share);
+    put("ink-2", hex(contrast(body2, paper) < 4.5 ? ink : body2)); put("ink-3", hex(quiet)); put("ink-4", hex(mix(quiet, paper, 0.7)));
+    put("rule", hex(mix(ink, paper, 0.14))); put("edge", hex(mix(ink, paper, 0.24)));
+    put("leader", hex(line || mix(ink, paper, 0.26))); put("dot", hex(line || mix(ink, paper, 0.55)));
+    if (lit(paper) < 0.2) document.documentElement.dataset.dark = "true";
+
+    const range = (key, low, high) => { if (theme[key] === undefined) return null; const value = Number(theme[key]); if (theme[key] === null || theme[key] === "" || !Number.isFinite(value)) { no(key, "not a number"); return null; } used.push(key); const held = Math.max(low, Math.min(high, value)); if (held !== value) no(key, "held between " + low + " and " + high); return held; };
+
+    // Added and removed: two colours that cannot be taken for each other.
+    const PALETTE = DiffAnything.palette, usual = { added: rgb(PALETTE.added.solid), removed: rgb(PALETTE.removed.solid) };
+    const pair = { added: colour("added") || usual.added, removed: colour("removed") || usual.removed };
+    const gap = apart(pair.added, pair.removed);
+    if (gap.any < 0.22 || (gap.turn < 0.6 && gap.blind < 0.25)) { for (const key of ["added", "removed"]) if (theme[key] !== undefined) no(key, "added and removed look too much alike"); Object.assign(pair, usual); }
+    // The tint behind changed words can be as faint as none. Their strike and underline are always there.
+    const wash = range("wash", 0, 0.35);
+    for (const key of ["added", "removed"]) {
+      const own = theme[key] !== undefined && pair[key] !== usual[key];
+      if (!own && wash === null) continue;
+      const tint = (share) => "rgba(" + pair[key].map(Math.round).join(", ") + ", " + share + ")";
+      PALETTE[key].tint = tint(wash !== null ? wash : key === "added" ? 0.15 : 0.12);
+      if (own) Object.assign(PALETTE[key], { solid: hex(pair[key]), ...(key === "removed" ? { strike: hex(pair[key]) } : {}) });
+      put(key, hex(pair[key]));
+    }
+    const space = colour("space");
+    if (space) { put("shape", hex(space)); let words = mix(space, [0, 0, 0], 0.5); while (contrast(words, mix(space, [255, 255, 255], 0.26)) < 5) words = mix(words, [0, 0, 0], 0.8); put("shape-ink", hex(words)); }
+
+    // Typefaces the piece itself brings with it can be used beside it.
+    const faces = element("style"); let text = "";
+    for (const sheet of view.document.styleSheets) {
+      try { for (const rule of sheet.cssRules) if (rule.constructor.name === "CSSFontFaceRule") text += rule.cssText + "\n"; }
+      catch (error) { if (sheet.href && /^https:\/\/(fonts\.googleapis\.com|use\.typekit\.net|fonts\.bunny\.net)\//.test(sheet.href)) { const link = element("link"); link.rel = "stylesheet"; link.href = sheet.href; document.head.appendChild(link); } }
+    }
+    faces.textContent = text; document.head.appendChild(faces);
+    const family = (key) => {
+      if (theme[key] === undefined) return null;
+      const names = String(theme[key]).split(",").map((name) => name.trim().replace(/^["']|["']$/g, "")).filter((name) => /^[\w .&-]+$/.test(name));
+      if (!names.length) { no(key, "not a typeface name"); return null; }
+      used.push(key);
+      return names.map((name) => (/^(ui-)?(serif|sans-serif|monospace|rounded)$|^(system-ui|cursive|-apple-system)$/.test(name) ? name : '"' + name + '"')).join(", ");
+    };
+    const sans = getComputedStyle(document.documentElement).getPropertyValue("--sans").trim();
+    const body = family("font"), title = family("titleFont") || body;
+    if (body) put("sans", body + ", " + sans);
+    const size = range("titleSize", 16, 44) || 21, weight = range("titleWeight", 100, 900) || 600;
+    put("title", weight + " " + size + "px/" + Math.round(size * (size > 28 ? 1.12 : 1.28)) + "px " + (title ? title + ", " : "") + sans);
+    const radius = range("radius", 0, 28); if (radius !== null) put("radius", radius + "px");
+    const thick = range("lineWeight", 0.5, 3); if (thick !== null) put("line-weight", thick + "px");
+    if (theme.lineStyle !== undefined) { if (["solid", "dashed", "dotted"].includes(theme.lineStyle)) { used.push("lineStyle"); if (theme.lineStyle !== "solid") put("line-dash", theme.lineStyle === "dashed" ? "4 4" : "0.1 4"); } else no("lineStyle", "takes solid, dashed or dotted"); }
+    await Promise.all([400, 600].map((heavy) => document.fonts.load(heavy + " 14px " + (body || "sans-serif"), "Before 0123")).concat(document.fonts.load(weight + " " + size + "px " + (title || "sans-serif"), "Before 0123"))).catch(() => {});
+    const bad = new Set(changed.map((item) => item.key));
+    return { used: used.filter((key) => !bad.has(key)), ...(changed.length ? { changed } : {}) };
   }
 
   // Plain words, most important first.
@@ -3633,7 +3734,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       stacked = wide > tall * 2.2 && wide > 44; pane = stacked ? room : room / 2;
       // A few pixels too long is shown whole, a little smaller.
       const most = stacked ? (wide + 10 <= 176 ? 176 : 140) : 76, whole = wide + 10 <= most;
-      size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 20)) };
+      size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 34)) };
       // Bare words have other lines close above and below: the window stops short of them.
       const solid = focus.every((box) => box.solid);
       size.height = Math.min(solid ? Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)) : tall + 4, stacked ? 48 : 70);
@@ -3778,7 +3879,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       for (const { box, value } of drawn[index].says) {
         const [l, r, t, b] = [Math.max(0, px(box.x)), Math.min(pane, px(box.x + box.width)), Math.max(0, py(box.y)), Math.min(high, py(box.y + box.height))];
         if (r - l < 14 || b - t < 11) continue;
-        const words = make("text", { x: (l + r) / 2, y: (t + b) / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "#4c1d95" });
+        const words = make("text", { x: (l + r) / 2, y: (t + b) / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "var(--shape-ink)" });
         words.textContent = String(Number(value.toFixed(1))); svg.append(words);
       }
       const view = element("div", "view"); view.append(frame); half.append(view, svg);

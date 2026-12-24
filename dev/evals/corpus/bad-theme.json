@@ -1,0 +1,14 @@
+{
+  "paper": "#777777",
+  "ink": "#808080",
+  "quiet": "#7a7a7a",
+  "line": "#787878",
+  "added": "#3a7d44",
+  "removed": "#8a5a2b",
+  "wash": 9,
+  "space": "tomato soup",
+  "font": "</style><script>",
+  "radius": "round",
+  "lineWeight": 40,
+  "css": "* { display: none }"
+}

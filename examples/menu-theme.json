@@ -1,0 +1,14 @@
+{
+  "paper": "#fdeeec",
+  "ink": "#5a0c1f",
+  "quiet": "#875562",
+  "line": "#d59aa2",
+  "added": "#15694f",
+  "removed": "#c4261d",
+  "wash": 0,
+  "font": "Libre Caslon Text",
+  "titleFont": "Libre Caslon Condensed",
+  "titleSize": 38,
+  "titleWeight": 500,
+  "radius": 3
+}

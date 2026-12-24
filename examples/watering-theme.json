@@ -1,0 +1,13 @@
+{
+  "paper": "#f3f1f9",
+  "ink": "#12382b",
+  "quiet": "#56656c",
+  "line": "#a9a3c4",
+  "added": "#0b7a5a",
+  "removed": "#c93a2b",
+  "space": "#7a5bd0",
+  "font": "Bricolage Grotesque",
+  "titleSize": 30,
+  "titleWeight": 700,
+  "radius": 18
+}
