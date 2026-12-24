@@ -1,8 +1,44 @@
-# Finer limits
+# Limits
 
-`SKILL.md` has the limits that change what you do. Read these before
-promising a result on something unusual: a restructured page, long prose, a
-rename, a drawing, a Mac with no browser, a page shown inside another tool.
+Read this when something came out wrong, or before promising a result on something
+unusual: a restructured page, long prose, a rename, a drawing, a Mac with no
+browser, a page shown inside another tool.
+
+## The main ones
+
+- **It sees boxes with words on them.** It matches a box in the before to
+  one in the after by its words and where it sits, and names it by its
+  words. A thing that is its own box with its name on it can be followed;
+  a thing with no words, or whose only words changed, cannot.
+- **It reports every difference, meant or not.** Two versions made the same
+  way differ only where the thing changed.
+- **In a drawing it needs words to go by.** An `<svg>` is read part by part
+  when most of its shapes have a label drawn on them or in a `<g>` of their
+  own with them. One whose shapes are not labelled that way (a chart whose
+  bars and numbers are all loose in the `<svg>`), one with no text, and any
+  `<canvas>`, comes back as one "redrawn" with no detail.
+
+- **It compares renderings, so both sides must render.** Local
+  stylesheets, fonts and images a page links to are put in for you, so give it
+  the page as it is. Scripts it links to are not. Scripts written in it run.
+- **Same width on both sides.** A different width is a layout change
+  everywhere.
+- **Elements are matched by tag, classes, text and position.** A side that
+  was restructured comes out as removals and additions, not as changes.
+- **One state per side.** Hover, focus, open menus and animation frames are
+  whatever the page shows when recorded.
+- **Hidden things are not compared:** `display: none`, zero opacity, anything
+  under 3 pixels, the contents of `<canvas>` beyond "it changed".
+- **2,500 elements per side.** Past that, `truncated` is true in the data.
+- **A whole page is shown small.** A small change on it cannot be seen in
+  the picture, only read in its annotation. Compare the changed region.
+- **`compare.sh` is tested in Chrome on a Mac and on Linux, and in macOS's own
+  WebKit.** Pages of your own, and putting in the files a page
+  links to, are tested in Chrome on Linux only. Safari itself,
+  Firefox, Edge, Brave and Windows are untested. Look at the picture before
+  relying on it.
+
+## Finer ones
 
 - **A replacement is a guess at intent.** One short piece of text gone and
   one arrived, same kind of element under the same parent, is reported as

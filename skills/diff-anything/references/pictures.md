@@ -20,6 +20,23 @@ angle, at the same size, so a place on one is the same place on the other.
 
 ## The file
 
+```json
+{ "measuredBy": "compare_parts.py",
+  "changes": [
+    { "name": "The arm",
+      "whereBefore": { "left": 420, "top": 310, "width": 160, "height": 40 },
+      "whereAfter": { "left": 420, "top": 310, "width": 160, "height": 60 },
+      "measurements": { "Thickness": { "from": "6 mm", "to": "9 mm" } } },
+    { "name": "The old screw hole",
+      "whereBefore": { "left": 610, "top": 640, "width": 50, "height": 50 },
+      "comment": "Filled in." },
+    { "name": "The label",
+      "kind": "changed",
+      "whereBefore": { "left": 40, "top": 700, "width": 90, "height": 20 },
+      "whereAfter": { "left": 40, "top": 740, "width": 90, "height": 20 },
+      "measurements": { "Colour": { "from": "#656d77", "to": "#1b1d22" } } } ] }
+```
+
 `measuredBy` is what measured the changes: a script's name, or "by eye". It is
 printed on the page. `changes` is a list, and each has:
 

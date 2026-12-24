@@ -1,7 +1,7 @@
 # The changes as data: every field
 
 Read this when you need more from the JSON than the change list in
-`SKILL.md`: what a field means, how consequences are set apart, how values
+`SKILL.md` gives: what is reported, what a field means, how consequences are set apart, how values
 are written.
 
 `--json` prints this (shortened):
@@ -31,6 +31,22 @@ are written.
   "elements": { "before": 13, "after": 14 }
 }
 ```
+
+What it reports:
+
+- **Text:** which words were removed and added inside an element.
+- **Appearance:** colour, background, border, radius, shadow, opacity, type
+  size, weight and family, with exact before and after values.
+- **Layout:** padding, margin, gap, grid columns, size and position.
+- **Drawing:** border style, gradients, filters, clips, rotation and nudges,
+  and what a style sheet adds with `::before` and `::after`.
+- **Added and removed** elements.
+- **State:** disabled, checked, selected, expanded, link target, field value,
+  placeholder.
+- **Global:** when most of the page changed style at once, it says so once
+  instead of listing every element.
+
+How to read it:
 
 - **One entry per changed element, not per change.** An element whose text,
   colour and radius all changed is one entry. `kind` and `label` name only its
