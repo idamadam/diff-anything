@@ -113,7 +113,9 @@ prose, another layout. See below.
 ## A page of your own
 
 `compare.sh` makes one layout. When the change needs another, lay the page out
-yourself. It is ordinary HTML with six tags in it:
+yourself from the primitives: versions, views, callouts, close-ups and values.
+They take care of finding, measuring and drawing the changes. What matters, what
+it means and how the page looks is yours. They are six tags in ordinary HTML:
 
 | Tag | What it is |
 | --- | --- |

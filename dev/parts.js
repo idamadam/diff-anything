@@ -589,7 +589,7 @@
       at = sides.map((side) => ({ x: side.x - 4, y: side.y - 4 }));
     } else if (note.closeUp) look();
     else return null;
-    if (size.width > 180 || size.height > 150) return null;
+    if (size.width > (note.roomy ? 270 : 180) || size.height > 150) return null;
 
     // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
     const words = sides.map(({ own }, index) => {

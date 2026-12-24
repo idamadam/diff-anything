@@ -30,22 +30,68 @@ A before and after, with every change found, measured and named. The two below, 
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
-## Six parts, any page
+## The primitives
 
-A before and after isn't always the right shape. The skill is made of parts, and your agent can lay them out however the change needs.
+Everything the skill draws is made from five small pieces. Here is one change seen through each of them.
 
-| Part | What it does |
+Someone restyled a train ticket. Along the way, the deadline for free changes went from 6 pm to 6 am, without anyone meaning it to.
+
+### Version
+
+The thing at one moment. A diff needs two. It can have more: three design directions, or every screen a button is used on.
+
+<img src="examples/primitives/version.png" width="620" alt="A train ticket card before and after a restyle">
+
+### View
+
+A version you can look at, with the words that changed marked on it. Show all of it, or crop to the part that matters.
+
+<img src="examples/primitives/view.png" width="620" alt="The lower part of the new card, with the word am underlined in green">
+
+### Callout
+
+A note tied to a place by a line. The skill fills in what changed, with the old and new values. Your agent can add what it means, or ask.
+
+<img src="examples/primitives/callout.png" width="620" alt="A line from the deadline to a note. It shows pm struck out and am underlined, and asks: did you mean to move this?">
+
+### Close-up
+
+One thing, before and after, large enough to judge. It also shows what the other pictures were too small to: the line got fainter.
+
+<img src="examples/primitives/closeup.png" width="620" alt="The deadline enlarged, before above after. The new line is paler, and pm has become am">
+
+### Value
+
+A single change inside a sentence. It is measured, not typed, so the sentence can't get it wrong.
+
+<img src="examples/primitives/value.png" width="620" alt="The ticket now says: free changes until 6 am the day before, with pm struck out">
+
+## Why not let the agent make it from scratch?
+
+It can, and it might look great. But every time, it has to work out again how to find what changed, how to draw it, and whether it missed something. It does that in the middle of the job you asked for.
+
+The primitives are that thinking, done once. **They fix what should never vary, and leave open what should.**
+
+| The primitives take care of | Your agent decides |
 | --- | --- |
-| Version | The thing at one moment. As many as you like |
-| View | Shows a version, with changed words struck or underlined |
-| Callouts | Everything measured on a view, each with a line to its place |
-| Callout | One of those, in your agent's own words, with the measured values kept |
-| Close-up | One thing before and after, enlarged, anywhere on the page |
-| Value | One measured change inside a sentence, like 12 → 17 |
+| Finding what changed by reading the page, not from memory | Which changes matter, and why |
+| Exact old and new values | What to call things, and what to ask |
+| Marks and values that are always written the same way | The layout, type and colour |
+| Lines that don't cross, and notes that don't overlap | How much to show, and to whom |
+| A list of whatever the page leaves out | Whether to tell you about it |
 
-They're HTML tags, so the layout, type and colour are ordinary HTML and CSS. The skill comes with a few pages to start from.
+So your agent spends its effort on what you need to understand, not on drawing arrows. And because the pieces don't assume a layout, it can make pages we never thought of.
 
-Each change is said once, in the place that shows it best, with its exact values.
+## What you can make with them
+
+These all use the same five pieces. The skill comes with each one as a page to start from, and your agent can change it, or ignore it and make its own.
+
+| To | It uses |
+| --- | --- |
+| Review a change | Two versions, two views, callouts |
+| Choose between directions | A version and a view for each, and a table of values |
+| See what a component change broke | Two versions of every place it's used, and callouts on what broke |
+| Explain a change in writing | Values and close-ups between your sentences |
 
 ### Choose between directions
 
@@ -59,15 +105,13 @@ It finds labels that wrap or get cut short, things that drop a line, rows that n
 
 ### Explain it in writing
 
-The numbers in the text are measured, not typed.
-
 ![A written note about an email settings panel, in a few sentences beside a picture of it, with measured values in the text](examples/written-note.png)
 
 ### Show only the new version
 
 ![The new pricing plan on deep blue, with every change named beside it and the old words struck through](examples/one-picture.png)
 
-A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention, so it can tell you. It also points out what's easy to miss, like a 6 pm that became 6 am in a restyle, or text that got too faint to read.
+A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention. It also points out what's easy to miss, like that 6 am, or text that got too faint to read.
 
 ## Add to a before and after
 
@@ -120,7 +164,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the parts have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the primitives have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 

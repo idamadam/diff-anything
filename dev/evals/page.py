@@ -93,6 +93,8 @@ def cases(work, only):
         check("a value counts as said", not any(row["property"] in ("Padding", "Background") for row in d["notShown"]), d["notShown"])
     if case("closeups"):
         d, p = draw(work, "closeups", '<div style="width:500px"><p>Text <diff-closeup about="button"></diff-closeup> and <diff-closeup about=".card" show="Padding" width="240"></diff-closeup></p></div>'); check("a close-up can stand in a sentence, at the width asked for", len(p["windows"]) == 2 and near(p["windows"][1][2] - p["windows"][1][0], 240), (p["windows"], d.get("problems"), d.get("error")))
+        long = '<style>*{margin:0}body{font:13.5px/19px Arial;padding:20px}</style><p class="rule">Free changes until 6 %s the day before.</p>'
+        d, p = draw(work, "long line", '<diff-closeup about=".rule" width="430"></diff-closeup>', {"was": long % "pm", "now": long % "am"}); check("a line of words can be enlarged whole", len(p["windows"]) == 1 and not d["problems"], (p["windows"], d["problems"]))
         d, p = draw(work, "narrow", '<div style="padding:30px;width:360px"><diff-view of="now" id="b"></diff-view><diff-callout on="b" about="button" closeup style="margin-top:40px;width:220px"></diff-callout></div>'); check("a close-up fits a narrow callout", len(p["windows"]) == 1 and p["windows"][0][2] <= p["callouts"][0]["box"][0] + 221, (p["windows"], p["callouts"]))
     if case("versions"):
         three = {"base": OLD, "a": NEW, "b": dict(OLD, colour="#a33", go="Go")}
