@@ -260,30 +260,37 @@ yourself. It is ordinary HTML with six tags in it:
 sh scripts/page.sh page.html --png page.png
 ```
 
-### Say less to a person
+### Say each thing once
 
-The data is for you and holds everything. The page is for a person, and one
-that shows everything communicates nothing. Before you lay it out, decide the
-one thing they should see or decide.
+A diff is for work: somebody will review, decide or fix something from it. They
+need the exact values and enough of the picture to see them. What makes a page
+hard to read is not detail but the same detail again: a mark, a callout, a
+shaded band and a sentence that all say the padding grew.
 
-- **One point to a page.** Put it in the headline, or let the picture make it.
-- **Up to three callouts, one or two values each.** Pick the changes that carry
-  the point, with `only` and `show`. Leave out what follows from them: a line
-  height that grew with its type, a button's five new values when it is simply
-  bigger.
-- **Say each thing once.** A changed word marked in the picture needs no
-  callout. A value in a callout needs no shading and no sentence.
-- **Show only what is needed to see it.** The after alone is often enough.
-  Places that are fine are a sentence, not pictures.
-- **Leave room.** Take something away before you make anything smaller.
-- **Then tell them what you left out**, in your message: "I also changed the
-  corners and the button colour." `notShown` in the data lists it. Always say
-  something nobody meant to change, even when it is small.
+So take out repetition, never information they need:
 
-Something must still show the old against the new: marked words, a value, a
-callout. Use `<diff-value>` and never type a number. `crowded` in the data says
-where a page has too much on it and `problems` where it is broken. If another
-agent will read the result, give it the JSON and not a denser page.
+- **Each change in one place, the one that shows it best.** Reworded: marked on
+  the words. A value: a callout. A shape or a space too small to judge by eye: a
+  close-up beside its values.
+- **Group what is one decision**, and leave out what only follows from it: a line
+  height that grew with its type, a page that got longer.
+- **One way of writing it.** The same names, the same order and old → new
+  everywhere, so a reader learns it once. Directions beside each other list the
+  same things in the same order.
+- **The picture first.** No heading that repeats the title, no sentence that
+  describes what is in view. Write what cannot be seen: why, what it costs, what
+  to check.
+- **Repeat nothing across places.** One change to a component is said once, then
+  only what is different in each place. Places that are fine are a sentence.
+- **Then tell them what is not on the page**, from `notShown`, when it matters or
+  nobody meant it.
+
+How much to show depends on what they have to do. Reviewing needs every change.
+Choosing needs the ones that differ. A quick "is this right?" needs the one in
+question. When unsure, keep it: `compare.sh` is the level to aim for.
+
+Use `<diff-value>` and never type a number. `crowded` in the data says where a
+page repeats itself or holds too much, and `problems` where it is broken.
 
 `cases/` has whole pages to copy and change, or to ignore:
 
@@ -293,7 +300,7 @@ agent will read the result, give it the JSON and not a denser page.
 | `directions.html` | Choosing between two or more designs |
 | `rollout.html` | A change to a shared component or token: what it broke in every place it is used |
 | `written-note.html` | A change explained in prose, with close-ups between the sentences |
-| `one-picture.html` | One large picture for people outside the work |
+| `one-picture.html` | The new version only, large, with every change on it |
 
 `references/page.md` has every setting.
 

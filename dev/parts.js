@@ -313,7 +313,7 @@
       const title = element("div", "note-title");
       // The bold line names the thing and every line under it is one exact change.
       const exact = Boolean(note.calm.lead);
-      title.appendChild(element("span", "lead", note.calm.where));
+      title.appendChild(element("span", "note-name", note.calm.where));
       node.appendChild(title);
       const plain = note.rows.filter((row) => !row.text);
       const folded = plain.length > 1 && !exact;

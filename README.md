@@ -45,27 +45,27 @@ A before and after isn't always the right shape. The skill is made of parts, and
 
 They're HTML tags, so the layout, type and colour are ordinary HTML and CSS. The skill comes with a few pages to start from.
 
-People get the simple version: one point, a few callouts, nothing said twice. Everything else stays in the data, for your agent.
+Each change is said once, in the place that shows it best, with its exact values.
 
 ### Choose between directions
 
-![Today's booking sheet beside two new directions. Changed words are underlined, and one line under each direction says what it does](examples/directions.png)
+![Today's booking sheet beside two new directions. Under each direction are the values that differ, with the chosen time enlarged](examples/directions.png)
 
 ### Change a component, see what it broke
 
 It finds labels that wrap or get cut short, things that drop a line, rows that no longer fit, and places that didn't take the change. Your agent can fix what it finds and run it again.
 
-![Four of the seven places a bigger button is used, where something broke: a German label is cut short, a checkout label wraps, a list shows three rows where it showed four, and a dialog button drops to its own line](examples/rollout.png)
+![A bigger button, then four places it broke: a German label is cut short, a checkout label wraps, a list shows three rows where it showed four, and a dialog button drops to its own line](examples/rollout.png)
 
 ### Explain it in writing
 
 The numbers in the text are measured, not typed.
 
-![A written note about an email settings panel, in two sentences beside a picture of it, with a measured value in the text](examples/written-note.png)
+![A written note about an email settings panel, in a few sentences beside a picture of it, with measured values in the text](examples/written-note.png)
 
-### Show one picture
+### Show only the new version
 
-![The new pricing plan on deep blue, with the old price and storage struck through beside the new ones](examples/one-picture.png)
+![The new pricing plan on deep blue, with every change named beside it and the old words struck through](examples/one-picture.png)
 
 A page can leave things out, but not quietly. The skill always tells your agent which changes the page doesn't mention, so it can tell you.
 

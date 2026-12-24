@@ -136,16 +136,16 @@ is saved that way. A place with nothing found can still be ugly.
 ## The data
 
 - `notShown`: every change the page does not say anywhere, with its values.
-  **It is for you, not a list to get to zero.** Most of it belongs off the page.
-  Read it for anything that matters or that nobody meant, and say that.
-- `crowded`: where the page says too much for a person, or says a thing twice.
+  Read it for anything the reader needs or that nobody meant. What only follows
+  from another change can stay there.
+- `crowded`: where the page says a thing twice, or holds too much to follow.
 - `problems`: callouts that touch or lie over a view, things off the page, a
   version wider than its window. Put these right.
 - `broke`: for each view asked, whether it needs a look and what was found.
 - `notMeasured`: values you wrote yourself.
 - `comparisons`: the changes between each two versions, as `data.md` has them.
 - `drawn`: how many views, callouts, lines and close-ups. A callout under
-  another one gets no line, because it would run through the first.
+  a view gets a line only where it has a clear way to its thing.
 
 A mistake in a tag stops the page and says every one that is wrong, with what
 would work.
@@ -165,5 +165,7 @@ The kit's style comes first, so yours wins. These are the names it reads:
 ```
 
 `.note-title`, `.note` and `.note-say` are a callout's name, values and words.
+The kit also uses the classes `pair`, `value`, `prop`, `arrow`, `swatch`,
+`words`, `window`, `pane`, `marks` and `shell`: give yours other names.
 On a dark page set `--added` and `--removed` lighter, and look at the picture.
 A project's `diff-theme.json` is used too.

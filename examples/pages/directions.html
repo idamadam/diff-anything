@@ -8,7 +8,7 @@
 body { padding: 64px; background: #fffef9 }
 main { display: grid; grid-template-columns: repeat(3, 302px); gap: 40px }
 h2 { margin: 0 0 16px; font: 700 21px/26px var(--sans); letter-spacing: -.015em }
-diff-callout { margin-top: 34px }  .note-title { font-size: 16px; line-height: 22px }  .note { font-size: 15px; line-height: 22px }
+diff-callouts { margin-top: 28px }  .note-title { font-size: 15px; line-height: 21px }  .note { font-size: 14px; line-height: 21px }
 </style>
 <main>
   <section>
@@ -18,11 +18,17 @@ diff-callout { margin-top: 34px }  .note-title { font-size: 16px; line-height: 2
   <section>
     <h2>Calm</h2>
     <diff-view of="calm" id="calm-view" width="300"></diff-view>
-    <diff-callout on="calm-view" about=".go" name="Names the time" show="none"></diff-callout>
+    <diff-callouts on="calm-view" show="written">
+      <diff-callout about=".slot.chosen" name="Chosen time" closeup></diff-callout>
+      <diff-callout about=".slots" name="Time slots"></diff-callout>
+    </diff-callouts>
   </section>
   <section>
     <h2>Bold</h2>
     <diff-view of="bold" id="bold-view" width="300"></diff-view>
-    <diff-callout on="bold-view" about=".go" name="Names Noor, and needs two more rows" show="none"></diff-callout>
+    <diff-callouts on="bold-view" show="written">
+      <diff-callout about=".slot.chosen" name="Chosen time" show="Background, Weight, Radius" closeup></diff-callout>
+      <diff-callout about=".slots" name="Time slots">Two more rows, so the sheet is taller.</diff-callout>
+    </diff-callouts>
   </section>
 </main>

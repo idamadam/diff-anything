@@ -1,21 +1,22 @@
 <!--
-  A change explained in a few sentences beside a picture of it, for a changelog,
-  a pull request or a message. The numbers in the text are measured by the page.
+  A change explained in a few sentences, with the measured value of each in the
+  sentence, for a changelog, a pull request or a message.
 -->
 <title>The email settings are easier to read</title>
 <diff-version id="was" src="before.html" width="400"></diff-version>
 <diff-version id="now" src="after.html" width="400"></diff-version>
 <style>
-body { width: 900px; padding: 72px; box-sizing: border-box; background: #fbf7f9; color: #33142a; font: 400 19px/31px Georgia, serif }
+body { width: 960px; padding: 72px; box-sizing: border-box; background: #fbf7f9; color: #33142a; font: 400 19px/31px Georgia, serif }
 main { display: grid; grid-template-columns: 1fr 340px; gap: 64px; align-items: center }
 h1 { font: 600 34px/40px Georgia, serif; letter-spacing: -.02em; margin: 0 0 22px }
-p { margin: 0 0 16px; text-wrap: pretty }  p:last-child { margin: 0 }  diff-value { font-weight: 600 }
+p { margin: 0 0 16px; text-wrap: pretty }  diff-value { font-weight: 600 }
 </style>
 <main>
   <article>
     <h1>The email settings are easier to read</h1>
-    <p>Rows have more room, <diff-value about=".row" show="Padding"></diff-value>, and the small print is darker.</p>
+    <p>The heading is bigger, <diff-value about="h2" show="Font size"></diff-value>, rows have more room, <diff-value about=".row" show="Padding"></diff-value>, and the small print is darker, <diff-value about=".hint" show="Text colour"></diff-value>. The button now reads <diff-value about="button" show="Text"></diff-value>.</p>
     <p>One thing to check: the weekly round-up is now on by default.</p>
+    <diff-closeup about=".row:nth-of-type(3) .switch" width="180"></diff-closeup>
   </article>
   <diff-view of="now" width="340"></diff-view>
 </main>

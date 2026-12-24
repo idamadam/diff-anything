@@ -275,7 +275,7 @@
     if (!change && !words.length && !given.length && !node.getAttribute("name")) { fail(node, "is about something that did not change, so it needs words of its own."); continue; }
     // What was measured there stays, whatever is written: words add to it.
     const texts = change && note && change.details.some((detail) => detail.property === "Text") && !note.rows.some((row) => row.text) ? [{ property: "Text", text: true, before: "…", after: "…" }] : [];
-    let rows = note && note.calm ? [...note.rows, ...texts] : [], phrases = note && note.calm ? note.rows.filter((row) => !row.text).map((row, at) => note.calm.phrases[at] || row.property) : [];
+    let rows = note && note.calm ? [...texts, ...note.rows.filter((row) => row.text), ...note.rows.filter((row) => !row.text)] : [], phrases = note && note.calm ? note.rows.filter((row) => !row.text).map((row, at) => note.calm.phrases[at] || row.property) : [];
     const plain = rows.filter((row) => !row.text), keep = (row) => !want || want.includes(tidy(row.property)) || (row.text && (want.includes("text") || want.includes("words")));
     phrases = phrases.filter((phrase, at) => keep(plain[at])); rows = rows.filter(keep);
     phrases.push(...given.map((row) => row.property)); rows = [...rows, ...given]; for (const row of given) claimed.push({ about: node.getAttribute("name") || about, value: row.property, from: row.before, to: row.after });
@@ -380,7 +380,7 @@
       put(dot, y, "M" + (dot + sign * 3.5) + " " + y + (Math.abs(level - y) < 2 ? "" : "H" + turn + "L" + (turn + sign * across) + " " + level) + "H" + stop);
     } else {
       const down = side === "under" ? 1 : -1, x = Math.round(start.x) + 0.5, end = Math.round(Math.max(words.left + 4, Math.min(words.right - 4, x))) + 0.5, from = start.open ? start.y + down * 5 : (side === "under" ? shell.bottom : shell.top) + down * 8, stop = side === "under" ? head.top - 5 : item.node.getBoundingClientRect().bottom + 5, turn = (side === "under" ? shell.bottom : shell.top) + down * 12;
-      if (through(end, turn, end, stop) || through(x, turn, end, turn)) { unlined += 1; continue; }
+      if (!start.open || through(end, turn, end, stop) || through(x, turn, end, turn)) { unlined += 1; continue; }
       put(x, from, "M" + x + " " + (from + down * 3.5) + (Math.abs(end - x) < 2 ? "" : "V" + turn + "L" + end + " " + (turn + down * Math.min(Math.abs(end - x), Math.max(0, down * (stop - turn))))) + "V" + stop);
     }
   }
@@ -397,10 +397,10 @@
   }
   // Too much for a person to take in. Not a fault in the page, so it is said apart from the problems.
   const crowded = [], perView = new Map(); for (const item of callouts) perView.set(item.view, (perView.get(item.view) || 0) + 1);
-  for (const [view, count] of perView) if (count > 5) crowded.push(count + " callouts on the view of " + view.of + ". A person takes in about three. Keep the ones that matter with `only`, and say the rest in your message.");
-  for (const item of callouts) { const rows = all(".note-row", item.node).length; if (rows > 4) crowded.push("“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” lists " + rows + " values. Keep the one or two that explain it with `show`."); }
+  for (const [view, count] of perView) if (count > 8) crowded.push(count + " callouts on the view of " + view.of + ". Past about eight they are hard to follow. Show part of it with `crop`, or make two pages.");
+  for (const item of callouts) { const rows = all(".note-row", item.node).length; if (rows > 6) crowded.push("“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” lists " + rows + " values. Leave out what only follows from another with `show`."); }
   for (const view of views) if (view.marks.includes("space") && callouts.some((item) => item.view === view && all(".note-row .prop", item.node).some((node) => /^(Padding|Margin|Gap)/.test(node.textContent)))) crowded.push("Space on the view of " + view.of + " is both shaded and listed in a callout. Once is enough.");
-  if (views.length > 8) crowded.push(views.length + " views on one page. Show the ones to act on and name the others in a sentence.");
+  if (views.length > 16) crowded.push(views.length + " views on one page. Show the ones to act on and name the others in a sentence.");
   const solid = [...callouts.map((item) => ["The callout “" + item.node.textContent.trim().slice(0, 30) + "”", item.node]), ...views.map((view) => ["The view of " + view.of, view.shell]), ...all("diff-closeup .window").map((node) => ["The close-up of “" + node.parentElement.getAttribute("about") + "”", node])];
   for (let i = 0; i < solid.length; i += 1) for (let j = i + 1; j < solid.length; j += 1) { const [a, b] = [solid[i][1], solid[j][1]]; if (a.contains(b) || b.contains(a)) continue; const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()]; if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) problems.push(solid[i][0] + " runs into " + solid[j][0].replace(/^The/, "the") + "."); }
   const page = { width: Math.ceil(document.body.getBoundingClientRect().right), height: Math.ceil(Math.max(document.body.getBoundingClientRect().bottom, root.getBoundingClientRect().height)) };

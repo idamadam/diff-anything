@@ -1,12 +1,12 @@
 <!--
-  What a change to a shared component broke. Each place is two versions, joined
-  by `from`. First put every place it is used on the page and read `broke` in
-  the data: that run is for you. Then make this one for a person, with only the
-  places that need a look, worst first, and a sentence for the ones that are
-  fine. Choose places that are hard on it: the narrowest, the longest label,
-  another language, a full list.
+  A change to a shared component and what it broke. Each place is two versions,
+  joined by `from`. First put every place it is used on the page and read
+  `broke` in the data. Then keep the ones that need a look, worst first, and
+  name the ones that are fine in a sentence. Fix them and run it again. Choose
+  places that are hard on it: the narrowest, the longest label, another
+  language, a full list.
 -->
-<title>A bigger, rounder button</title>
+<title>The bigger button breaks four of seven places</title>
 <diff-version id="account-was" src="before/account-german.html" width="300"></diff-version>
 <diff-version id="account" from="account-was" src="after/account-german.html" width="300"></diff-version>
 <diff-version id="checkout-was" src="before/checkout-bar.html" width="320"></diff-version>
@@ -16,31 +16,39 @@
 <diff-version id="cancel-was" src="before/cancel-dialog.html" width="300"></diff-version>
 <diff-version id="cancel" from="cancel-was" src="after/cancel-dialog.html" width="300"></diff-version>
 <style>
-body { padding: 48px }  h1 { font-size: 26px; line-height: 32px }  header { margin: 0 }  .note-title { font-size: 15px; line-height: 21px }  .note { font-size: 14px; line-height: 21px }
-main { display: grid; grid-template-columns: 330px 330px; gap: 44px 56px; margin-top: 32px }  h2 { margin: 0 0 10px; font: 500 13px/18px var(--sans); color: var(--ink-3) }
-diff-callouts { margin-top: 30px }  footer { margin-top: 44px; font-size: 14px; line-height: 21px; color: var(--ink-3) }
+body { padding: 40px; width: 1010px }  h1 { font-size: 26px; line-height: 32px }
+.fine { margin: 36px 0 0; color: var(--ink-3); font-size: 14px; line-height: 21px }  h3 { margin: 0 0 10px; font: 600 13.5px/19px var(--sans); grid-column: 1 / -1 }
+section { display: grid; grid-template-columns: 290px 290px 1fr; column-gap: 20px; margin-top: 30px; align-items: start }  section > diff-callouts { margin-left: 44px }
 </style>
 <h1>The bigger button breaks four of seven places</h1>
-<main>
-  <section>
-    <h2>Account, in German</h2>
-    <diff-view of="account" id="account-view" width="328" marks="none"></diff-view>
-    <diff-callouts on="account-view" show="broke" component=".btn"></diff-callouts>
-  </section>
-  <section>
-    <h2>Checkout bar</h2>
-    <diff-view of="checkout" id="checkout-view" width="328" marks="none"></diff-view>
-    <diff-callouts on="checkout-view" show="broke" component=".btn"></diff-callouts>
-  </section>
-  <section>
-    <h2>Parcel list</h2>
-    <diff-view of="list" id="list-view" width="328" marks="none"></diff-view>
-    <diff-callouts on="list-view" show="broke" component=".btn"></diff-callouts>
-  </section>
-  <section>
-    <h2>Cancel dialog</h2>
-    <diff-view of="cancel" id="cancel-view" width="328" marks="none"></diff-view>
-    <diff-callouts on="cancel-view" show="broke" component=".btn"></diff-callouts>
-  </section>
-</main>
-<footer>Moving house, the empty list and tracking a parcel are fine.</footer>
+<section>
+  <h3>The button</h3>
+  <diff-view of="list-was" crop=".btn" alone width="288"></diff-view>
+  <diff-view of="list" id="button" crop=".btn" alone width="288"></diff-view>
+  <diff-callouts on="button" show="written"><diff-callout about=".btn" show="Background, Font size, Radius, Padding" closeup></diff-callout></diff-callouts>
+</section>
+<section>
+  <h3>Account, in German</h3>
+  <diff-view of="account-was" width="288" marks="none"></diff-view>
+  <diff-view of="account" id="account-view" width="288" marks="none"></diff-view>
+  <diff-callouts on="account-view" show="broke" component=".btn"></diff-callouts>
+</section>
+<section>
+  <h3>Checkout bar</h3>
+  <diff-view of="checkout-was" width="288" marks="none"></diff-view>
+  <diff-view of="checkout" id="checkout-view" width="288" marks="none"></diff-view>
+  <diff-callouts on="checkout-view" show="broke" component=".btn"></diff-callouts>
+</section>
+<section>
+  <h3>Parcel list</h3>
+  <diff-view of="list-was" width="288" marks="none"></diff-view>
+  <diff-view of="list" id="list-view" width="288" marks="none"></diff-view>
+  <diff-callouts on="list-view" show="broke" component=".btn"></diff-callouts>
+</section>
+<section>
+  <h3>Cancel dialog</h3>
+  <diff-view of="cancel-was" width="288" marks="none"></diff-view>
+  <diff-view of="cancel" id="cancel-view" width="288" marks="none"></diff-view>
+  <diff-callouts on="cancel-view" show="broke" component=".btn"></diff-callouts>
+</section>
+<p class="fine">Moving house, the empty list and tracking a parcel are fine.</p>

@@ -80,8 +80,8 @@ def cases(work, only):
         pairs = sorted((path[1], path[3]) for path in p["paths"]); check("ten close together still do not touch or cross", len(p["callouts"]) >= 8 and all(a[1] + 10 <= b[0] for a, b in zip(tops, tops[1:])) and [e for _, e in pairs] == sorted(e for _, e in pairs) and not d["problems"], (len(p["callouts"]), d["problems"], pairs))
     if case("restraint"):
         d, p = draw(work, "restraint", PAIR.replace('width="240"', 'width="240" marks="words, space"') % (COLUMN % (300, '<diff-callouts on="b"></diff-callouts>'))); check("says when a change is shown twice", any("both shaded and listed" in x for x in d["crowded"]), d["crowded"])
-        many = [dict(OLD, extra="".join(f'<p style="font-size:{size + n * step}px">Line {n}</p>' for n in range(8))) for size, step in ((12, 0), (13, 1))]
-        d, p = draw(work, "too many", PAIR % (COLUMN % (300, '<diff-callouts on="b"></diff-callouts>')), {"was": many[0], "now": many[1]}); check("says when there are too many callouts for a person", any("about three" in x for x in d["crowded"]), d["crowded"])
+        many = [dict(OLD, extra="".join(f'<p style="font-size:{size + n * step}px">Line {n}</p>' for n in range(11))) for size, step in ((12, 0), (13, 1))]
+        d, p = draw(work, "too many", PAIR % (COLUMN % (300, '<diff-callouts on="b"></diff-callouts>')), {"was": many[0], "now": many[1]}); check("says when there are too many callouts to follow", any("about eight" in x for x in d["crowded"]), d["crowded"])
     if case("written"):
         d, p = draw(work, "written", PAIR % (COLUMN % (300, '<diff-callouts on="b"><diff-callout about="button" name="The way in">Says when.</diff-callout></diff-callouts>'))); mine = next(c for c in p["callouts"] if c["title"] == "The way in")
         check("words of your own keep what was measured", mine["say"] == "Says when." and any("Background" in row for row in mine["rows"]), mine); check("and the words that changed", mine["ins"] and "today" in " ".join(mine["ins"]), mine)
