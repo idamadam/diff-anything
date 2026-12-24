@@ -341,9 +341,9 @@
   "name": "watering",
   "about": "A plant list with roomier rows, and a long value beside a close-up",
   "width": 360,
-  "before": "watering-before.html",
-  "after": "watering-after.html",
-  "notes": "watering-notes.json",
+  "before": "../../../examples/watering-before.html",
+  "after": "../../../examples/watering-after.html",
+  "notes": "../../../examples/watering-notes.json",
   "options": [
    "--close-ups",
    "chosen"

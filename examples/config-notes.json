@@ -1,0 +1,21 @@
+{
+  "headline": "A version bump that also changes two settings",
+  "notes": [
+    {
+      "changes": [
+        2
+      ],
+      "closeUp": true,
+      "title": "Debug is on",
+      "say": "Left on for production? This service handles card details."
+    },
+    {
+      "changes": [
+        1
+      ],
+      "closeUp": true,
+      "title": "Fewer replicas",
+      "say": "Six down to two, in the same change as a new version."
+    }
+  ]
+}
