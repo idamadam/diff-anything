@@ -129,8 +129,8 @@ with what each change means beside it**:
   in each, not one after the other.
 - **Group what is one decision,** and leave out what only follows from it.
 - **Take the colours and type from the thing itself,** so it feels like theirs.
-- **Never type a number the page can measure.** Use `<diff-value>` or `show`. One
-  you worked out yourself goes in as `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.
+- **Never type a number the page can measure.** Use `<diff-value>` or `show`, with
+  `codes` where they need a colour's hex. One you worked out yourself goes in as `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.
 
 ## Two pictures
 

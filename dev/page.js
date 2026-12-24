@@ -23,8 +23,8 @@
   const fail = (node, why) => { wrong.push(tagOf(node) + " " + why); return null; };
   const ALLOWED = {
     "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
-    "diff-callouts": ["on", "show", "only", "except", "component", "closeups"], "diff-callout": ["on", "about", "name", "show", "closeup"],
-    "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to"],
+    "diff-callouts": ["on", "show", "only", "except", "component", "closeups", "codes"], "diff-callout": ["on", "about", "name", "show", "closeup", "codes"],
+    "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to", "codes"],
   };
   const plainAttribute = (name) => /^(class|style|id|title|lang|dir|role|hidden)$|^(data|aria)-/.test(name);
   for (const [tag, allowed] of Object.entries(ALLOWED)) for (const node of all(tag)) for (const { name } of node.attributes) if (!allowed.includes(name) && !plainAttribute(name)) fail(node, "has no setting called " + name + ". It takes " + allowed.join(", ") + ".");
@@ -393,10 +393,10 @@
   }
 
   // ---- values and callouts
-  const valueNode = (pair, change, detail) => {
+  const valueNode = (pair, change, detail, codes) => {
     if (detail.property === "Text") return wordsOf(pair, change);
     const node = element("span"); if (detail.before === undefined || detail.after === undefined) { node.textContent = detail.property; return node; }
-    [detail.before, detail.after].forEach((raw, index) => { if (index) node.append(element("span", "arrow", "→")); const colour = detail.color && DiffAnything.colourOf(raw); if (colour) { const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "transparent" : colour; swatch.title = colour; node.append(swatch); } else node.append(pair.given ? String(raw) : DiffAnything.tidyValue(detail, raw)); });
+    [detail.before, detail.after].forEach((raw, index) => { if (index) node.append(element("span", "arrow", "→")); const colour = detail.color && DiffAnything.colourOf(raw); if (colour) { const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "transparent" : colour; swatch.title = colour; node.append(swatch); if (codes) node.append(element("span", "code", colour)); } else node.append(pair.given ? String(raw) : DiffAnything.tidyValue(detail, raw)); });
     return node;
   };
   const measuredOn = (pair, tag, about, show) => {
@@ -423,7 +423,7 @@
     const pair = await known(which), found = measuredOn(pair, node, node.getAttribute("about"), node.getAttribute("show")); if (!found) continue; meetPair(pair);
     const detail = found.details[0]; if (!detail) { fail(node, "is about something that was only added, removed or moved: it has no value."); continue; }
     const bare = tidy(node.getAttribute("show")) === "words";
-    node.textContent = ""; node.append(valueNode(pair, found.change, detail)); if (bare) { const line = node.querySelector(".words"), kept = all("del, ins", line); line.replaceChildren(...kept.flatMap((one, at) => (at ? [" ", one] : [one]))); } tell(pair, found.change.n, detail.property);
+    node.textContent = ""; node.append(valueNode(pair, found.change, detail, node.hasAttribute("codes"))); if (bare) { const line = node.querySelector(".words"), kept = all("del, ins", line); line.replaceChildren(...kept.flatMap((one, at) => (at ? [" ", one] : [one]))); } tell(pair, found.change.n, detail.property);
     // The same value on several alike things is said once for all of them.
     for (const other of pair.changes) if (other.details.some((one) => one.property === detail.property && String(one.before) === String(detail.before) && String(one.after) === String(detail.after))) tell(pair, other.n, detail.property);
   }
@@ -677,6 +677,13 @@
     const far = strained(view); if (far > 4 && (perView.get(view) || 0) <= 8) crowded.push(far + " callouts on the view of " + view.of + " have been pushed far from their places, so their lines tangle. Give each part its own view with `crop`, or say fewer things.");
   }
   if (tiny.size) crowded.push("The changed words come out at about " + Math.min(...tiny.values()) + " pixels on the view" + (tiny.size > 1 ? "s" : "") + " of " + [...tiny.keys()].join(" and ") + ", too small to read. Show the part that matters closer with `crop`, or make the view wider.");
+  // A line that stops at the edge of its picture seems to point at whatever is in the way, so say which side is clear.
+  const nameOf = (item) => "“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "”";
+  for (const [view, count] of perView) {
+    const short = count > 4 ? [] : callouts.filter((item) => item.view === view && item.start && !item.start.open), dots = view.dots, ways = { left: "to the left of it", right: "to the right of it", under: "under it", over: "above it" };
+    for (const item of short) { const x = item.x; delete item.x; const clear = ["under", "left", "right", "over"].find((side) => { view.dots = []; const start = startOf(item, side); return start && start.open; }); item.x = x; view.dots = dots; if (clear) crowded.push("The line for " + nameOf(item) + " stops at the edge of the view of " + view.of + ", because something is in its way, and seems to point at that instead. The way is clear " + ways[clear] + ": put the callout there."); }
+  }
+  const numbered = callouts.filter((item) => /^\W*[0-9]+[.):]\s/.test((item.node.querySelector(".note-title") || item.node).textContent.trim())); if (numbered.length > 1) crowded.push(numbered.length + " callouts are numbered. The line already joins each one to its place, so take the numbers out, and put a close-up in the callout it belongs to with `closeup`.");
   for (const item of callouts) { const rows = all(".note-row", item.node).length; if (rows > 6) crowded.push("“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” lists " + rows + " values. Leave out what only follows from another with `show`."); }
   for (const view of views) if (view.marks.includes("space") && callouts.some((item) => item.view === view && all(".note-row .prop", item.node).some((node) => /^(Padding|Margin|Gap)/.test(node.textContent)))) crowded.push("Space on the view of " + view.of + " is both shaded and listed in a callout. Once is enough.");
   if (views.length > 16) crowded.push(views.length + " views on one page. Show the ones to act on and name the others in a sentence.");

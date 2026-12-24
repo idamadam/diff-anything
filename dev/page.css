@@ -15,6 +15,8 @@
   :where(diff-view, diff-callout, diff-closeup, diff-value) .note-row { flex-wrap: wrap; white-space: normal; }
   :where(diff-view, diff-callout, diff-closeup, diff-value) .note-row.copy { display: block; color: var(--ink-2); }
   :where(diff-view, diff-callout, diff-closeup, diff-value) .note-say + .note-detail, :where(diff-view, diff-callout, diff-closeup, diff-value) .note-detail + .note-say { margin-top: 2px; }
+  diff-value .code { margin-right: 0; white-space: nowrap; }
+  diff-callouts[codes] .note-box.callout .note-row .hex, diff-callout[codes] .note-box.callout .note-row .hex { display: inline; font: inherit; }
   diff-value .swatch:last-child, diff-value .swatch:has(+ .arrow) { margin-right: 0; }
   :where(diff-view, diff-callout, diff-closeup, diff-value) .note-say { text-wrap: balance; }
   /* Words that went and words that came, the same in a sentence as on the picture. */

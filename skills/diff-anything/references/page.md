@@ -103,6 +103,8 @@ and nothing is said twice:
 - It is set in the page's own type, a little larger for the name. Give the column
   a `font-size` to make all of it larger or smaller.
 - `closeup` puts a close-up with it.
+- `codes`, on one callout or the whole column, writes each colour's code beside
+  its swatch, for somebody who has to copy it.
 - It can stand anywhere by itself with `on`, not only in a column.
 - For a fact you worked out yourself, put
   `<diff-value from="7.1" to="4.6">Contrast</diff-value>` inside, or in any
@@ -129,7 +131,8 @@ One measured change, in a line of text.
 <p>The button says what it does: <diff-value about="button" show="Text"></diff-value>.</p>
 ```
 
-It gives 12 → 17, two swatches for a colour, or the words themselves, struck
+It gives 12 → 17, two swatches for a colour (with their codes if you add
+`codes`), or the words themselves, struck
 and underlined. Use it instead of typing a number: it cannot be wrong.
 `show="Text"` gives the whole line with its changes marked, and `show="Words"`
 only the words that changed, for a sentence of your own. `show="Height"` and
