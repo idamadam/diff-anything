@@ -196,7 +196,7 @@ The kit's style comes first, so yours wins. These are the names it reads:
 }
 ```
 
-`.note-title`, `.note` and `.note-say` are a callout's name, values and words.
+`.note-title`, `.note-box` and `.note-say` are a callout's name, values and words.
 The kit's own styles only reach inside its tags, so your classes can have any
 name.
 On a dark page set `--added` and `--removed` lighter, and look at the picture.

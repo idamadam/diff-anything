@@ -19,11 +19,11 @@
 <style>
 body { --radius: 18px; width: 560px; box-sizing: border-box; padding: 34px 26px 32px; background: #eef4f6; color: #0c2a3a; font: 400 16px/23px system-ui, sans-serif }
 h1 { margin: 0; font-size: 31px; line-height: 35px; letter-spacing: -.025em; text-wrap: balance }  .lead { margin: 8px 0 24px; text-wrap: pretty }
-.pair { display: flex; gap: 42px }  .pair diff-callouts { flex: 1 }
+.show { display: flex; gap: 42px }  .show diff-callouts { flex: 1 }
 </style>
 <h1>Your Studio plan is changing in March</h1>
 <p class="lead">You don’t need to do anything.</p>
-<div class="pair">
+<div class="show">
   <diff-view of="now" id="plan" marks="together" crop=".card" pad="0" width="286"></diff-view>
   <diff-callouts on="plan" show="written">
     <diff-callout about=".price" name="You pay less">For each person.</diff-callout>

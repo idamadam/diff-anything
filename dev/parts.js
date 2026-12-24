@@ -384,7 +384,7 @@
 
   // One note as it reads in the margin.
   function noteNode(note) {
-    const node = element("div", "note");
+    const node = element("div", "note-box");
     node.dataset.kind = note.kind;
     if (note.written) node.dataset.written = "true";
     if (note.tier) node.dataset.tier = String(note.tier);
@@ -421,10 +421,10 @@
         };
         if (row.text && !row.before) line.append(value("new", row.after));
         else if (row.text && !row.after) line.append(value("old", row.before));
-        else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
+        else if (exact) { const pair = element("span", "note-pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
         else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
         if (row.more) line.classList.add("many");
-        for (const next of row.more || []) { const pair = element("span", "pair"), cell = (raw, side) => { const made = value(side, raw); if (next.color) return made; made.textContent = DiffAnything.tidyValue(next, raw); return made; }; pair.append(cell(next.before, "old"), element("span", "arrow", "→"), cell(next.after, "new")); const last = line.lastElementChild; last.append(element("span", "comma", ",")); line.append(" ", pair); }
+        for (const next of row.more || []) { const pair = element("span", "note-pair"), cell = (raw, side) => { const made = value(side, raw); if (next.color) return made; made.textContent = DiffAnything.tidyValue(next, raw); return made; }; pair.append(cell(next.before, "old"), element("span", "arrow", "→"), cell(next.after, "new")); const last = line.lastElementChild; last.append(element("span", "comma", ",")); line.append(" ", pair); }
         if (closeColours(row)) line.dataset.close = "true";
         rows.appendChild(line);
       }
@@ -486,7 +486,7 @@
           } else cell.textContent = DiffAnything.tidyValue(row, raw);
           return cell;
         };
-        const pair = element("span", "pair");
+        const pair = element("span", "note-pair");
         pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
         line.append(pair);
         if (closeColours(row)) line.dataset.close = "true";

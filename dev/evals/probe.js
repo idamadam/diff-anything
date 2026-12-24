@@ -58,7 +58,7 @@
     });
     const away = (point, rect) => Math.hypot(Math.max(rect.left - point[0], 0, point[0] - rect.right), Math.max(rect.top - point[1], 0, point[1] - rect.bottom));
 
-    const notes = [...document.querySelectorAll(".note")].filter((node) => !node.parentElement.closest(".note"));
+    const notes = [...document.querySelectorAll(".note-box")].filter((node) => !node.parentElement.closest(".note-box"));
     // What a close-up shows: whether both sides are there, which part of the after it is on, and how far apart the
     // two halves look. The difference is measured on what is seen: the edges of the shaded space, or of the thing
     // itself where nothing is shaded, in the page's pixels from the corner of each half.

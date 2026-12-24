@@ -224,7 +224,7 @@ PASTE THE AFTER HTML HERE
     const data = { ...measured, notes: grouped, check: secondLook({ changes: result.changes, recorded }), changes: result.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest), layout: stack ? "stack" : "side", ...(scale < 1 ? { scale: Number(scale.toFixed(2)) } : {}),
       // How many of the notes are on the picture. Fewer than notes.length when a
       // removal is labelled on the element itself and needs no note.
-      drawn: document.querySelectorAll(".note").length,
+      drawn: document.querySelectorAll(".note-box").length,
       closeUps: board.windows.filter(({ node }) => node.isConnected).map(({ n }) => n),
       ...(unmet.length ? { closeUpsNotShown: unmet } : {}),
       ...(settings.themed ? { theme: settings.themed } : {}),

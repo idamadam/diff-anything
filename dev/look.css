@@ -26,8 +26,8 @@
   .margin[hidden] { display: none; }
   .notes { position: relative; }
   .bands { position: absolute; left: 0; top: 0; }
-  .note { position: absolute; left: 0; right: 0; box-sizing: border-box; color: var(--ink-2); }
-  .note.callout { right: auto; }
+  .note-box { position: absolute; left: 0; right: 0; box-sizing: border-box; color: var(--ink-2); }
+  .note-box.callout { right: auto; }
   .note-title { font: 600 13.5px/19px var(--sans); letter-spacing: -.003em; color: var(--ink); text-wrap: balance; }
   .note-title .kind { margin-right: 6px; }
   .note-title .count, .note-title .quote { font-weight: 400; color: var(--ink-3); margin-left: 5px; }
@@ -38,11 +38,11 @@
   /* Changed wording is marked on the words themselves, in the picture. */
   .note-row.copy { display: none; }
   .note-row > .prop { flex: 0 0 auto; margin-right: 5px; color: var(--ink-3); }
-  .note-row .pair, .note-row .value { display: inline-flex; align-items: baseline; }
+  .note-row .note-pair, .note-row .value { display: inline-flex; align-items: baseline; }
   /* Two long values do not fit on one line: the new one goes under the old one. */
-  .note-row > .pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
+  .note-row > .note-pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
   .note-row.many { flex-wrap: wrap; white-space: normal; }
-  .note-row.many > .pair { flex: 0 0 auto; margin-right: 6px; }
+  .note-row.many > .note-pair { flex: 0 0 auto; margin-right: 6px; }
   .note-row .value { gap: 5px; color: var(--ink-3); }
   .note-row .value.old { color: var(--ink-3); }
   .note-row .arrow { margin: 0 4px; color: var(--ink-4); }
@@ -55,15 +55,15 @@
   /* A long value wraps instead of running under the close-up. */
   .with-window .note-row { flex-wrap: wrap; white-space: normal; }
   .with-window .note-row > .prop { flex: 0 1 auto; }
-  .with-window .note-row > .pair { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; }
+  .with-window .note-row > .note-pair { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; }
   /* Beside a close-up the two colours can be seen for themselves. */
   .with-window .note-row[data-close] .hex { display: none; }
   /* Above and below a wide piece a callout is narrow: a value's name takes only the room it needs and a row may wrap. */
-  .note.callout .note-row { flex-wrap: wrap; white-space: normal; }
-  .note.callout .note-row > .prop { flex: 0 0 auto; margin-right: 8px; }
-  .note.callout .note-row .hex { display: none; }
+  .note-box.callout .note-row { flex-wrap: wrap; white-space: normal; }
+  .note-box.callout .note-row > .prop { flex: 0 0 auto; margin-right: 8px; }
+  .note-box.callout .note-row .hex { display: none; }
   /* A close-up of a change in shape or spacing, beside the words about it. */
-  .note.with-window { display: flex; gap: 14px; align-items: flex-start; }
+  .note-box.with-window { display: flex; gap: 14px; align-items: flex-start; }
   .note-text { flex: none; }
   .window { position: relative; flex: none; overflow: hidden; border-radius: min(8px, var(--radius)); background: #fff; }
   .window::after { content: ""; position: absolute; inset: 0; border-radius: min(8px, var(--radius)); box-shadow: inset 0 0 0 1px var(--rule); }
@@ -84,7 +84,7 @@
   .note-sub .note-row + .note-row::before { content: ","; }
   /* Callouts that found no room by the picture, listed under it in the same words. */
   .plain-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px 28px; margin-top: 22px; align-items: start; }
-  .plain-list .note { position: static; }
+  .plain-list .note-box { position: static; }
 
   /* The line from a callout to its place */
   .leaders { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
