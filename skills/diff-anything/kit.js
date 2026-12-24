@@ -3795,7 +3795,10 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if (!VISIBLE(now) || !VISIBLE(was) || now.ownerSVGElement) continue;
       const part = inPart(now), style = doc.defaultView.getComputedStyle(now);
       const clipped = (node, seen) => (seen.overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1) || (/hidden|clip/.test(seen.overflowY) && ownText(node) && node.scrollHeight > node.clientHeight + 2);
-      if ((ownText(now) || parts.has(now)) && clipped(now, style) && !clipped(was, old.defaultView.getComputedStyle(was)) && words(now)) { add("cut", now, { name: words(now), by: Math.max(now.scrollWidth - now.clientWidth, now.scrollHeight - now.clientHeight) }); continue; }
+      // Words that only spread into the padding are all still there: they are cut when they pass the edge itself,
+      // or the padding where they end in dots.
+      const lost = (node) => { const range = doc.createRange(); range.selectNodeContents(node); const lines = [...range.getClientRects()].filter((one) => one.width > 0); if (!lines.length) return true; const box = node.getBoundingClientRect(), left = box.left + node.clientLeft, top = box.top + node.clientTop, dots = style.textOverflow !== "clip" && !/flex|grid/.test(style.display) ? parseFloat(style.paddingRight) || 0 : 0; return lines.some((one) => one.left < left - 1 || one.right > left + node.clientWidth - dots + 1 || one.bottom > top + node.clientHeight + 2 || one.top < top - 2); };
+      if ((ownText(now) || parts.has(now)) && clipped(now, style) && lost(now) && !clipped(was, old.defaultView.getComputedStyle(was)) && words(now)) { add("cut", now, { name: words(now), by: Math.max(now.scrollWidth - now.clientWidth, now.scrollHeight - now.clientHeight) }); continue; }
       if (ownText(now)) {
         const [m, n] = [linesOf(was), linesOf(now)];
         if (n > m) add(part ? "wraps" : "lines", part || now, { name: words(part || now), m, n });

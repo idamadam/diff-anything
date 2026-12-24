@@ -117,8 +117,9 @@ with what each change means beside it**:
 
 ### What makes one easy to read
 
-- **Put the note at its place.** Never number a picture and explain the numbers
-  elsewhere: they have to look each one up, find it and come back.
+- **Put the note at its place,** with a callout: a line from your words to the
+  spot. A heading over two pictures leaves them to hunt for what it means, and a
+  number on a picture has to be looked up elsewhere.
 - **Say each thing once,** in the place that shows it best. The words are already
   marked, so a callout says what they do not: it costs more, it gets cut off,
   nobody asked for it.
@@ -130,7 +131,8 @@ with what each change means beside it**:
 - **Group what is one decision,** and leave out what only follows from it.
 - **Take the colours and type from the thing itself,** so it feels like theirs.
 - **Never type a number the page can measure.** Use `<diff-value>` or `show`, with
-  `codes` where they need a colour's hex. One you worked out yourself goes in as `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.
+  `codes` where they need a colour's hex. One you worked out yourself goes in as
+  `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.
 
 ## Two pictures
 
