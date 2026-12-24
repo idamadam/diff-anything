@@ -30,6 +30,20 @@ A before and after, with every change found, measured and named. The two below, 
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
+## Change a component, see where it lands
+
+A new button looks great on its own. What you need to know is where it broke something.
+
+Give the skill the places a component is used, before and after. The change is said once, the places that need you come first, and the ones that are fine stay out of the way.
+
+![A sheet for a bigger, rounder button. A German label is cut short, a checkout label wraps, a list shows three rows where it showed four, and a dialog button drops to its own line. Three other places are probably fine](examples/rollout.png)
+
+It also counts how far the change reached. We gave [Bootstrap](https://getbootstrap.com)'s button new padding, corners and weight, and ran its own example pages through: of 144 buttons, 15 took all of it, 120 took some, and 9 looked the same as before.
+
+Your agent can read the same list, fix what it finds, and run it again until nothing needs a look.
+
+> Make the button bigger and rounder, then show me everywhere it breaks.
+
 ## Your agent can make it say more
 
 The skill knows what changed. Your agent knows why, and which part matters.
@@ -75,6 +89,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - **Spacing, size and position**
 - **Things added, removed or moved**
 - **State**, such as a toggle that is now on
+- **What a component change broke**: labels that wrap or are cut short, things that drop a line, rows that no longer fit, places that didn't take the change
 
 ## What it needs
 

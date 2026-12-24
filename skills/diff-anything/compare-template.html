@@ -2778,11 +2778,14 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   // The page's own measures, in its pixels: the white round the picture, how far under a callout's top its line
   // meets it, the room between two callouts, and how far a line keeps from words and things it does not belong to.
   const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 160, PANE = 80;
+  // What both pages are drawn with: a note as it reads, its close-up, and the line from it to its place.
+  // Each page has its own `board`, `settings` and `element`.
   // Everything painted on a side, as boxes in that side's own pixels: each line of words, and each element with
   // a surface or an edge of its own. Worked out once a side.
-  const seen = {};
+  const seen = new WeakMap();
   const painted = (frames, side) => {
-    if (seen[side]) return seen[side];
+    if (!seen.has(frames)) seen.set(frames, {});
+    const known = seen.get(frames); if (known[side]) return known[side];
     const view = frames[side].contentWindow, inner = view.document, boxes = [];
     const none = (colour) => !colour || colour === "none" || colour === "transparent" || /,\s*0\)$/.test(colour);
     const walker = inner.createTreeWalker(inner.body, 4);
@@ -2801,7 +2804,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const box = node.getBoundingClientRect();
       if (drawn && box.width > 0 && box.height > 0) boxes.push({ box, node });
     }
-    return (seen[side] = boxes);
+    return (known[side] = boxes);
   };
   // Whether a line can run straight from an element's edge to the edge of its side over nothing but what the
   // element sits on, keeping clear of everything else. Given in the side's own pixels; level or upright.
@@ -2817,18 +2820,613 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       return box.right > run.left && box.left < run.right && box.bottom > run.top && box.top < run.bottom;
     });
   };
-  const settings = {"bands":false,"layout":"auto","fit":900,"fitGiven":false,"margin":268,"gap":20,"closeUps":"auto"};
-  let written = JSON.parse(document.getElementById("diff-anything-written").textContent);
-  const status = document.getElementById("status");
-  const board = document.getElementById("board");
-  const element = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
-  const contentHeight = (frame) => { const inner = frame.contentWindow.document; return Math.max(inner.documentElement.scrollHeight, inner.body ? inner.body.scrollHeight : 0); };
   // Show one part of a frame (given in the frame's own pixels) at a scale.
   const show = (frame, crop, scale) => {
     frame.style.transform = "translate(" + (-crop.x * scale) + "px," + (-crop.y * scale) + "px) scale(" + scale + ")";
     frame.parentElement.style.width = Math.round(crop.width * scale) + "px";
     frame.parentElement.style.height = Math.round(crop.height * scale) + "px";
   };
+  // Two colours a reader could not tell apart as swatches, or one that is not a colour at all.
+  function closeColours(row) {
+    if (!row.color || row.beforeGradient || row.afterGradient) return false;
+    const [a, b] = [row.before, row.after].map((value) => DiffAnything.colourOf(value));
+    if (![a, b].every((colour) => /^#[0-9a-f]{6}/i.test(colour))) return true;
+    const [x, y] = [a, b].map((colour) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)));
+    return Math.hypot(2 * (x[0] - y[0]), 3 * (x[1] - y[1]), x[2] - y[2]) / Math.sqrt(14) < 12;
+  }
+
+  // One note as it reads in the margin.
+  function noteNode(note) {
+    const node = element("div", "note");
+    node.dataset.kind = note.kind;
+    if (note.written) node.dataset.written = "true";
+    if (note.tier) node.dataset.tier = String(note.tier);
+    if (note.calm) {
+      const title = element("div", "note-title");
+      // The bold line names the thing and every line under it is one exact change.
+      const exact = Boolean(note.calm.lead);
+      title.appendChild(element("span", "lead", note.calm.where));
+      node.appendChild(title);
+      const plain = note.rows.filter((row) => !row.text);
+      const folded = plain.length > 1 && !exact;
+      // Two kinds of text and no more: the bold line says what happened, the plain line says to what and by how much.
+      const detail = element("div", "note-detail");
+      if (exact && !plain.length) detail.appendChild(element("span", "", /^Reworded/.test(note.calm.lead) ? "Reworded" : note.calm.lead === "New" ? "Added" : note.calm.lead));
+      if (exact) node.dataset.spec = "true";
+      if (folded) (exact ? detail : node).appendChild(element(exact ? "span" : "div", "note-phrases", note.calm.phrases.join(", ").replace(/, ([A-Z])/g, (all, letter) => ", " + letter.toLowerCase())));
+      const rows = element("div", "note-rows");
+      for (const row of note.rows) {
+        if (!row.text && folded) continue;
+        if (row.before === undefined || row.after === undefined) { rows.appendChild(element("span", "note-row", exact ? note.calm.phrases[plain.indexOf(row)] : row.property)); continue; }
+        const line = element("span", "note-row" + (row.text ? " copy" : ""));
+        if (!row.text) line.appendChild(element("span", "prop", note.calm.phrases[plain.indexOf(row)]));
+        const value = (className, raw, gradient) => {
+          const cell = element("span", "value " + className);
+          if (row.text) cell.textContent = "“" + raw + "”";
+          else if (gradient) {
+            const swatch = element("span", "swatch wide"); swatch.style.background = gradient.css;
+            const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
+            cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
+          }
+          else if (row.color) { const colour = DiffAnything.colourOf(raw); const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "linear-gradient(135deg, #fff 45%, #dc2626 45%, #dc2626 55%, #fff 55%)" : colour; cell.append(swatch, element("span", "hex", colour)); }
+          else cell.textContent = DiffAnything.tidyValue(row, raw);
+          return cell;
+        };
+        if (row.text && !row.before) line.append(value("new", row.after));
+        else if (row.text && !row.after) line.append(value("old", row.before));
+        else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
+        else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        if (closeColours(row)) line.dataset.close = "true";
+        rows.appendChild(line);
+      }
+      if (rows.childNodes.length) (exact ? detail : node).appendChild(rows);
+      if (exact) { node.dataset.two = "true"; node.appendChild(detail); }
+      if (note.say) node.appendChild(element("div", "note-say", note.say));
+      // Changes to things inside this one, each on a line in the same plain type.
+      for (const inner of note.inner || []) {
+        const made = noteNode({ ...inner, inner: null });
+        const line = element("div", "note-sub");
+        line.appendChild(element("span", "", inner.calm ? inner.calm.where + ":" : inner.title || ""));
+        const theirs = made.querySelector(".note-detail");
+        if (theirs) line.appendChild(theirs);
+        node.appendChild(line);
+      }
+      return node;
+    }
+    const title = element("div", "note-title");
+    if (note.kind === "added") title.appendChild(element("span", "kind", "New"));
+    if (note.kind === "removed") title.appendChild(element("span", "kind", "Removed"));
+    // An element is called by the words on it where it has some.
+    if (note.title) title.appendChild(document.createTextNode(note.title));
+    else if (note.quote) title.appendChild(document.createTextNode("“" + note.quote + "”"));
+    if (note.title && note.quote) title.appendChild(element("span", "quote", "“" + note.quote + "”"));
+    if (note.count) title.appendChild(element("span", "count", !note.title && note.quote ? "and " + (note.count - 1) + " more" : "×" + note.count));
+    if (note.inside) title.appendChild(element("span", "quote", "in " + note.inside));
+    if (title.childNodes.length) node.appendChild(title);
+    if (note.say) node.appendChild(element("div", "note-say", note.say));
+    if (note.on) node.appendChild(element("div", "note-on", note.on));
+    if (note.unshown) node.appendChild(element("div", "note-unshown", note.unshown + (note.unshown === 1 ? " measured value" : " measured values") + " not shown here"));
+    const rows = element("div", "note-rows");
+    for (const row of note.rows) {
+      const line = element("span", "note-row");
+      if (row.text) {
+        // Copy: the words themselves, old then new.
+        line.classList.add("copy");
+        line.appendChild(element("span", "prop", !row.before ? "Copy added" : !row.after ? "Copy removed" : "Copy"));
+        if (row.before) line.appendChild(element("span", "value old", "“" + row.before + "”"));
+        if (row.before && row.after) line.appendChild(element("span", "arrow", "→"));
+        if (row.after) line.appendChild(element("span", "value new", "“" + row.after + "”"));
+        rows.appendChild(line);
+        continue;
+      }
+      const label = [row.property.replace("color", "colour"), row.side].filter(Boolean).join(" ");
+      if (label) line.appendChild(element("span", "prop", label));
+      if (row.before !== undefined && row.after !== undefined) {
+        const value = (className, raw, gradient) => {
+          const cell = element("span", "value " + className);
+          if (gradient) {
+            const swatch = element("span", "swatch wide");
+            swatch.style.background = gradient.css;
+            const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
+            cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
+          } else if (row.color) {
+            const colour = DiffAnything.colourOf(raw);
+            const swatch = element("span", "swatch");
+            swatch.style.background = colour === "none" ? "linear-gradient(135deg, #fff 45%, #dc2626 45%, #dc2626 55%, #fff 55%)" : colour;
+            cell.append(swatch, element("span", "hex", colour === "none" ? "none" : colour));
+          } else cell.textContent = DiffAnything.tidyValue(row, raw);
+          return cell;
+        };
+        const pair = element("span", "pair");
+        pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        line.append(pair);
+        if (closeColours(row)) line.dataset.close = "true";
+      }
+      rows.appendChild(line);
+    }
+    if (note.rows.length) node.appendChild(rows);
+    return node;
+  }
+
+  function shapeOnly(note) {
+    const names = note.rows.map((row) => row.property || note.title);
+    return !note.written && note.kind === "changed" && !(note.inner || []).length && names.length > 0 && names.every((name) => /^(Radius|Padding|Margin|Gap|Row gap|Column gap|Height|Width|Shadow)$/.test(name));
+  }
+
+  // A close-up for a note that is only about shape or spacing: the same place on both sides, enlarged alike and
+  // lined up on the same edge, before on the left and after on the right, so the change is the step between them.
+  function closeUp(note, byNumber, frames, lead, room = WINDOW) {
+    let names = new Set(note.rows.map((row) => row.property || note.title));
+    const has = (...list) => list.some((name) => names.has(name));
+    const number = (value) => parseFloat(value) || 0;
+    const EDGES = ["Top", "Right", "Bottom", "Left"];
+    const measure = (own) => {
+      const style = own.ownerDocument.defaultView.getComputedStyle(own), box = own.getBoundingClientRect();
+      return { own, x: box.left, y: box.top, width: box.width, height: box.height,
+        radius: Math.min(/%/.test(style.borderTopLeftRadius) ? number(style.borderTopLeftRadius) / 100 * box.width : number(style.borderTopLeftRadius), box.width / 2, box.height / 2),
+        gap: [number(style.rowGap), number(style.columnGap)], line: EDGES.map((edge) => number(style["border" + edge + "Width"])), pad: EDGES.map((edge) => number(style["padding" + edge])), margin: EDGES.map((edge) => number(style["margin" + edge])),
+        kids: [...own.children].map((kid) => kid.getBoundingClientRect()).filter((kid) => kid.width > 0 && kid.height > 0) };
+    };
+    // Of several alike it shows the one its line goes to.
+    let sides = null, shown = null, reworded = false;
+    const picked = typeof note.closeUp === "number" ? [note.closeUp] : [];
+    for (const n of [...picked, ...(lead === undefined ? [] : [lead]), ...note.changes]) {
+      const change = byNumber.get(n);
+      const [old, fresh] = change ? [board.recorded.before.elements.get(change.beforeId), board.recorded.after.elements.get(change.afterId)] : [];
+      if (!old || !fresh || !old.isConnected || !fresh.isConnected || !change.details.length) continue;
+      // One that was picked is shown for whatever changed on it. Of the rest, one that has the note's change on itself.
+      if (note.closeUp) names = new Set(change.details.map((detail) => detail.property));
+      else if (!change.details.some((detail) => names.has(detail.property))) continue;
+      sides = [measure(old), measure(fresh)]; shown = n; reworded = change.details.some((detail) => detail.property === "Text");
+      break;
+    }
+    if (!sides || sides.some((side) => !side.width || !side.height)) return null;
+    const [was, now] = sides;
+
+    // For each side the corner of the window, in that side's own pixels, and what is shaded or outlined there.
+    // Both windows are one size, so both sides are enlarged alike.
+    let size = null, at = null, strips = null, pane = room / 2, stacked = false;
+    // Space is shown as space. So is a shape, when nothing but the shape changed. Anything else is shown as it looks.
+    const space = has("Gap", "Row gap", "Column gap", "Margin", "Padding");
+    const plain = Boolean(note.closeUp) && !space && !shapeOnly({ ...note, written: false, kind: "changed", inner: [], rows: [...names].map((property) => ({ property })) });
+    const start = (side, strip) => Math.max(strip.x, Math.min(strip.x + strip.width - 20, side.kids.length ? Math.min(...side.kids.map((kid) => kid.left)) : strip.x)) - 5;
+    if (has("Gap", "Row gap", "Column gap") && sides.every((side) => side.kids.length > 1)) {
+      // Two neighbours with nothing but the gap between them, the same two on both sides: a margin of their own
+      // would make the space more than the note says. Else the first two, with no amount on it.
+      const between = (side, index) => { const [a, b] = [side.kids[index], side.kids[index + 1]]; return !a || !b ? null : b.top >= a.bottom - 1 ? ["down", b.top - a.bottom, side.gap[0]] : b.left >= a.right - 1 ? ["along", b.left - a.right, side.gap[1]] : null; };
+      let pair = 0, exact = false;
+      for (let index = 0; index < Math.min(...sides.map((side) => side.kids.length)) - 1 && !exact; index += 1) {
+        const found = sides.map((side) => between(side, index));
+        if (found.every((one) => one && one[0] === found[0][0] && Math.abs(one[1] - one[2]) < 0.6)) { pair = index; exact = true; }
+      }
+      const found = sides.map((side) => between(side, pair));
+      if (found.some((one) => !one || one[0] !== found[0][0])) return null;
+      const down = found[0][0] === "down";
+      strips = sides.map((side) => {
+        const [a, b] = [side.kids[pair], side.kids[pair + 1]];
+        return down ? { quiet: !exact, x: Math.min(a.left, b.left), y: a.bottom, width: Math.max(a.right, b.right) - Math.min(a.left, b.left), height: b.top - a.bottom, flat: true }
+          : { quiet: !exact, x: a.right, y: Math.min(a.top, b.top), width: b.left - a.right, height: Math.max(a.height, b.height), level: a.height <= b.height ? a.top + a.height / 2 : b.top + b.height / 2 };
+      });
+    } else if (has("Margin")) {
+      const edge = [2, 0, 1, 3].find((edge) => Math.abs(now.margin[edge] - was.margin[edge]) > 0.4);
+      if (edge === undefined) return null;
+      strips = sides.map((side) => {
+        const deep = Math.max(0, side.margin[edge]), { x, y, width: w, height: h } = side;
+        return edge === 2 ? { x, y: y + h, width: w, height: deep, flat: true } : edge === 0 ? { x, y: y - deep, width: w, height: deep, flat: true }
+          : { x: edge === 1 ? x + w : x - deep, y, width: deep, height: h, level: y + Math.min(h, 40) / 2 };
+      });
+    }
+    const drawn = sides.map(() => ({ shade: [], says: [] }));
+    const look = () => {
+      // The thing itself: its box where it has a surface, else the words on it.
+      const focus = sides.map((side) => {
+        const { own } = side, style = own.ownerDocument.defaultView.getComputedStyle(own), box = { x: side.x, y: side.y, width: side.width, height: side.height };
+        const clear = /^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) && style.backgroundImage === "none" && !side.line.some(Boolean) && style.boxShadow === "none";
+        if (own.ownerSVGElement || !clear || !own.textContent.trim()) return { ...box, solid: true };
+        const range = own.ownerDocument.createRange(); range.selectNodeContents(own); const words = range.getBoundingClientRect();
+        return words.width ? { x: words.left, y: words.top, width: words.width, height: words.height } : box;
+      });
+      const [wide, tall] = [Math.max(...focus.map((box) => box.width)), Math.max(...focus.map((box) => box.height))];
+      // Something long is shown before above after, so its words can be read; anything else side by side.
+      stacked = wide > tall * 2.2 && wide > 44; pane = stacked ? room : room / 2;
+      // A few pixels too long is shown whole, a little smaller.
+      const wordy = Math.max(...sides.map(({ own }) => { const range = own.ownerDocument.createRange(); range.selectNodeContents(own); return own.textContent.trim() ? range.getBoundingClientRect().width : 0; }));
+      const most = stacked ? (wide + 10 <= 176 ? 176 : Math.min(176, Math.max(140, wordy + 28))) : wide + 10 <= 116 ? 116 : 76, whole = wide + 10 <= most;
+      size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 34)) };
+      // Bare words have other lines close above and below: the window stops short of them.
+      const solid = focus.every((box) => box.solid);
+      size.height = Math.min(solid ? Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)) : tall + 4, stacked ? 48 : 70);
+      // Where the first words that changed are on each side: the first line of marks.
+      const marked = focus.map((box, index) => {
+        if (!reworded) return null;
+        const marks = [...frames[index ? "after" : "before"].contentWindow.document.querySelectorAll("#critter-change-islands .critter-annotation")].map((mark) => mark.getBoundingClientRect())
+          .filter((mark) => mark.width > 0 && mark.height > 4 && mark.left >= box.x - 3 && mark.right <= box.x + box.width + 3 && mark.top >= box.y - 4 && mark.bottom <= box.y + box.height + 6);
+        if (!marks.length) return null;
+        const top = Math.min(...marks.map((mark) => mark.top)), row = marks.filter((mark) => mark.top < top + mark.height / 2).sort((a, b) => a.left - b.left);
+        const right = Math.max(...row.map((mark) => mark.right));
+        return { left: row[0].left, right: right - row[0].left < size.width - 8 ? right : Math.min(row[0].right, row[0].left + size.width - 48), top, height: row[0].height };
+      });
+      // A passage of several lines is shown at the line where its words first changed.
+      const line = Math.max(0, ...marked.map((mark) => (mark ? mark.height : 0))), lines = stacked && marked.every(Boolean) && sides.some(({ own }) => {
+        const range = own.ownerDocument.createRange(); range.selectNodeContents(own);
+        return range.getBoundingClientRect().height > line * 1.8;
+      });
+      if (lines) size.height = line + 6;
+      const low = tall + (solid ? 10 : 4) <= size.height + 0.5;
+      at = focus.map((box, index) => {
+        // Too long to show whole: the part with the words on it.
+        // Bare words start level with each other. A thing with a surface sits in the middle.
+        let x = box.solid ? box.x + box.width / 2 - size.width / 2 : box.x - 5;
+        if (!whole) {
+          const own = sides[index].own, range = own.ownerDocument.createRange(); range.selectNodeContents(own);
+          const words = own.textContent.trim() && stacked ? range.getBoundingClientRect() : null;
+          x = words && words.width ? Math.max(box.x - 5, Math.min(words.left + words.width / 2 - size.width / 2, box.x + box.width + 5 - size.width)) : box.x - 5;
+          if (marked[index]) {
+            // The words that changed are what it is for, so they are in view, clear of where the ends fade.
+            const { left, right } = marked[index];
+            if (lines) x = Math.max(box.x - 5, Math.min((left + right) / 2 - size.width / 2, box.x + box.width + 5 - size.width));
+            const clear = Math.max(4, Math.min(24, (size.width - (right - left)) / 2));
+            if (right > x + size.width - clear) x = Math.min(right + clear, box.x + box.width + 5) - size.width;
+            if (left < x + clear) x = Math.max(left - clear, box.x - 5);
+          }
+        }
+        return { x, y: lines ? marked[index].top + marked[index].height / 2 - size.height / 2 : low ? box.y + box.height / 2 - size.height / 2 : box.y - 5 };
+      });
+    };
+    if (plain) look();
+    else if (strips) {
+      const flat = strips[0].flat, most = Math.max(...strips.map((strip) => (flat ? strip.height : strip.width)));
+      size = flat ? { width: Math.max(38, (most + 22) / 1.25) } : { width: Math.max(30, most + 20) };
+      size.height = flat ? most + 24 : size.width * 1.1;
+      // Lined up on the edge the space starts from.
+      at = strips.map((strip, index) => (flat ? { x: start(sides[index], strip), y: strip.y - 13 } : { x: strip.x - 10, y: strip.level - size.height / 2 }));
+      strips.forEach((strip, index) => {
+        if (strip.width <= 0.2 || strip.height <= 0.2) return;
+        drawn[index].shade.push(strip);
+        if (!strip.quiet) drawn[index].says.push({ box: strip, value: flat ? strip.height : strip.width });
+      });
+    } else if (has("Padding")) {
+      const inner = (side) => ({ x: side.x + side.line[3], y: side.y + side.line[0], width: side.width - side.line[1] - side.line[3], height: side.height - side.line[0] - side.line[2] });
+      const hole = (box, pad) => ({ x: box.x + pad[3], y: box.y + pad[0], width: Math.max(0, box.width - pad[1] - pad[3]), height: Math.max(0, box.height - pad[0] - pad[2]) });
+      // The corner where the padding changed: top left if it did there.
+      const moved = EDGES.map((edge, index) => Math.abs(now.pad[index] - was.pad[index]) > 0.4);
+      const [right, low] = [!moved[3] && moved[1], !moved[0] && moved[2]];
+      const deep = Math.max(...sides.flatMap((side) => side.pad.filter((pad, index) => moved[index])));
+      const tall = Math.max(now.height, was.height) <= deep * 2 + 24 ? Math.max(now.height, was.height) + 8 : deep + 20;
+      size = { width: Math.max(34, tall / 1.25, deep + 20), height: tall };
+      at = sides.map((side) => ({ x: right ? side.x + side.width + 4 - size.width : side.x - 4, y: low ? side.y + side.height + 4 - size.height : side.y - 4 }));
+      sides.forEach((side, index) => {
+        const box = inner(side), inside = hole(box, side.pad), across = low ? 2 : 0, along = right ? 1 : 3;
+        drawn[index].shade.push({ ...box, radius: Math.max(0, side.radius - side.line[0]), hole: inside });
+        // Each amount is said once: on the band across, and on the one down the side where that is another amount.
+        const top = { x: box.x, y: low ? inside.y + inside.height : box.y, width: box.width, height: side.pad[across] }, edge = { x: right ? inside.x + inside.width : box.x, y: inside.y, width: side.pad[along], height: inside.height };
+        const same = sides.every((one) => Math.abs(one.pad[across] - one.pad[along]) < 0.1);
+        if (moved[across]) drawn[index].says.push({ box: top, value: side.pad[across] });
+        if (moved[along] && !(moved[across] && same)) drawn[index].says.push({ box: edge, value: side.pad[along] });
+      });
+    } else if (has("Height", "Width")) {
+      // Anything large shows its own size well enough in the picture.
+      const [wide, tall] = [Math.max(now.width, was.width), Math.max(now.height, was.height)];
+      if (wide > 90 || tall > 74) { if (!note.closeUp) return null; look(); } else {
+      size = { width: Math.max(wide + 10, 24) }; size.height = Math.max(tall + 10, size.width * 0.7);
+      // Standing on the same line, so the taller one is seen to be taller.
+      at = sides.map((side) => ({ x: side.x + side.width / 2 - size.width / 2, y: side.y + side.height - size.height + (size.height - tall) / 2 }));
+      }
+    } else if (has("Radius")) {
+      const most = Math.min(48, Math.max(now.radius, was.radius)), tall = Math.max(18, most + 8);
+      size = { width: tall, height: tall };
+      at = sides.map((side) => ({ x: side.x - 4, y: side.y - 4 }));
+    } else if (note.closeUp) look();
+    else return null;
+    if (size.width > 180 || size.height > 150) return null;
+
+    // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
+    const words = sides.map(({ own }, index) => {
+      const inner = own.ownerDocument, found = [], [left, right] = [at[index].x, at[index].x + size.width];
+      const walker = inner.createTreeWalker(inner.body, 4);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
+        const range = inner.createRange(); range.selectNodeContents(node);
+        const under = node.parentElement;
+        for (const box of range.getClientRects()) if (box.width > 0 && box.right > left && box.left < right) found.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, under });
+      }
+      // What is typed in a field is not in the page's own text.
+      for (const under of inner.querySelectorAll("input, textarea, select")) {
+        const box = under.getBoundingClientRect(), line = 2;
+        if (box.width > 0 && (under.value || under.placeholder) && box.right > left && box.left < right) found.push({ left: box.left + line, right: box.right - line, top: box.top + line, bottom: box.bottom - line, under });
+      }
+      return found;
+    });
+    if (strips && strips[0].flat) {
+      const cut = (index, y) => words[index].filter((box) => y > box.top + 1 && y < box.bottom - 1).length;
+      let best = null;
+      for (let up = -6; up <= 9; up += 1) for (let more = -6; more <= 9; more += 1) {
+        const cost = at.reduce((sum, corner, index) => sum + cut(index, corner.y - up) + cut(index, corner.y + size.height + more), 0) * 60 + Math.abs(up) + Math.abs(more);
+        if (!best || cost < best.cost) best = { cost, up, more };
+      }
+      at.forEach((corner) => { corner.y -= best.up; }); size.height += best.up + best.more;
+    }
+
+    const zoom = pane / size.width, high = Math.round(size.height * zoom);
+    const node = element("div", "window"); node.style.width = room + "px"; node.style.height = high * (stacked ? 2 : 1) + "px"; node.setAttribute("aria-hidden", "true"); node.dataset.change = shown;
+    if (stacked) node.dataset.stacked = "true";
+    const make = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); return made; };
+    const panes = sides.map((side, index) => {
+      const { own } = side, corner = at[index], from = frames[index ? "after" : "before"], half = element("div", "pane"), frame = element("iframe"), svg = make("svg", {});
+      half.dataset.pane = index ? "after" : "before";
+      frame.tabIndex = -1; frame.style.width = from.offsetWidth + "px"; frame.style.height = from.offsetHeight + "px";
+      frame.style.transform = "translate(" + (-corner.x * zoom) + "px," + (-corner.y * zoom) + "px) scale(" + zoom + ")";
+      const [px, py] = [(value) => (value - corner.x) * zoom, (value) => (value - corner.y) * zoom];
+      // Words that run out of the window fade in to what they sit on instead of stopping mid letter.
+      for (const box of words[index]) {
+        if (box.bottom <= corner.y || box.top >= corner.y + size.height) continue;
+        const colour = "rgb(" + (groundOf(box.under) || [255, 255, 255]).slice(0, 3).join(",") + ")";
+        // A sliver of a line that belongs to something else, above or below the words shown.
+        if (plain && !own.contains(box.under) && (box.top < corner.y || box.bottom > corner.y + size.height)) { svg.append(make("rect", { x: px(box.left) - 1, y: py(box.top), width: (box.right - box.left) * zoom + 2, height: (box.bottom - box.top) * zoom, fill: colour })); continue; }
+        for (const right of [true, false]) {
+          if (right ? box.right <= corner.x + size.width + 1 : box.left >= corner.x - 1) continue;
+          const id = "fade" + (closeUp.count = (closeUp.count || 0) + 1), fade = make("linearGradient", { id });
+          fade.append(make("stop", { offset: 0, "stop-color": colour, "stop-opacity": right ? 0 : 1 }), make("stop", { offset: 1, "stop-color": colour, "stop-opacity": right ? 1 : 0 }));
+          svg.append(fade, make("rect", { x: right ? pane - 20 : 0, y: py(box.top), width: 20, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" }));
+        }
+      }
+      const ground = groundOf(own), pale = !ground || light(ground) > 0.72, dark = has("Padding") && !strips && !pale;
+      const round = (box) => {
+        const [l, t, r, b] = [px(box.x), py(box.y), px(box.x + box.width), py(box.y + box.height)], q = Math.min(box.radius || 0, box.width / 2, box.height / 2) * zoom;
+        return "M" + (l + q) + " " + t + "H" + (r - q) + "A" + q + " " + q + " 0 0 1 " + r + " " + (t + q) + "V" + (b - q) + "A" + q + " " + q + " 0 0 1 " + (r - q) + " " + b + "H" + (l + q) + "A" + q + " " + q + " 0 0 1 " + l + " " + (b - q) + "V" + (t + q) + "A" + q + " " + q + " 0 0 1 " + (l + q) + " " + t + "Z";
+      };
+      for (const box of drawn[index].shade) svg.append(make("path", { class: "space", d: round(box) + (box.hole ? round(box.hole) : ""), "fill-rule": "evenodd", fill: dark ? "#fff" : "var(--shape)", "fill-opacity": dark ? 0.34 : 0.26 }));
+      // The amount, on the space it is of, where there is room to read it.
+      for (const { box, value } of drawn[index].says) {
+        const [l, r, t, b] = [Math.max(0, px(box.x)), Math.min(pane, px(box.x + box.width)), Math.max(0, py(box.y)), Math.min(high, py(box.y + box.height))];
+        if (r - l < 14 || b - t < 11) continue;
+        const words = make("text", { x: (l + r) / 2, y: (t + b) / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "var(--shape-ink)" });
+        words.textContent = String(Number(value.toFixed(1))); svg.append(words);
+      }
+      const view = element("div", "view"); view.append(frame); half.append(view, svg);
+      const path = []; for (let up = own; up && up !== own.ownerDocument.body; up = up.parentElement) path.unshift([...up.parentElement.children].indexOf(up));
+      node.append(half);
+      return { frame, path, reworded, side: index ? "after" : "before", at: { x: side.x, y: side.y, width: side.width, height: side.height } };
+    });
+    return { node, panes, n: shown, note };
+  }
+  function light(colour) { return (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]) / 255; }
+  // The colour a thing sits on, itself first.
+  function groundOf(own) {
+    for (let at = own; at; at = at.parentElement) {
+      const style = at.ownerDocument.defaultView.getComputedStyle(at);
+      const stop = style.backgroundImage !== "none" && /rgba?\(([^)]+)\)/.exec(style.backgroundImage);
+      const parts = (stop ? stop[1] : style.backgroundColor.replace(/^rgba?\(|\)$/g, "")).split(/[ ,/]+/).map(Number);
+      if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite) && (parts.length < 4 || parts[3] > 0.5)) return parts;
+    }
+    return null;
+  }
+  // Puts the two renderings in every close-up. One that did not come out the same as its side is taken away.
+  async function fillWindows(windows, renderings) {
+    await Promise.all(windows.flatMap(({ node, panes }) => panes.map(async ({ frame, path, side, at, reworded }) => {
+      const loaded = new Promise((done) => { const ready = () => { if (frame.contentWindow.location.href !== "about:srcdoc") return; frame.removeEventListener("load", ready); done(); }; frame.addEventListener("load", ready); });
+      frame.srcdoc = renderings[side];
+      await loaded;
+      await DiffAnything.settle(frame.contentWindow);
+      const from = board.frames[side].contentWindow; frame.contentWindow.scrollTo(from.scrollX, from.scrollY);
+      let twin = frame.contentWindow.document.body;
+      for (const index of path) twin = twin && twin.children[index];
+      const box = twin && twin.getBoundingClientRect();
+      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) { node.dataset.wrong = "true"; return; }
+      // Its changed words are struck and underlined here as they are in the picture. Only its own: the marks of
+      // another change that happens to be in view would read as part of this one.
+      const marks = reworded && board.frames[side].contentWindow.document.getElementById("critter-change-islands");
+      if (!marks) return;
+      const page = frame.contentWindow.document, copy = page.importNode(marks, true);
+      page.documentElement.appendChild(copy);
+      for (const mark of copy.querySelectorAll(".critter-wash")) mark.remove();
+      for (const mark of copy.querySelectorAll(".critter-annotation")) {
+        const place = mark.getBoundingClientRect(), [x, y] = [place.left + place.width / 2, place.top + place.height / 2];
+        if (x < box.left - 2 || x > box.right + 2 || y < box.top - 2 || y > box.bottom + 2) mark.remove();
+      }
+    })));
+    for (const { node } of windows) if (node.dataset.wrong) node.remove();
+  }
+
+  // Notes sit in a column beside the frames, each level with what it is
+  // about and joined to it by a thin line, so no note covers the piece and
+  // none can be read as belonging to its neighbour.
+  function layoutNotes(board, result, frames, stack, scale) {
+    const margin = board.querySelector(".margin");
+    const holder = board.querySelector(".notes");
+    const svg = board.querySelector(".leaders");
+    const origin = board.getBoundingClientRect();
+    const byNumber = new Map(result.changes.map((change) => [change.n, change]));
+    // Positions inside a frame are counted from the frame's own corner, which
+    // a close-up moves; lines leave by the edge of what is shown of it.
+    const frameBox = (side) => {
+      const [inner, shown] = [frames[side].getBoundingClientRect(), frames[side].parentElement.getBoundingClientRect()];
+      return { left: inner.left - origin.left, top: inner.top - origin.top, right: shown.right - origin.left, bottom: shown.bottom - origin.top, floor: shown.top - origin.top };
+    };
+    const marks = (side) => [...frames[side].contentWindow.document.querySelectorAll(".critter-wash")];
+    // Every line of text on a side, so a note's line can keep off the words.
+    const words = {};
+    const textBoxes = (side) => {
+      if (words[side]) return words[side];
+      const inner = frames[side].contentWindow.document;
+      const walker = inner.createTreeWalker(inner.body, 4);
+      const boxes = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
+        const range = inner.createRange();
+        range.selectNodeContents(node);
+        boxes.push(...range.getClientRects());
+      }
+      return (words[side] = boxes);
+    };
+    const used = { before: [], after: [] };
+    // Where a note's line leaves an element: its right edge, at a height
+    // that no other line uses and that crosses as few other marks as it can.
+    // An element that several callouts are about has one place its lines leave from.
+    const made = new Map();
+    const anchorFor = (n) => { if (!made.has(n)) made.set(n, placeFor(n)); return made.get(n); };
+    const placeFor = (n) => {
+      const change = byNumber.get(n);
+      // A note can name something that is not on this board, such as what was removed.
+      if (!change) return null;
+      const side = change.afterRect ? "after" : "before";
+      const frame = frameBox(side);
+      if (side === "before" && !stack) return { side, reach: false, y: frame.top + (change.beforeRect.y + change.beforeRect.height / 2) * scale, floor: frame.floor };
+      const marker = marks(side).find((node) => node.dataset.change === String(n));
+      if (!marker) return null;
+      const id = side === "before" ? change.beforeId : change.afterId;
+      const box = marker.getBoundingClientRect();
+      const half = box.height / 2;
+      const offsets = marker.dataset.container === "true" ? [10, 18, 26, 34, 42] : [half, half - 6, half + 6, half - 11, half + 11, 5, box.height - 5];
+      const others = [
+        ...marks(side).filter((node) => node !== marker && node.dataset.container !== "true" && (node.dataset.drawn !== "true" || node.dataset.values === "true")).map((node) => node.getBoundingClientRect()),
+        ...textBoxes(side),
+      ].filter((other) => other.left >= box.right - 1 && other.width > 0);
+      const crossed = (y) => others.filter((other) => y > other.top - 2 && y < other.bottom + 2);
+      let best = null;
+      offsets.forEach((offset, index) => {
+        const y = box.top + Math.max(3, Math.min(box.height - 3, offset));
+        // The line goes in to the element where it has a clear way there at this height.
+        // Not through another marked place, painted or not: the line would read as pointing there.
+        const open = !crossed(y).length && clearWay(frames, board.recorded, side, id, scale, box.right, y, 1e6, y);
+        // Two lines that leave close together are hard to tell apart: the nearer to one already there, the worse.
+        const nearest = Math.min(8 / scale, ...used[side].map((other) => Math.abs(other - y)));
+        const cost = (nearest < 8 / scale ? 25 + (8 / scale - nearest) * scale : 0) + index + (open ? 0 : 60);
+        if (!best || cost < best.cost) best = { y, cost, open };
+      });
+      used[side].push(best.y);
+      return { side, reach: true, open: best.open, n, x: frame.left + box.right * scale, y: frame.top + best.y * scale, edge: frame.right, floor: frame.floor };
+    };
+
+    const items = [];
+    for (const note of result.notes || []) {
+      const anchors = note.changes.map(anchorFor).filter(Boolean);
+      if (!anchors.length) continue;
+      const node = noteNode(note);
+      holder.appendChild(node);
+      // A callout sits level with the first place it is about, so its line can run straight.
+      const first = anchors.filter((anchor) => anchor.reach).sort((a, b) => a.y - b.y)[0];
+      items.push({ note, node, anchors, lead: first, want: first ? first.y : anchors.reduce((sum, anchor) => sum + anchor.y, 0) / anchors.length, floor: Math.min(...anchors.map((anchor) => anchor.floor)) });
+    }
+    if (!items.length) return;
+    margin.hidden = false;
+    const windows = [];
+    for (const item of items) { const made = wantsCloseUp(item.note) && closeUp(item.note, byNumber, frames); if (made) windows.push({ item, made }); }
+    if (windows.length) {
+      // The close-ups share one edge, as near the words as the longest line beside one lets them be.
+      const texts = windows.map(({ item, made }) => {
+        const text = element("div", "note-text"); text.append(...item.node.childNodes);
+        item.node.classList.add("with-window"); item.node.append(text, made.node);
+        return text;
+      });
+      const most = settings.margin - WINDOW - 14;
+      const wide = Math.min(most, Math.max(...texts.map((text) => { text.style.width = "max-content"; return Math.ceil(text.getBoundingClientRect().width); })));
+      for (const text of texts) text.style.width = wide + "px";
+    }
+    items.sort((a, b) => a.want - b.want);
+    // A callout about several places attaches to the first of them it can sit level with. Where it lists
+    // values, that is a place those values are of: wording that changed is already marked on its own words.
+    const valued = (anchor) => byNumber.get(anchor.n).details.some((detail) => detail.property !== "Text");
+    let free = -Infinity;
+    const taken = new Set();
+    for (const item of items) {
+      let places = item.anchors.filter((anchor) => anchor.reach).sort((a, b) => a.y - b.y);
+      if (!places.length) continue;
+      if (item.note.rows.some((row) => !row.text) && places.some(valued)) places = places.filter(valued);
+      // Where one of them was picked for the close-up, the line goes to that one.
+      if (places.some((anchor) => anchor.n === item.note.closeUp)) places = places.filter((anchor) => anchor.n === item.note.closeUp);
+      // A place no other callout points at comes first, so two callouts share a dot only when they must, and
+      // of those one the line can go in to.
+      const fresh = places.filter((anchor) => !taken.has(anchor));
+      const level = (list) => list.find((anchor) => anchor.open && anchor.y - LEVEL >= free) || list.find((anchor) => anchor.y - LEVEL >= free);
+      const last = (list) => [...list].reverse().find((anchor) => anchor.open) || list[list.length - 1];
+      item.lead = level(fresh) || last(fresh) || level(places) || last(places);
+      taken.add(item.lead);
+      item.want = item.lead.y;
+      free = Math.max(free, item.want - LEVEL) + item.node.offsetHeight + SPACE;
+    }
+    for (const entry of windows) {
+      if (!entry.item.lead || entry.item.lead.n === entry.made.n) continue;
+      const again = closeUp(entry.item.note, byNumber, frames, entry.item.lead.n);
+      if (again) { entry.made.node.replaceWith(again.node); entry.made = again; }
+    }
+    for (const { made } of windows) board.windows.push(made);
+    items.sort((a, b) => a.want - b.want);
+
+    const spacing = SPACE;
+    const tall = () => items.reduce((sum, item) => sum + item.node.offsetHeight + spacing, -spacing);
+    const room = Math.max(...items.flatMap((item) => item.anchors.map((anchor) => frameBox(anchor.side).bottom))) - Math.min(...items.map((item) => item.floor));
+    // Taller than the piece: the notes run past it equally above and below, and the whole board moves down to
+    // make the room above. Every line then has half as far to climb, so the lines slope more and sit further apart.
+    const top = holder.getBoundingClientRect().top - origin.top;
+    const over = Math.max(0, tall() - room) / 2;
+    const lift = Math.max(0, Math.round(over - (Math.min(...items.map((item) => item.floor)) - top)));
+    if (lift) board.style.marginTop = lift + "px";
+    for (const item of items) item.floor = Math.max(top - lift, item.floor - over);
+
+    // Each note wants to sit level with its element. Notes that would
+    // overlap share the difference between them, keeping their order, and
+    // none starts above the frame it points into.
+    const blocks = [];
+    for (const item of items) {
+      item.height = item.node.offsetHeight;
+      let block = { items: [item], height: item.height, sum: item.want - LEVEL, at: item.want - LEVEL };
+      while (blocks.length && blocks[blocks.length - 1].at + blocks[blocks.length - 1].height + spacing > block.at) {
+        const above = blocks.pop();
+        const shift = above.height + spacing;
+        block = { items: [...above.items, ...block.items], sum: above.sum + block.sum - shift * block.items.length, height: shift + block.height };
+        block.at = block.sum / block.items.length;
+      }
+      blocks.push(block);
+    }
+    let floor = top - lift;
+    for (const block of blocks) {
+      let y = Math.max(block.at, floor, block.items[0].floor);
+      for (const item of block.items) { item.y = y; item.node.style.top = y - top + "px"; y += item.height + spacing; }
+      floor = y;
+    }
+    holder.style.height = Math.max(floor - spacing - top, board.querySelector(".sides").offsetHeight - top) + "px";
+
+    // Every line has the same slope, set by the one that has furthest to climb, so the lines are parallel and
+    // none can cross another. The room they slope across is to the left of the notes.
+    const routed = items.filter((item) => item.anchors.some((anchor) => anchor.reach));
+    for (const item of routed) { item.from = Math.round(item.lead.y) + 0.5; item.to = Math.round(item.y + LEVEL) + 0.5; }
+    const climb = Math.max(0, ...routed.map((item) => Math.abs(item.to - item.from)));
+    const gutter = (board.gutter || 96) - 12;
+    let slope = Math.min(1, gutter / Math.max(1, climb));
+    // Steep lines that leave close together would run almost on top of each other. So where the lines are steep
+    // each turns a little further out than the one before: of those going up the highest turns first, of those
+    // going down the lowest. Parallel lines then stay that far apart, and still none can cross.
+    const ranks = (list, sign) => { const heights = [...new Set(list.map((item) => item.from))].sort((a, b) => sign * (a - b)); for (const item of list) item.rank = heights.indexOf(item.from); return heights.length; };
+    const most = Math.max(1, ranks(routed.filter((item) => item.to < item.from - 1.5), 1), ranks(routed.filter((item) => item.to > item.from + 1.5), -1)) - 1;
+    const step = slope < 0.6 && most ? Math.min(6, (gutter - 8) / most) : 0;
+    if (step) slope = Math.max(0, gutter - most * step) / Math.max(1, climb);
+    margin.style.marginLeft = Math.round(climb * slope + most * step) + 12 + "px";
+    const left = margin.getBoundingClientRect().left - origin.left;
+
+    const size = board.getBoundingClientRect();
+    svg.setAttribute("width", size.width); svg.setAttribute("height", size.height);
+    const shape = (name, attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); svg.appendChild(node); return node; };
+    const lines = shape("g", {}); const dots = shape("g", {});
+    for (const item of routed) {
+      // The line leaves a dot that sits just off the element, where there is a clear way to it, or just outside
+      // the picture, level with the element, where there is not. It runs level, slopes once outside the picture,
+      // and runs level into its callout. Every line turns at the same place, clear of the dots at the edge.
+      // Callouts about one element share its dot and the first of its line.
+      const { open, side, n } = item.lead;
+      const [out, end, across] = [item.lead.edge + 8, left - 8, Math.abs(item.to - item.from) * slope];
+      const dot = open ? item.lead.x + 5 : out, turn = out + 8 + (item.rank || 0) * step;
+      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, "data-side": side, "data-open": open }));
+      item.lead.drawn = true;
+      lines.appendChild(shape("path", { "data-n": n, "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
+    }
+  }
+  const settings = {"bands":false,"layout":"auto","fit":900,"fitGiven":false,"margin":268,"gap":20,"closeUps":"auto"};
+  let written = JSON.parse(document.getElementById("diff-anything-written").textContent);
+  const status = document.getElementById("status");
+  const board = document.getElementById("board");
+  const element = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
+  const contentHeight = (frame) => { const inner = frame.contentWindow.document; return Math.max(inner.documentElement.scrollHeight, inner.body ? inner.body.scrollHeight : 0); };
   if (document.getElementById("diff-anything-settings")) {
     // A page made from the template. The two renderings and the settings come from the slots at the top of the file.
     const say = (text, state) => { status.hidden = false; status.textContent = text; document.documentElement.dataset.diffAnything = state; };
@@ -3069,6 +3667,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     if (space) { put("shape", hex(space)); let words = mix(space, [0, 0, 0], 0.5); while (contrast(words, mix(space, [255, 255, 255], 0.26)) < 5) words = mix(words, [0, 0, 0], 0.8); put("shape-ink", hex(words)); }
 
     // Typefaces the piece itself brings with it can be used beside it.
+    const element = (tag) => document.createElement(tag);
     const faces = element("style"); let text = "";
     for (const sheet of view.document.styleSheets) {
       try { for (const rule of sheet.cssRules) if (rule.constructor.name === "CSSFontFaceRule") text += rule.cssText + "\n"; }
@@ -3515,127 +4114,6 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     }
   }
 
-  // Two colours a reader could not tell apart as swatches, or one that is not a colour at all.
-  function closeColours(row) {
-    if (!row.color || row.beforeGradient || row.afterGradient) return false;
-    const [a, b] = [row.before, row.after].map((value) => DiffAnything.colourOf(value));
-    if (![a, b].every((colour) => /^#[0-9a-f]{6}/i.test(colour))) return true;
-    const [x, y] = [a, b].map((colour) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)));
-    return Math.hypot(2 * (x[0] - y[0]), 3 * (x[1] - y[1]), x[2] - y[2]) / Math.sqrt(14) < 12;
-  }
-
-  // One note as it reads in the margin.
-  function noteNode(note) {
-    const node = element("div", "note");
-    node.dataset.kind = note.kind;
-    if (note.written) node.dataset.written = "true";
-    if (note.tier) node.dataset.tier = String(note.tier);
-    if (note.calm) {
-      const title = element("div", "note-title");
-      // The bold line names the thing and every line under it is one exact change.
-      const exact = Boolean(note.calm.lead);
-      title.appendChild(element("span", "lead", note.calm.where));
-      node.appendChild(title);
-      const plain = note.rows.filter((row) => !row.text);
-      const folded = plain.length > 1 && !exact;
-      // Two kinds of text and no more: the bold line says what happened, the plain line says to what and by how much.
-      const detail = element("div", "note-detail");
-      if (exact && !plain.length) detail.appendChild(element("span", "", /^Reworded/.test(note.calm.lead) ? "Reworded" : note.calm.lead === "New" ? "Added" : note.calm.lead));
-      if (exact) node.dataset.spec = "true";
-      if (folded) (exact ? detail : node).appendChild(element(exact ? "span" : "div", "note-phrases", note.calm.phrases.join(", ").replace(/, ([A-Z])/g, (all, letter) => ", " + letter.toLowerCase())));
-      const rows = element("div", "note-rows");
-      for (const row of note.rows) {
-        if (!row.text && folded) continue;
-        if (row.before === undefined || row.after === undefined) { rows.appendChild(element("span", "note-row", exact ? note.calm.phrases[plain.indexOf(row)] : row.property)); continue; }
-        const line = element("span", "note-row" + (row.text ? " copy" : ""));
-        if (!row.text) line.appendChild(element("span", "prop", note.calm.phrases[plain.indexOf(row)]));
-        const value = (className, raw, gradient) => {
-          const cell = element("span", "value " + className);
-          if (row.text) cell.textContent = "“" + raw + "”";
-          else if (gradient) {
-            const swatch = element("span", "swatch wide"); swatch.style.background = gradient.css;
-            const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
-            cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
-          }
-          else if (row.color) { const colour = DiffAnything.colourOf(raw); const swatch = element("span", "swatch"); swatch.style.background = colour === "none" ? "linear-gradient(135deg, #fff 45%, #dc2626 45%, #dc2626 55%, #fff 55%)" : colour; cell.append(swatch, element("span", "hex", colour)); }
-          else cell.textContent = DiffAnything.tidyValue(row, raw);
-          return cell;
-        };
-        if (row.text && !row.before) line.append(value("new", row.after));
-        else if (row.text && !row.after) line.append(value("old", row.before));
-        else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
-        else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
-        if (closeColours(row)) line.dataset.close = "true";
-        rows.appendChild(line);
-      }
-      if (rows.childNodes.length) (exact ? detail : node).appendChild(rows);
-      if (exact) { node.dataset.two = "true"; node.appendChild(detail); }
-      // Changes to things inside this one, each on a line in the same plain type.
-      for (const inner of note.inner || []) {
-        const made = noteNode({ ...inner, inner: null });
-        const line = element("div", "note-sub");
-        line.appendChild(element("span", "", inner.calm ? inner.calm.where + ":" : inner.title || ""));
-        const theirs = made.querySelector(".note-detail");
-        if (theirs) line.appendChild(theirs);
-        node.appendChild(line);
-      }
-      return node;
-    }
-    const title = element("div", "note-title");
-    if (note.kind === "added") title.appendChild(element("span", "kind", "New"));
-    if (note.kind === "removed") title.appendChild(element("span", "kind", "Removed"));
-    // An element is called by the words on it where it has some.
-    if (note.title) title.appendChild(document.createTextNode(note.title));
-    else if (note.quote) title.appendChild(document.createTextNode("“" + note.quote + "”"));
-    if (note.title && note.quote) title.appendChild(element("span", "quote", "“" + note.quote + "”"));
-    if (note.count) title.appendChild(element("span", "count", !note.title && note.quote ? "and " + (note.count - 1) + " more" : "×" + note.count));
-    if (note.inside) title.appendChild(element("span", "quote", "in " + note.inside));
-    if (title.childNodes.length) node.appendChild(title);
-    if (note.say) node.appendChild(element("div", "note-say", note.say));
-    if (note.on) node.appendChild(element("div", "note-on", note.on));
-    if (note.unshown) node.appendChild(element("div", "note-unshown", note.unshown + (note.unshown === 1 ? " measured value" : " measured values") + " not shown here"));
-    const rows = element("div", "note-rows");
-    for (const row of note.rows) {
-      const line = element("span", "note-row");
-      if (row.text) {
-        // Copy: the words themselves, old then new.
-        line.classList.add("copy");
-        line.appendChild(element("span", "prop", !row.before ? "Copy added" : !row.after ? "Copy removed" : "Copy"));
-        if (row.before) line.appendChild(element("span", "value old", "“" + row.before + "”"));
-        if (row.before && row.after) line.appendChild(element("span", "arrow", "→"));
-        if (row.after) line.appendChild(element("span", "value new", "“" + row.after + "”"));
-        rows.appendChild(line);
-        continue;
-      }
-      const label = [row.property.replace("color", "colour"), row.side].filter(Boolean).join(" ");
-      if (label) line.appendChild(element("span", "prop", label));
-      if (row.before !== undefined && row.after !== undefined) {
-        const value = (className, raw, gradient) => {
-          const cell = element("span", "value " + className);
-          if (gradient) {
-            const swatch = element("span", "swatch wide");
-            swatch.style.background = gradient.css;
-            const ends = gradient.stops.length > 1 ? [gradient.stops[0], gradient.stops[gradient.stops.length - 1]] : gradient.stops;
-            cell.append(swatch, element("span", "hex", ends.join("–") || "gradient"));
-          } else if (row.color) {
-            const colour = DiffAnything.colourOf(raw);
-            const swatch = element("span", "swatch");
-            swatch.style.background = colour === "none" ? "linear-gradient(135deg, #fff 45%, #dc2626 45%, #dc2626 55%, #fff 55%)" : colour;
-            cell.append(swatch, element("span", "hex", colour === "none" ? "none" : colour));
-          } else cell.textContent = DiffAnything.tidyValue(row, raw);
-          return cell;
-        };
-        const pair = element("span", "pair");
-        pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
-        line.append(pair);
-        if (closeColours(row)) line.dataset.close = "true";
-      }
-      rows.appendChild(line);
-    }
-    if (note.rows.length) node.appendChild(rows);
-    return node;
-  }
-
   // Whether a note gets a close-up. What was said about it decides; else the page's setting; else a change that is
   // only of shape or spacing gets one, in a picture of up to a dozen annotations. Past that the picture is a list,
   // and close-ups nobody chose would only make it longer.
@@ -3671,478 +4149,6 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     if (made) { node.appendChild(made.node); board.windows.push(made); }
   }
 
-  function shapeOnly(note) {
-    const names = note.rows.map((row) => row.property || note.title);
-    return !note.written && note.kind === "changed" && !(note.inner || []).length && names.length > 0 && names.every((name) => /^(Radius|Padding|Margin|Gap|Row gap|Column gap|Height|Width|Shadow)$/.test(name));
-  }
-
-  // A close-up for a note that is only about shape or spacing: the same place on both sides, enlarged alike and
-  // lined up on the same edge, before on the left and after on the right, so the change is the step between them.
-  function closeUp(note, byNumber, frames, lead, room = WINDOW) {
-    let names = new Set(note.rows.map((row) => row.property || note.title));
-    const has = (...list) => list.some((name) => names.has(name));
-    const number = (value) => parseFloat(value) || 0;
-    const EDGES = ["Top", "Right", "Bottom", "Left"];
-    const measure = (own) => {
-      const style = own.ownerDocument.defaultView.getComputedStyle(own), box = own.getBoundingClientRect();
-      return { own, x: box.left, y: box.top, width: box.width, height: box.height,
-        radius: Math.min(/%/.test(style.borderTopLeftRadius) ? number(style.borderTopLeftRadius) / 100 * box.width : number(style.borderTopLeftRadius), box.width / 2, box.height / 2),
-        gap: [number(style.rowGap), number(style.columnGap)], line: EDGES.map((edge) => number(style["border" + edge + "Width"])), pad: EDGES.map((edge) => number(style["padding" + edge])), margin: EDGES.map((edge) => number(style["margin" + edge])),
-        kids: [...own.children].map((kid) => kid.getBoundingClientRect()).filter((kid) => kid.width > 0 && kid.height > 0) };
-    };
-    // Of several alike it shows the one its line goes to.
-    let sides = null, shown = null, reworded = false;
-    const picked = typeof note.closeUp === "number" ? [note.closeUp] : [];
-    for (const n of [...picked, ...(lead === undefined ? [] : [lead]), ...note.changes]) {
-      const change = byNumber.get(n);
-      const [old, fresh] = change ? [board.recorded.before.elements.get(change.beforeId), board.recorded.after.elements.get(change.afterId)] : [];
-      if (!old || !fresh || !old.isConnected || !fresh.isConnected || !change.details.length) continue;
-      // One that was picked is shown for whatever changed on it. Of the rest, one that has the note's change on itself.
-      if (note.closeUp) names = new Set(change.details.map((detail) => detail.property));
-      else if (!change.details.some((detail) => names.has(detail.property))) continue;
-      sides = [measure(old), measure(fresh)]; shown = n; reworded = change.details.some((detail) => detail.property === "Text");
-      break;
-    }
-    if (!sides || sides.some((side) => !side.width || !side.height)) return null;
-    const [was, now] = sides;
-
-    // For each side the corner of the window, in that side's own pixels, and what is shaded or outlined there.
-    // Both windows are one size, so both sides are enlarged alike.
-    let size = null, at = null, strips = null, pane = room / 2, stacked = false;
-    // Space is shown as space. So is a shape, when nothing but the shape changed. Anything else is shown as it looks.
-    const space = has("Gap", "Row gap", "Column gap", "Margin", "Padding");
-    const plain = Boolean(note.closeUp) && !space && !shapeOnly({ ...note, written: false, kind: "changed", inner: [], rows: [...names].map((property) => ({ property })) });
-    const start = (side, strip) => Math.max(strip.x, Math.min(strip.x + strip.width - 20, side.kids.length ? Math.min(...side.kids.map((kid) => kid.left)) : strip.x)) - 5;
-    if (has("Gap", "Row gap", "Column gap") && sides.every((side) => side.kids.length > 1)) {
-      // Two neighbours with nothing but the gap between them, the same two on both sides: a margin of their own
-      // would make the space more than the note says. Else the first two, with no amount on it.
-      const between = (side, index) => { const [a, b] = [side.kids[index], side.kids[index + 1]]; return !a || !b ? null : b.top >= a.bottom - 1 ? ["down", b.top - a.bottom, side.gap[0]] : b.left >= a.right - 1 ? ["along", b.left - a.right, side.gap[1]] : null; };
-      let pair = 0, exact = false;
-      for (let index = 0; index < Math.min(...sides.map((side) => side.kids.length)) - 1 && !exact; index += 1) {
-        const found = sides.map((side) => between(side, index));
-        if (found.every((one) => one && one[0] === found[0][0] && Math.abs(one[1] - one[2]) < 0.6)) { pair = index; exact = true; }
-      }
-      const found = sides.map((side) => between(side, pair));
-      if (found.some((one) => !one || one[0] !== found[0][0])) return null;
-      const down = found[0][0] === "down";
-      strips = sides.map((side) => {
-        const [a, b] = [side.kids[pair], side.kids[pair + 1]];
-        return down ? { quiet: !exact, x: Math.min(a.left, b.left), y: a.bottom, width: Math.max(a.right, b.right) - Math.min(a.left, b.left), height: b.top - a.bottom, flat: true }
-          : { quiet: !exact, x: a.right, y: Math.min(a.top, b.top), width: b.left - a.right, height: Math.max(a.height, b.height), level: a.height <= b.height ? a.top + a.height / 2 : b.top + b.height / 2 };
-      });
-    } else if (has("Margin")) {
-      const edge = [2, 0, 1, 3].find((edge) => Math.abs(now.margin[edge] - was.margin[edge]) > 0.4);
-      if (edge === undefined) return null;
-      strips = sides.map((side) => {
-        const deep = Math.max(0, side.margin[edge]), { x, y, width: w, height: h } = side;
-        return edge === 2 ? { x, y: y + h, width: w, height: deep, flat: true } : edge === 0 ? { x, y: y - deep, width: w, height: deep, flat: true }
-          : { x: edge === 1 ? x + w : x - deep, y, width: deep, height: h, level: y + Math.min(h, 40) / 2 };
-      });
-    }
-    const drawn = sides.map(() => ({ shade: [], says: [] }));
-    const look = () => {
-      // The thing itself: its box where it has a surface, else the words on it.
-      const focus = sides.map((side) => {
-        const { own } = side, style = own.ownerDocument.defaultView.getComputedStyle(own), box = { x: side.x, y: side.y, width: side.width, height: side.height };
-        const clear = /^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) && style.backgroundImage === "none" && !side.line.some(Boolean) && style.boxShadow === "none";
-        if (own.ownerSVGElement || !clear || !own.textContent.trim()) return { ...box, solid: true };
-        const range = own.ownerDocument.createRange(); range.selectNodeContents(own); const words = range.getBoundingClientRect();
-        return words.width ? { x: words.left, y: words.top, width: words.width, height: words.height } : box;
-      });
-      const [wide, tall] = [Math.max(...focus.map((box) => box.width)), Math.max(...focus.map((box) => box.height))];
-      // Something long is shown before above after, so its words can be read; anything else side by side.
-      stacked = wide > tall * 2.2 && wide > 44; pane = stacked ? room : room / 2;
-      // A few pixels too long is shown whole, a little smaller.
-      const wordy = Math.max(...sides.map(({ own }) => { const range = own.ownerDocument.createRange(); range.selectNodeContents(own); return own.textContent.trim() ? range.getBoundingClientRect().width : 0; }));
-      const most = stacked ? (wide + 10 <= 176 ? 176 : Math.min(176, Math.max(140, wordy + 28))) : wide + 10 <= 116 ? 116 : 76, whole = wide + 10 <= most;
-      size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 34)) };
-      // Bare words have other lines close above and below: the window stops short of them.
-      const solid = focus.every((box) => box.solid);
-      size.height = Math.min(solid ? Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)) : tall + 4, stacked ? 48 : 70);
-      // Where the first words that changed are on each side: the first line of marks.
-      const marked = focus.map((box, index) => {
-        if (!reworded) return null;
-        const marks = [...frames[index ? "after" : "before"].contentWindow.document.querySelectorAll("#critter-change-islands .critter-annotation")].map((mark) => mark.getBoundingClientRect())
-          .filter((mark) => mark.width > 0 && mark.height > 4 && mark.left >= box.x - 3 && mark.right <= box.x + box.width + 3 && mark.top >= box.y - 4 && mark.bottom <= box.y + box.height + 6);
-        if (!marks.length) return null;
-        const top = Math.min(...marks.map((mark) => mark.top)), row = marks.filter((mark) => mark.top < top + mark.height / 2).sort((a, b) => a.left - b.left);
-        const right = Math.max(...row.map((mark) => mark.right));
-        return { left: row[0].left, right: right - row[0].left < size.width - 8 ? right : Math.min(row[0].right, row[0].left + size.width - 48), top, height: row[0].height };
-      });
-      // A passage of several lines is shown at the line where its words first changed.
-      const line = Math.max(0, ...marked.map((mark) => (mark ? mark.height : 0))), lines = stacked && marked.every(Boolean) && sides.some(({ own }) => {
-        const range = own.ownerDocument.createRange(); range.selectNodeContents(own);
-        return range.getBoundingClientRect().height > line * 1.8;
-      });
-      if (lines) size.height = line + 6;
-      const low = tall + (solid ? 10 : 4) <= size.height + 0.5;
-      at = focus.map((box, index) => {
-        // Too long to show whole: the part with the words on it.
-        // Bare words start level with each other. A thing with a surface sits in the middle.
-        let x = box.solid ? box.x + box.width / 2 - size.width / 2 : box.x - 5;
-        if (!whole) {
-          const own = sides[index].own, range = own.ownerDocument.createRange(); range.selectNodeContents(own);
-          const words = own.textContent.trim() && stacked ? range.getBoundingClientRect() : null;
-          x = words && words.width ? Math.max(box.x - 5, Math.min(words.left + words.width / 2 - size.width / 2, box.x + box.width + 5 - size.width)) : box.x - 5;
-          if (marked[index]) {
-            // The words that changed are what it is for, so they are in view, clear of where the ends fade.
-            const { left, right } = marked[index];
-            if (lines) x = Math.max(box.x - 5, Math.min((left + right) / 2 - size.width / 2, box.x + box.width + 5 - size.width));
-            const clear = Math.max(4, Math.min(24, (size.width - (right - left)) / 2));
-            if (right > x + size.width - clear) x = Math.min(right + clear, box.x + box.width + 5) - size.width;
-            if (left < x + clear) x = Math.max(left - clear, box.x - 5);
-          }
-        }
-        return { x, y: lines ? marked[index].top + marked[index].height / 2 - size.height / 2 : low ? box.y + box.height / 2 - size.height / 2 : box.y - 5 };
-      });
-    };
-    if (plain) look();
-    else if (strips) {
-      const flat = strips[0].flat, most = Math.max(...strips.map((strip) => (flat ? strip.height : strip.width)));
-      size = flat ? { width: Math.max(38, (most + 22) / 1.25) } : { width: Math.max(30, most + 20) };
-      size.height = flat ? most + 24 : size.width * 1.1;
-      // Lined up on the edge the space starts from.
-      at = strips.map((strip, index) => (flat ? { x: start(sides[index], strip), y: strip.y - 13 } : { x: strip.x - 10, y: strip.level - size.height / 2 }));
-      strips.forEach((strip, index) => {
-        if (strip.width <= 0.2 || strip.height <= 0.2) return;
-        drawn[index].shade.push(strip);
-        if (!strip.quiet) drawn[index].says.push({ box: strip, value: flat ? strip.height : strip.width });
-      });
-    } else if (has("Padding")) {
-      const inner = (side) => ({ x: side.x + side.line[3], y: side.y + side.line[0], width: side.width - side.line[1] - side.line[3], height: side.height - side.line[0] - side.line[2] });
-      const hole = (box, pad) => ({ x: box.x + pad[3], y: box.y + pad[0], width: Math.max(0, box.width - pad[1] - pad[3]), height: Math.max(0, box.height - pad[0] - pad[2]) });
-      // The corner where the padding changed: top left if it did there.
-      const moved = EDGES.map((edge, index) => Math.abs(now.pad[index] - was.pad[index]) > 0.4);
-      const [right, low] = [!moved[3] && moved[1], !moved[0] && moved[2]];
-      const deep = Math.max(...sides.flatMap((side) => side.pad.filter((pad, index) => moved[index])));
-      const tall = Math.max(now.height, was.height) <= deep * 2 + 24 ? Math.max(now.height, was.height) + 8 : deep + 20;
-      size = { width: Math.max(34, tall / 1.25, deep + 20), height: tall };
-      at = sides.map((side) => ({ x: right ? side.x + side.width + 4 - size.width : side.x - 4, y: low ? side.y + side.height + 4 - size.height : side.y - 4 }));
-      sides.forEach((side, index) => {
-        const box = inner(side), inside = hole(box, side.pad), across = low ? 2 : 0, along = right ? 1 : 3;
-        drawn[index].shade.push({ ...box, radius: Math.max(0, side.radius - side.line[0]), hole: inside });
-        // Each amount is said once: on the band across, and on the one down the side where that is another amount.
-        const top = { x: box.x, y: low ? inside.y + inside.height : box.y, width: box.width, height: side.pad[across] }, edge = { x: right ? inside.x + inside.width : box.x, y: inside.y, width: side.pad[along], height: inside.height };
-        const same = sides.every((one) => Math.abs(one.pad[across] - one.pad[along]) < 0.1);
-        if (moved[across]) drawn[index].says.push({ box: top, value: side.pad[across] });
-        if (moved[along] && !(moved[across] && same)) drawn[index].says.push({ box: edge, value: side.pad[along] });
-      });
-    } else if (has("Height", "Width")) {
-      // Anything large shows its own size well enough in the picture.
-      const [wide, tall] = [Math.max(now.width, was.width), Math.max(now.height, was.height)];
-      if (wide > 90 || tall > 74) { if (!note.closeUp) return null; look(); } else {
-      size = { width: Math.max(wide + 10, 24) }; size.height = Math.max(tall + 10, size.width * 0.7);
-      // Standing on the same line, so the taller one is seen to be taller.
-      at = sides.map((side) => ({ x: side.x + side.width / 2 - size.width / 2, y: side.y + side.height - size.height + (size.height - tall) / 2 }));
-      }
-    } else if (has("Radius")) {
-      const most = Math.min(48, Math.max(now.radius, was.radius)), tall = Math.max(18, most + 8);
-      size = { width: tall, height: tall };
-      at = sides.map((side) => ({ x: side.x - 4, y: side.y - 4 }));
-    } else if (note.closeUp) look();
-    else return null;
-    if (size.width > 180 || size.height > 150) return null;
-
-    // Lines of words: a window does not cut one through the middle of its letters if it can start or stop elsewhere.
-    const words = sides.map(({ own }, index) => {
-      const inner = own.ownerDocument, found = [], [left, right] = [at[index].x, at[index].x + size.width];
-      const walker = inner.createTreeWalker(inner.body, 4);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
-        const range = inner.createRange(); range.selectNodeContents(node);
-        const under = node.parentElement;
-        for (const box of range.getClientRects()) if (box.width > 0 && box.right > left && box.left < right) found.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, under });
-      }
-      // What is typed in a field is not in the page's own text.
-      for (const under of inner.querySelectorAll("input, textarea, select")) {
-        const box = under.getBoundingClientRect(), line = 2;
-        if (box.width > 0 && (under.value || under.placeholder) && box.right > left && box.left < right) found.push({ left: box.left + line, right: box.right - line, top: box.top + line, bottom: box.bottom - line, under });
-      }
-      return found;
-    });
-    if (strips && strips[0].flat) {
-      const cut = (index, y) => words[index].filter((box) => y > box.top + 1 && y < box.bottom - 1).length;
-      let best = null;
-      for (let up = -6; up <= 9; up += 1) for (let more = -6; more <= 9; more += 1) {
-        const cost = at.reduce((sum, corner, index) => sum + cut(index, corner.y - up) + cut(index, corner.y + size.height + more), 0) * 60 + Math.abs(up) + Math.abs(more);
-        if (!best || cost < best.cost) best = { cost, up, more };
-      }
-      at.forEach((corner) => { corner.y -= best.up; }); size.height += best.up + best.more;
-    }
-
-    const zoom = pane / size.width, high = Math.round(size.height * zoom);
-    const node = element("div", "window"); node.style.width = room + "px"; node.style.height = high * (stacked ? 2 : 1) + "px"; node.setAttribute("aria-hidden", "true"); node.dataset.change = shown;
-    if (stacked) node.dataset.stacked = "true";
-    const make = (name, attributes) => { const made = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value); return made; };
-    const panes = sides.map((side, index) => {
-      const { own } = side, corner = at[index], from = frames[index ? "after" : "before"], half = element("div", "pane"), frame = element("iframe"), svg = make("svg", {});
-      half.dataset.pane = index ? "after" : "before";
-      frame.tabIndex = -1; frame.style.width = from.offsetWidth + "px"; frame.style.height = from.offsetHeight + "px";
-      frame.style.transform = "translate(" + (-corner.x * zoom) + "px," + (-corner.y * zoom) + "px) scale(" + zoom + ")";
-      const [px, py] = [(value) => (value - corner.x) * zoom, (value) => (value - corner.y) * zoom];
-      // Words that run out of the window fade in to what they sit on instead of stopping mid letter.
-      for (const box of words[index]) {
-        if (box.bottom <= corner.y || box.top >= corner.y + size.height) continue;
-        const colour = "rgb(" + (groundOf(box.under) || [255, 255, 255]).slice(0, 3).join(",") + ")";
-        // A sliver of a line that belongs to something else, above or below the words shown.
-        if (plain && !own.contains(box.under) && (box.top < corner.y || box.bottom > corner.y + size.height)) { svg.append(make("rect", { x: px(box.left) - 1, y: py(box.top), width: (box.right - box.left) * zoom + 2, height: (box.bottom - box.top) * zoom, fill: colour })); continue; }
-        for (const right of [true, false]) {
-          if (right ? box.right <= corner.x + size.width + 1 : box.left >= corner.x - 1) continue;
-          const id = "fade" + (closeUp.count = (closeUp.count || 0) + 1), fade = make("linearGradient", { id });
-          fade.append(make("stop", { offset: 0, "stop-color": colour, "stop-opacity": right ? 0 : 1 }), make("stop", { offset: 1, "stop-color": colour, "stop-opacity": right ? 1 : 0 }));
-          svg.append(fade, make("rect", { x: right ? pane - 20 : 0, y: py(box.top), width: 20, height: (box.bottom - box.top) * zoom, fill: "url(#" + id + ")" }));
-        }
-      }
-      const ground = groundOf(own), pale = !ground || light(ground) > 0.72, dark = has("Padding") && !strips && !pale;
-      const round = (box) => {
-        const [l, t, r, b] = [px(box.x), py(box.y), px(box.x + box.width), py(box.y + box.height)], q = Math.min(box.radius || 0, box.width / 2, box.height / 2) * zoom;
-        return "M" + (l + q) + " " + t + "H" + (r - q) + "A" + q + " " + q + " 0 0 1 " + r + " " + (t + q) + "V" + (b - q) + "A" + q + " " + q + " 0 0 1 " + (r - q) + " " + b + "H" + (l + q) + "A" + q + " " + q + " 0 0 1 " + l + " " + (b - q) + "V" + (t + q) + "A" + q + " " + q + " 0 0 1 " + (l + q) + " " + t + "Z";
-      };
-      for (const box of drawn[index].shade) svg.append(make("path", { class: "space", d: round(box) + (box.hole ? round(box.hole) : ""), "fill-rule": "evenodd", fill: dark ? "#fff" : "var(--shape)", "fill-opacity": dark ? 0.34 : 0.26 }));
-      // The amount, on the space it is of, where there is room to read it.
-      for (const { box, value } of drawn[index].says) {
-        const [l, r, t, b] = [Math.max(0, px(box.x)), Math.min(pane, px(box.x + box.width)), Math.max(0, py(box.y)), Math.min(high, py(box.y + box.height))];
-        if (r - l < 14 || b - t < 11) continue;
-        const words = make("text", { x: (l + r) / 2, y: (t + b) / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "var(--shape-ink)" });
-        words.textContent = String(Number(value.toFixed(1))); svg.append(words);
-      }
-      const view = element("div", "view"); view.append(frame); half.append(view, svg);
-      const path = []; for (let up = own; up && up !== own.ownerDocument.body; up = up.parentElement) path.unshift([...up.parentElement.children].indexOf(up));
-      node.append(half);
-      return { frame, path, reworded, side: index ? "after" : "before", at: { x: side.x, y: side.y, width: side.width, height: side.height } };
-    });
-    return { node, panes, n: shown, note };
-  }
-  function light(colour) { return (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]) / 255; }
-  // The colour a thing sits on, itself first.
-  function groundOf(own) {
-    for (let at = own; at; at = at.parentElement) {
-      const style = at.ownerDocument.defaultView.getComputedStyle(at);
-      const stop = style.backgroundImage !== "none" && /rgba?\(([^)]+)\)/.exec(style.backgroundImage);
-      const parts = (stop ? stop[1] : style.backgroundColor.replace(/^rgba?\(|\)$/g, "")).split(/[ ,/]+/).map(Number);
-      if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite) && (parts.length < 4 || parts[3] > 0.5)) return parts;
-    }
-    return null;
-  }
-  // Puts the two renderings in every close-up. One that did not come out the same as its side is taken away.
-  async function fillWindows(windows, renderings) {
-    await Promise.all(windows.flatMap(({ node, panes }) => panes.map(async ({ frame, path, side, at, reworded }) => {
-      const loaded = new Promise((done) => { const ready = () => { if (frame.contentWindow.location.href !== "about:srcdoc") return; frame.removeEventListener("load", ready); done(); }; frame.addEventListener("load", ready); });
-      frame.srcdoc = renderings[side];
-      await loaded;
-      await DiffAnything.settle(frame.contentWindow);
-      let twin = frame.contentWindow.document.body;
-      for (const index of path) twin = twin && twin.children[index];
-      const box = twin && twin.getBoundingClientRect();
-      if (!box || Math.max(Math.abs(box.left - at.x), Math.abs(box.top - at.y), Math.abs(box.width - at.width), Math.abs(box.height - at.height)) > 1.5) { node.dataset.wrong = "true"; return; }
-      // Its changed words are struck and underlined here as they are in the picture. Only its own: the marks of
-      // another change that happens to be in view would read as part of this one.
-      const marks = reworded && board.frames[side].contentWindow.document.getElementById("critter-change-islands");
-      if (!marks) return;
-      const page = frame.contentWindow.document, copy = page.importNode(marks, true);
-      page.documentElement.appendChild(copy);
-      for (const mark of copy.querySelectorAll(".critter-wash")) mark.remove();
-      for (const mark of copy.querySelectorAll(".critter-annotation")) {
-        const place = mark.getBoundingClientRect(), [x, y] = [place.left + place.width / 2, place.top + place.height / 2];
-        if (x < box.left - 2 || x > box.right + 2 || y < box.top - 2 || y > box.bottom + 2) mark.remove();
-      }
-    })));
-    for (const { node } of windows) if (node.dataset.wrong) node.remove();
-  }
-
-  // Notes sit in a column beside the frames, each level with what it is
-  // about and joined to it by a thin line, so no note covers the piece and
-  // none can be read as belonging to its neighbour.
-  function layoutNotes(board, result, frames, stack, scale) {
-    const margin = board.querySelector(".margin");
-    const holder = board.querySelector(".notes");
-    const svg = board.querySelector(".leaders");
-    const origin = board.getBoundingClientRect();
-    const byNumber = new Map(result.changes.map((change) => [change.n, change]));
-    // Positions inside a frame are counted from the frame's own corner, which
-    // a close-up moves; lines leave by the edge of what is shown of it.
-    const frameBox = (side) => {
-      const [inner, shown] = [frames[side].getBoundingClientRect(), frames[side].parentElement.getBoundingClientRect()];
-      return { left: inner.left - origin.left, top: inner.top - origin.top, right: shown.right - origin.left, bottom: shown.bottom - origin.top, floor: shown.top - origin.top };
-    };
-    const marks = (side) => [...frames[side].contentWindow.document.querySelectorAll(".critter-wash")];
-    // Every line of text on a side, so a note's line can keep off the words.
-    const words = {};
-    const textBoxes = (side) => {
-      if (words[side]) return words[side];
-      const inner = frames[side].contentWindow.document;
-      const walker = inner.createTreeWalker(inner.body, 4);
-      const boxes = [];
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (!node.textContent.trim() || node.parentElement.closest("#critter-change-islands, script, style")) continue;
-        const range = inner.createRange();
-        range.selectNodeContents(node);
-        boxes.push(...range.getClientRects());
-      }
-      return (words[side] = boxes);
-    };
-    const used = { before: [], after: [] };
-    // Where a note's line leaves an element: its right edge, at a height
-    // that no other line uses and that crosses as few other marks as it can.
-    // An element that several callouts are about has one place its lines leave from.
-    const made = new Map();
-    const anchorFor = (n) => { if (!made.has(n)) made.set(n, placeFor(n)); return made.get(n); };
-    const placeFor = (n) => {
-      const change = byNumber.get(n);
-      // A note can name something that is not on this board, such as what was removed.
-      if (!change) return null;
-      const side = change.afterRect ? "after" : "before";
-      const frame = frameBox(side);
-      if (side === "before" && !stack) return { side, reach: false, y: frame.top + (change.beforeRect.y + change.beforeRect.height / 2) * scale, floor: frame.floor };
-      const marker = marks(side).find((node) => node.dataset.change === String(n));
-      if (!marker) return null;
-      const id = side === "before" ? change.beforeId : change.afterId;
-      const box = marker.getBoundingClientRect();
-      const half = box.height / 2;
-      const offsets = marker.dataset.container === "true" ? [10, 18, 26, 34, 42] : [half, half - 6, half + 6, half - 11, half + 11, 5, box.height - 5];
-      const others = [
-        ...marks(side).filter((node) => node !== marker && node.dataset.container !== "true" && (node.dataset.drawn !== "true" || node.dataset.values === "true")).map((node) => node.getBoundingClientRect()),
-        ...textBoxes(side),
-      ].filter((other) => other.left >= box.right - 1 && other.width > 0);
-      const crossed = (y) => others.filter((other) => y > other.top - 2 && y < other.bottom + 2);
-      let best = null;
-      offsets.forEach((offset, index) => {
-        const y = box.top + Math.max(3, Math.min(box.height - 3, offset));
-        // The line goes in to the element where it has a clear way there at this height.
-        // Not through another marked place, painted or not: the line would read as pointing there.
-        const open = !crossed(y).length && clearWay(frames, board.recorded, side, id, scale, box.right, y, 1e6, y);
-        // Two lines that leave close together are hard to tell apart: the nearer to one already there, the worse.
-        const nearest = Math.min(8 / scale, ...used[side].map((other) => Math.abs(other - y)));
-        const cost = (nearest < 8 / scale ? 25 + (8 / scale - nearest) * scale : 0) + index + (open ? 0 : 60);
-        if (!best || cost < best.cost) best = { y, cost, open };
-      });
-      used[side].push(best.y);
-      return { side, reach: true, open: best.open, n, x: frame.left + box.right * scale, y: frame.top + best.y * scale, edge: frame.right, floor: frame.floor };
-    };
-
-    const items = [];
-    for (const note of result.notes || []) {
-      const anchors = note.changes.map(anchorFor).filter(Boolean);
-      if (!anchors.length) continue;
-      const node = noteNode(note);
-      holder.appendChild(node);
-      // A callout sits level with the first place it is about, so its line can run straight.
-      const first = anchors.filter((anchor) => anchor.reach).sort((a, b) => a.y - b.y)[0];
-      items.push({ note, node, anchors, lead: first, want: first ? first.y : anchors.reduce((sum, anchor) => sum + anchor.y, 0) / anchors.length, floor: Math.min(...anchors.map((anchor) => anchor.floor)) });
-    }
-    if (!items.length) return;
-    margin.hidden = false;
-    const windows = [];
-    for (const item of items) { const made = wantsCloseUp(item.note) && closeUp(item.note, byNumber, frames); if (made) windows.push({ item, made }); }
-    if (windows.length) {
-      // The close-ups share one edge, as near the words as the longest line beside one lets them be.
-      const texts = windows.map(({ item, made }) => {
-        const text = element("div", "note-text"); text.append(...item.node.childNodes);
-        item.node.classList.add("with-window"); item.node.append(text, made.node);
-        return text;
-      });
-      const most = settings.margin - WINDOW - 14;
-      const wide = Math.min(most, Math.max(...texts.map((text) => { text.style.width = "max-content"; return Math.ceil(text.getBoundingClientRect().width); })));
-      for (const text of texts) text.style.width = wide + "px";
-    }
-    items.sort((a, b) => a.want - b.want);
-    // A callout about several places attaches to the first of them it can sit level with. Where it lists
-    // values, that is a place those values are of: wording that changed is already marked on its own words.
-    const valued = (anchor) => byNumber.get(anchor.n).details.some((detail) => detail.property !== "Text");
-    let free = -Infinity;
-    const taken = new Set();
-    for (const item of items) {
-      let places = item.anchors.filter((anchor) => anchor.reach).sort((a, b) => a.y - b.y);
-      if (!places.length) continue;
-      if (item.note.rows.some((row) => !row.text) && places.some(valued)) places = places.filter(valued);
-      // Where one of them was picked for the close-up, the line goes to that one.
-      if (places.some((anchor) => anchor.n === item.note.closeUp)) places = places.filter((anchor) => anchor.n === item.note.closeUp);
-      // A place no other callout points at comes first, so two callouts share a dot only when they must, and
-      // of those one the line can go in to.
-      const fresh = places.filter((anchor) => !taken.has(anchor));
-      const level = (list) => list.find((anchor) => anchor.open && anchor.y - LEVEL >= free) || list.find((anchor) => anchor.y - LEVEL >= free);
-      const last = (list) => [...list].reverse().find((anchor) => anchor.open) || list[list.length - 1];
-      item.lead = level(fresh) || last(fresh) || level(places) || last(places);
-      taken.add(item.lead);
-      item.want = item.lead.y;
-      free = Math.max(free, item.want - LEVEL) + item.node.offsetHeight + SPACE;
-    }
-    for (const entry of windows) {
-      if (!entry.item.lead || entry.item.lead.n === entry.made.n) continue;
-      const again = closeUp(entry.item.note, byNumber, frames, entry.item.lead.n);
-      if (again) { entry.made.node.replaceWith(again.node); entry.made = again; }
-    }
-    for (const { made } of windows) board.windows.push(made);
-    items.sort((a, b) => a.want - b.want);
-
-    const spacing = SPACE;
-    const tall = () => items.reduce((sum, item) => sum + item.node.offsetHeight + spacing, -spacing);
-    const room = Math.max(...items.flatMap((item) => item.anchors.map((anchor) => frameBox(anchor.side).bottom))) - Math.min(...items.map((item) => item.floor));
-    // Taller than the piece: the notes run past it equally above and below, and the whole board moves down to
-    // make the room above. Every line then has half as far to climb, so the lines slope more and sit further apart.
-    const top = holder.getBoundingClientRect().top - origin.top;
-    const over = Math.max(0, tall() - room) / 2;
-    const lift = Math.max(0, Math.round(over - (Math.min(...items.map((item) => item.floor)) - top)));
-    if (lift) board.style.marginTop = lift + "px";
-    for (const item of items) item.floor = Math.max(top - lift, item.floor - over);
-
-    // Each note wants to sit level with its element. Notes that would
-    // overlap share the difference between them, keeping their order, and
-    // none starts above the frame it points into.
-    const blocks = [];
-    for (const item of items) {
-      item.height = item.node.offsetHeight;
-      let block = { items: [item], height: item.height, sum: item.want - LEVEL, at: item.want - LEVEL };
-      while (blocks.length && blocks[blocks.length - 1].at + blocks[blocks.length - 1].height + spacing > block.at) {
-        const above = blocks.pop();
-        const shift = above.height + spacing;
-        block = { items: [...above.items, ...block.items], sum: above.sum + block.sum - shift * block.items.length, height: shift + block.height };
-        block.at = block.sum / block.items.length;
-      }
-      blocks.push(block);
-    }
-    let floor = top - lift;
-    for (const block of blocks) {
-      let y = Math.max(block.at, floor, block.items[0].floor);
-      for (const item of block.items) { item.y = y; item.node.style.top = y - top + "px"; y += item.height + spacing; }
-      floor = y;
-    }
-    holder.style.height = Math.max(floor - spacing - top, board.querySelector(".sides").offsetHeight - top) + "px";
-
-    // Every line has the same slope, set by the one that has furthest to climb, so the lines are parallel and
-    // none can cross another. The room they slope across is to the left of the notes.
-    const routed = items.filter((item) => item.anchors.some((anchor) => anchor.reach));
-    for (const item of routed) { item.from = Math.round(item.lead.y) + 0.5; item.to = Math.round(item.y + LEVEL) + 0.5; }
-    const climb = Math.max(0, ...routed.map((item) => Math.abs(item.to - item.from)));
-    const gutter = (board.gutter || 96) - 12;
-    let slope = Math.min(1, gutter / Math.max(1, climb));
-    // Steep lines that leave close together would run almost on top of each other. So where the lines are steep
-    // each turns a little further out than the one before: of those going up the highest turns first, of those
-    // going down the lowest. Parallel lines then stay that far apart, and still none can cross.
-    const ranks = (list, sign) => { const heights = [...new Set(list.map((item) => item.from))].sort((a, b) => sign * (a - b)); for (const item of list) item.rank = heights.indexOf(item.from); return heights.length; };
-    const most = Math.max(1, ranks(routed.filter((item) => item.to < item.from - 1.5), 1), ranks(routed.filter((item) => item.to > item.from + 1.5), -1)) - 1;
-    const step = slope < 0.6 && most ? Math.min(6, (gutter - 8) / most) : 0;
-    if (step) slope = Math.max(0, gutter - most * step) / Math.max(1, climb);
-    margin.style.marginLeft = Math.round(climb * slope + most * step) + 12 + "px";
-    const left = margin.getBoundingClientRect().left - origin.left;
-
-    const size = board.getBoundingClientRect();
-    svg.setAttribute("width", size.width); svg.setAttribute("height", size.height);
-    const shape = (name, attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); svg.appendChild(node); return node; };
-    const lines = shape("g", {}); const dots = shape("g", {});
-    for (const item of routed) {
-      // The line leaves a dot that sits just off the element, where there is a clear way to it, or just outside
-      // the picture, level with the element, where there is not. It runs level, slopes once outside the picture,
-      // and runs level into its callout. Every line turns at the same place, clear of the dots at the edge.
-      // Callouts about one element share its dot and the first of its line.
-      const { open, side, n } = item.lead;
-      const [out, end, across] = [item.lead.edge + 8, left - 8, Math.abs(item.to - item.from) * slope];
-      const dot = open ? item.lead.x + 5 : out, turn = out + 8 + (item.rank || 0) * step;
-      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, "data-side": side, "data-open": open }));
-      item.lead.drawn = true;
-      lines.appendChild(shape("path", { "data-n": n, "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
-    }
-  }
 })();
 </script>
 </body>

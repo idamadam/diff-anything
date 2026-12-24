@@ -1,0 +1,23 @@
+{
+  "headline": "A bigger, rounder button",
+  "places": {
+    "account-german": {
+      "width": 300
+    },
+    "cancel-dialog": {
+      "width": 300
+    },
+    "checkout-bar": {
+      "width": 320
+    },
+    "empty-list": {
+      "width": 300
+    },
+    "parcel-list": {
+      "width": 340
+    },
+    "track-a-parcel": {
+      "width": 300
+    }
+  }
+}

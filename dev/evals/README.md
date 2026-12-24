@@ -23,6 +23,7 @@ Chrome.
 | `corpus/` | Real before and after pairs with several changes each: interfaces, a contract, a recipe, a calendar, charts. Nobody wrote down what changed in them, so only the principles that hold for any picture are scored on them (5, 7, 8 and 10, 11 on the ones that say which close-ups they expect, and 12 on the ones with a theme). |
 | `probe.js` | Reads a finished picture: each annotation, where its line goes, which words are marked. It decides nothing. |
 | `run.py` | Draws every example with the skill, reads it with the probe, and judges each principle. |
+| `rollout.py` | Checks the rollout sheet on its own: a button changes in places where what that breaks is known, and the sheet must say that and nothing more. |
 | `by-eye.md` | Design decisions that no script checks. |
 
 ## Adding an example
