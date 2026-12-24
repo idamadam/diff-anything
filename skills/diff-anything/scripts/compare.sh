@@ -75,7 +75,7 @@ end_settings=$(awk -v from="$at_settings" 'NR > from && $0 == "</script>" { prin
 
 # A slot is a <script> element, so the one thing that must not appear in it is
 # a closing script tag. The page turns "<\/script" back into "</script".
-slot() { sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g' "$1"; echo; }
+slot() { sh "$here/inline.sh" "$1" | sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g'; echo; }
 text() { printf '%s' "$1" | sed 's/^ *//; s/ *$//; s/\\/\\\\/g; s/"/\\"/g; s|</|<\\/|g'; }
 first=${labels%%,*}
 case "$labels" in *,*) rest=${labels#*,}; second=${rest%%,*};; *) second="";; esac

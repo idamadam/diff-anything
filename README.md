@@ -28,6 +28,10 @@ A before and after, with every change found, measured and named. The two below, 
 
 ![An email settings panel with a larger heading, roomier rows, darker hints and a switch that is now on](examples/alerts.png)
 
+When a restyle touches everything, it's grouped by the thing that changed, from the top of the page to the bottom. Nothing is left out.
+
+![A pottery booking screen before and after. Ten callouts go down the page: the heading, the picture, the days, the times, the price and the button, each with its old and new values](examples/wheel.png)
+
 ![A booking sheet with rounder time buttons further apart, a stronger selected time and a longer appointment](examples/booking.png)
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
@@ -106,6 +110,7 @@ The skill comes with a page to start from for each of these. Your agent can use 
 | Choose between directions | A version and a view for each, and a table of values |
 | See what a component change broke | A before and after version of every place it's used, with callouts on what broke |
 | Explain a change in writing | Values inside your sentences, and a close-up where words aren't enough |
+| Tell someone who wasn't there | One view with old and new together, or a box round the spot |
 
 ### Choose between directions
 
@@ -120,6 +125,12 @@ It finds labels that wrap or get cut short, things that drop a line, rows that n
 ### Explain it in writing
 
 ![A written note about an email settings panel, in a few sentences beside a picture of it, with measured values in the text](examples/written-note.png)
+
+### Tell someone who wasn't there
+
+Someone rebalanced a card game, and the players still have the old cards. So the old and new are shown together, on the card itself:
+
+![Four playing cards with old values struck out and new ones beside them, under the words: grab a pen and fix yours to match](examples/cards.png)
 
 ### Show only the new version
 
@@ -190,7 +201,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the building blocks, and anything made from pictures, have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the building blocks, anything made from pictures, and loading linked styles and fonts have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 

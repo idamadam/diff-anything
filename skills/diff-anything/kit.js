@@ -2637,7 +2637,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
 // and the shared parts in and writes ../skills/diff-anything/kit.js.
 (function () {
   if (!globalThis.DiffAnything) return;
-  const look = document.createElement("style"); look.textContent = "\n  :root { color-scheme: light;\n    --ink: #18181b; --ink-2: #3f3f46; --ink-3: #71717a; --ink-4: #a1a1aa; --rule: #e4e4e7;\n    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff; --shape-ink: #4c1d95;\n    --paper: #fff; --edge: #d4d4da; --swatch-edge: rgba(0, 0, 0, .16); --radius: 10px; --line-weight: 1px; --line-dash: none; --title: 600 21px/27px var(--sans);\n    --sans: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif;\n    --mono: ui-monospace, \"SF Mono\", SFMono-Regular, Menlo, Consolas, monospace; }\n  body { margin: 0; padding: 32px; background: var(--paper); color: var(--ink); font: 400 12.5px/19px var(--sans); -webkit-font-smoothing: antialiased; font-kerning: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .shell { position: relative; box-sizing: content-box; overflow: hidden; background: #fff; border: 1px solid var(--rule); border-radius: var(--radius);\n    box-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 12px 28px -18px rgba(24, 24, 27, .18); }\n  :root[data-dark] :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .shell { box-shadow: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note { position: absolute; left: 0; right: 0; box-sizing: border-box; color: var(--ink-2); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout { right: auto; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title { font: 600 13.5px/19px var(--sans); letter-spacing: -.003em; color: var(--ink); text-wrap: balance; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title .kind { margin-right: 6px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title .count, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title .quote { font-weight: 400; color: var(--ink-3); margin-left: 5px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-say { font-size: 13px; margin: 0 0 3px; text-wrap: pretty; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-unshown { color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-rows { display: flex; flex-direction: column; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row { display: flex; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row.copy { display: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row > .prop { flex: 0 0 auto; margin-right: 5px; color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .pair, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .value { display: inline-flex; align-items: baseline; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row > .pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .value { gap: 5px; color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .value.old { color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .arrow { margin: 0 4px; color: var(--ink-4); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .swatch { align-self: center; flex: none; width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--swatch-edge); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .swatch.wide { width: 24px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row[data-close] .hex { display: inline; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row > .prop { flex: 0 1 auto; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row > .pair { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row[data-close] .hex { display: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout .note-row { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout .note-row > .prop { flex: 0 0 auto; margin-right: 8px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout .note-row .hex { display: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.with-window { display: flex; gap: 14px; align-items: flex-start; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-text { flex: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window { position: relative; flex: none; overflow: hidden; border-radius: min(8px, var(--radius)); background: #fff; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window::after { content: \"\"; position: absolute; inset: 0; border-radius: min(8px, var(--radius)); box-shadow: inset 0 0 0 1px var(--rule); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window { width: 160px; display: flex; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .pane { position: relative; flex: 1 1 0; overflow: hidden; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .pane + .pane { box-shadow: -1px 0 0 var(--edge); z-index: 1; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window::after { z-index: 2; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window[data-stacked] { flex-direction: column; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window[data-stacked] .pane + .pane { box-shadow: 0 -1px 0 var(--edge); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .callout > .window { margin-top: 8px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window .view, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window iframe { position: absolute; left: 0; top: 0; pointer-events: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-detail, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-rows, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-row { display: inline; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub > span:first-child { white-space: nowrap; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-row > * { margin-left: 5px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-row + .note-row::before { content: \",\"; }\n  /* The parts as tags. Only what a part needs to be itself: where it goes is up to the page. */\n  body { width: max-content; }\n  diff-version { display: none; }\n  diff-view, diff-callouts, diff-callout, diff-closeup { display: block; }\n  diff-view { position: relative; width: max-content; }\n  diff-value { white-space: nowrap; }\n  diff-value .arrow { margin: 0 .28em; opacity: .55; }\n  diff-value .swatch { display: inline-block; width: .78em; height: .78em; margin-right: .3em; border-radius: .24em; vertical-align: -.06em; box-shadow: inset 0 0 0 1px var(--swatch-edge); }\n  header, h1, figure { margin: 0; }\n  h1 { font: var(--title); letter-spacing: -.014em; text-wrap: balance; }\n  figcaption { font: 500 12px/16px var(--sans); color: var(--ink-3); margin-bottom: 10px; }\n  :where(diff-view, diff-callout, diff-closeup) iframe { display: block; border: 0; background: #fff; transform-origin: 0 0; }\n  diff-view[frame=\"none\"] .shell { border: 0; border-radius: 0; box-shadow: none; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note { position: static; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-row { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-row.copy { display: block; color: var(--ink-2); }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-say + .note-detail, :where(diff-view, diff-callout, diff-closeup, diff-value) .note-detail + .note-say { margin-top: 2px; }\n  diff-value .swatch:last-child, diff-value .swatch:has(+ .arrow) { margin-right: 0; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-say { text-wrap: balance; }\n  /* Words that went and words that came, the same in a sentence as on the picture. */\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words { white-space: normal; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words del, :where(diff-view, diff-callout, diff-closeup, diff-value) .words ins { padding: .02em .14em; border-radius: .16em; text-decoration-thickness: .075em; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words del { color: color-mix(in srgb, var(--removed) 82%, var(--ink)); background: color-mix(in srgb, var(--removed) 13%, transparent); text-decoration: line-through .075em var(--removed); }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words ins { color: color-mix(in srgb, var(--added) 82%, var(--ink)); background: color-mix(in srgb, var(--added) 14%, transparent); text-decoration: underline .075em var(--added); text-underline-offset: .18em; }\n  /* Space that changed, shaded on the picture with how much there is. */\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .marks { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .marks text { font: 600 10.5px/1 var(--sans); font-variant-numeric: tabular-nums; }\n  diff-callouts { position: relative; }\n  diff-callouts > diff-callout + diff-callout { margin-top: 18px; }\n  .page-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }\n  .page-lines path { fill: none; stroke: var(--leader); stroke-width: var(--line-weight); stroke-dasharray: var(--line-dash); }\n  .page-lines circle { fill: var(--dot); }\n  #diff-anything-error { white-space: pre-wrap; color: #b91c1c; font: 500 14px/21px ui-sans-serif, system-ui, sans-serif; max-width: 720px; }\n"; document.head.prepend(look);
+  const look = document.createElement("style"); look.textContent = "\n  :root { color-scheme: light;\n    --ink: #18181b; --ink-2: #3f3f46; --ink-3: #71717a; --ink-4: #a1a1aa; --rule: #e4e4e7;\n    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff; --shape-ink: #4c1d95;\n    --paper: #fff; --edge: #d4d4da; --swatch-edge: rgba(0, 0, 0, .16); --radius: 10px; --line-weight: 1px; --line-dash: none; --title: 600 21px/27px var(--sans);\n    --sans: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif;\n    --mono: ui-monospace, \"SF Mono\", SFMono-Regular, Menlo, Consolas, monospace; }\n  body { margin: 0; padding: 32px; background: var(--paper); color: var(--ink); font: 400 12.5px/19px var(--sans); -webkit-font-smoothing: antialiased; font-kerning: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .shell { position: relative; box-sizing: content-box; overflow: hidden; background: #fff; border: 1px solid var(--rule); border-radius: var(--radius);\n    box-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 12px 28px -18px rgba(24, 24, 27, .18); }\n  :root[data-dark] :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .shell { box-shadow: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note { position: absolute; left: 0; right: 0; box-sizing: border-box; color: var(--ink-2); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout { right: auto; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title { font: 600 13.5px/19px var(--sans); letter-spacing: -.003em; color: var(--ink); text-wrap: balance; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title .kind { margin-right: 6px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title .count, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-title .quote { font-weight: 400; color: var(--ink-3); margin-left: 5px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-say { font-size: 13px; margin: 0 0 3px; text-wrap: pretty; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-unshown { color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-rows { display: flex; flex-direction: column; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row { display: flex; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row.copy { display: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row > .prop { flex: 0 0 auto; margin-right: 5px; color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .pair, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .value { display: inline-flex; align-items: baseline; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row > .pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row.many { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row.many > .pair { flex: 0 0 auto; margin-right: 6px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .value { gap: 5px; color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .value.old { color: var(--ink-3); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .arrow { margin: 0 4px; color: var(--ink-4); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .swatch { align-self: center; flex: none; width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--swatch-edge); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .swatch.wide { width: 24px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-row[data-close] .hex { display: inline; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row > .prop { flex: 0 1 auto; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row > .pair { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .with-window .note-row[data-close] .hex { display: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout .note-row { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout .note-row > .prop { flex: 0 0 auto; margin-right: 8px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.callout .note-row .hex { display: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note.with-window { display: flex; gap: 14px; align-items: flex-start; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-text { flex: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window { position: relative; flex: none; overflow: hidden; border-radius: min(8px, var(--radius)); background: #fff; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window::after { content: \"\"; position: absolute; inset: 0; border-radius: min(8px, var(--radius)); box-shadow: inset 0 0 0 1px var(--rule); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window { width: 160px; display: flex; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .pane { position: relative; flex: 1 1 0; overflow: hidden; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .pane + .pane { box-shadow: -1px 0 0 var(--edge); z-index: 1; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window::after { z-index: 2; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window[data-stacked] { flex-direction: column; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window[data-stacked] .pane + .pane { box-shadow: 0 -1px 0 var(--edge); }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .callout > .window { margin-top: 8px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window text { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window .view, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .window iframe { position: absolute; left: 0; top: 0; pointer-events: none; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-detail, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-rows, :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-row { display: inline; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub > span:first-child { white-space: nowrap; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-row > * { margin-left: 5px; }\n  :where(diff-view, diff-callouts, diff-callout, diff-closeup, diff-value) .note-sub .note-row + .note-row::before { content: \",\"; }\n  /* The parts as tags. Only what a part needs to be itself: where it goes is up to the page. */\n  body { width: max-content; }\n  diff-version { display: none; }\n  diff-view, diff-callouts, diff-callout, diff-closeup { display: block; }\n  diff-view { position: relative; width: max-content; }\n  diff-value { white-space: nowrap; }\n  diff-value .arrow { margin: 0 .28em; opacity: .55; }\n  diff-value .swatch { display: inline-block; width: .78em; height: .78em; margin-right: .3em; border-radius: .24em; vertical-align: -.06em; box-shadow: inset 0 0 0 1px var(--swatch-edge); }\n  header, h1, figure { margin: 0; }\n  h1 { font: var(--title); letter-spacing: -.014em; text-wrap: balance; }\n  figcaption { font: 500 12px/16px var(--sans); color: var(--ink-3); margin-bottom: 10px; }\n  :where(diff-view, diff-callout, diff-closeup) iframe { display: block; border: 0; background: #fff; transform-origin: 0 0; }\n  diff-view[frame=\"none\"] .shell { border: 0; border-radius: 0; box-shadow: none; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note { position: static; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-row { flex-wrap: wrap; white-space: normal; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-row.copy { display: block; color: var(--ink-2); }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-say + .note-detail, :where(diff-view, diff-callout, diff-closeup, diff-value) .note-detail + .note-say { margin-top: 2px; }\n  diff-value .swatch:last-child, diff-value .swatch:has(+ .arrow) { margin-right: 0; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .note-say { text-wrap: balance; }\n  /* Words that went and words that came, the same in a sentence as on the picture. */\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words { white-space: normal; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words del, :where(diff-view, diff-callout, diff-closeup, diff-value) .words ins { padding: .02em .14em; border-radius: .16em; text-decoration-thickness: .075em; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words del { color: color-mix(in srgb, var(--removed) 82%, var(--ink)); background: color-mix(in srgb, var(--removed) 13%, transparent); text-decoration: line-through .075em var(--removed); }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .words ins { color: color-mix(in srgb, var(--added) 82%, var(--ink)); background: color-mix(in srgb, var(--added) 14%, transparent); text-decoration: underline .075em var(--added); text-underline-offset: .18em; }\n  /* Space that changed, shaded on the picture with how much there is. */\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .marks { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }\n  :where(diff-view, diff-callout, diff-closeup, diff-value) .marks text { font: 600 10.5px/1 var(--sans); font-variant-numeric: tabular-nums; }\n  :where(diff-view) .marks .box { fill: none; stroke: var(--box, #e4002b); stroke-width: 2.5px; }\n  diff-callouts { position: relative; }\n  diff-callouts > diff-callout + diff-callout { margin-top: 18px; }\n  .page-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }\n  .page-lines path { fill: none; stroke: var(--leader); stroke-width: var(--line-weight); stroke-dasharray: var(--line-dash); }\n  .page-lines circle { fill: var(--dot); }\n  #diff-anything-error { white-space: pre-wrap; color: #b91c1c; font: 500 14px/21px ui-sans-serif, system-ui, sans-serif; max-width: 720px; }\n"; document.head.prepend(look);
   const start = async () => {
   // The parts' own measures: how far under a callout's top its line meets it, the room between two callouts, how far
   // a line keeps from words, and the size of a close-up.
@@ -2708,6 +2708,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if (isField(own) && !own.querySelector("input, textarea, select, label")) return "field";
       if (own.getAttribute("role") === "button") return "button";
       if (own.getAttribute("role") === "switch") return "switch";
+      if (own.getAttribute("role") === "img") return "image";
       if (NOUNS[tag] && !(tag === "a" && /btn|button|cta/i.test(classOf(own)))) return NOUNS[tag];
       const named = String(note.title || "").toLowerCase();
       // A name that only the code uses says nothing to the reader: fall back to what it looks like.
@@ -2729,8 +2730,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if (head) return tidy(head.textContent);
       const walker = own.ownerDocument.createTreeWalker(own, 4);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent.trim() && !/^(SCRIPT|STYLE)$/.test(node.parentElement.tagName)) return tidy(node.textContent);
-      return "";
+      return tidy(own.getAttribute("aria-label") || own.getAttribute("alt") || own.getAttribute("title") || "");
     };
+    const below = (own) => { for (let prev = own.previousElementSibling; prev; prev = prev.previousElementSibling) { const words = /^(SCRIPT|STYLE)$/.test(prev.tagName) || !prev.getClientRects().length ? "" : wordsOn(prev); if (words) return "The part below “" + words + "”"; } return ""; };
     const plural = (noun, count) => (count === 1 ? noun : !noun || noun === "around" ? "places" : noun === "text" ? "lines of text" : noun === "navigation" ? "navigation" : /(s|x|ch)$/.test(noun) ? noun + "es" : noun + "s");
     const seen = (own) => own.getClientRects().length > 0;
     // A part of one of several alike items (a badge on a card, a cell in a row) says little by its own words when
@@ -2781,7 +2783,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if (count === 1 && noun === "around") return texts[0] ? "The area around “" + texts[0] + "”" : "One area";
       const item = count === 1 && noun !== "around" ? itemOf(owns[0], members[0]) : "";
       if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : SOFT[firstClass(owns[0]).toLowerCase()] || ""; return part ? "The “" + item + "” " + part : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
-      if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : "One element";
+      if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : below(owns[0]) || "One element";
       const distinct = [...new Set(texts.filter(Boolean))];
       if (distinct.length === 1 && texts.every(Boolean)) return (count === 2 ? "Both “" : "All " + count + " “") + distinct[0] + "” " + plural(noun, count);
       const first = classOf(owns[0]).split(" ").filter(Boolean)[0];
@@ -2799,6 +2801,78 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         if (head && !owns.includes(head) && head.textContent.trim()) return count + " places in “" + tidy(head.textContent) + "”";
       }
       return count + " places";
+    };
+    // A restyle touches everything, and a callout for every value is a wall of them. So where there would be more than
+    // a dozen, what was measured is told by the thing it is on, as a person would go down the page: the title, the
+    // picture, the row of days, the button. Every value is still there, and what holds all over is said once.
+    const gather = (notes) => {
+      const plain = (name) => String(name || "").toLowerCase().replace(/colour/g, "color").trim();
+      const loose = notes.filter((note) => !note.written && !note.silent && note.kind === "changed" && note.calm && note.calm.lead !== "Redrawn" && note.rows.some((row) => !row.text && row.before !== undefined && row.after !== undefined)
+        && !note.rows.some((row) => /^Moved/.test(row.property || "")) && !note.changes.some((n) => { const change = byNumber.get(n); return !change || change.kind === "state" || change.replaced; }));
+      if (notes.filter((note) => !note.silent).length <= 12 || loose.length < 6) return notes;
+      const facts = new Map();
+      for (const note of loose) for (const n of note.changes) {
+        const change = byNumber.get(n), own = recorded.after.elements.get(change.afterId), said = note.rows.filter((row) => !row.text).flatMap((row, at) => [plain(row.property), plain(note.calm.phrases[at]), plain(note.title)]).filter(Boolean);
+        if (!own) return notes;
+        for (let detail of change.details) { if (detail.property === "Text") continue;
+          // One that reads as words and not as two values, such as a shadow, keeps the words it had.
+          const worded = note.rows.find((row) => !row.text && row.before === undefined && plain(row.property).startsWith(plain(detail.property))); if (worded) detail = worded;
+          if ((notes.some((other) => other.written) && !said.includes(plain(detail.property)) && !said.includes(plain(detail.property + " " + (detail.side || ""))))) continue; if (!facts.has(own)) facts.set(own, { own, n, details: new Set() }); facts.get(own).details.add(detail); }
+      }
+      if (!facts.size) return notes;
+      // The blocks of the page: what is directly inside whatever holds it all, and one level further in while that gives too few.
+      const kids = (own) => [...own.children].filter((child) => !/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/i.test(child.tagName) && child.id !== "critter-change-islands" && seen(child));
+      const worded = (own) => [...own.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
+      const sort = (own) => own.tagName + "." + classOf(own).split(" ").filter(Boolean)[0], sameSort = (list) => list.length > 1 && list.every((own) => sort(own) === sort(list[0]));
+      let root = [...facts.keys()][0].ownerDocument.body;
+      while (kids(root).length === 1 && !worded(root) && kids(kids(root)[0]).length > 1) root = kids(root)[0];
+      const heads = new Set(kids(root)), homeOf = (own) => { for (let up = own; up; up = up.parentElement) if (heads.has(up)) return up; return root; };
+      const inHome = () => { const homes = new Map(); for (const own of facts.keys()) { const home = homeOf(own); homes.set(home, (homes.get(home) || []).concat(own)); } return homes; };
+      for (let homes = inHome(); homes.size < 6; homes = inHome()) {
+        const next = [...homes].filter(([home, owns]) => home !== root && owns.length > 2 && kids(home).length > 1 && !worded(home) && !home.ownerSVGElement && !sameSort(kids(home)) && kids(home).some((child) => !heads.has(child))).sort((a, b) => b[1].length - a[1].length)[0];
+        if (!next) break; for (const child of kids(next[0])) heads.add(child);
+      }
+      // Alike blocks side by side are one thing: three headings, four cards.
+      const groups = new Map();
+      for (const [home, owns] of inHome()) { const alone = home === root || !(classOf(home) || /^(H[1-6]|LI|TR)$/.test(home.tagName)), key = alone ? home : [...groups.keys()].find((other) => other !== root && other.parentElement === home.parentElement && sort(other) === sort(home)) || home; const group = groups.get(key) || { homes: [], owns: [] }; group.homes.push(home); group.owns.push(...owns); groups.set(key, group); }
+      const keyOf = (detail) => [plain(detail.property), detail.side || "", detail.before, detail.after].join("|");
+      const everywhere = new Map(); for (const group of groups.values()) for (const key of new Set(group.owns.flatMap((own) => [...facts.get(own).details].map(keyOf)))) everywhere.set(key, (everywhere.get(key) || 0) + 1);
+      const wide = new Set([...everywhere].filter(([, count]) => count >= 4 && count > groups.size / 2).map(([key]) => key));
+      const nameOf = (homes) => {
+        const [home] = homes, noun = nounOf(home, { title: sort(home).split(".")[1] }), words = wordsOn(home), nouned = noun && !["around", "section", "text"].includes(noun);
+        if (home === root) return root !== root.ownerDocument.body && nouned && words ? words + " " + noun : "The whole page";
+        if (homes.length > 1) { const every = kids(home.parentElement).filter((own) => sort(own) === sort(home)).length === homes.length; return (homes.length === 2 ? "Both " : every ? "All " + homes.length + " " : homes.length + " ") + plural(nouned ? noun : "", homes.length); }
+        if (home.querySelector("h1, h2, h3, h4, h5, h6, legend")) return "“" + words + "”";
+        // What stands under a heading or beside a label is known by it.
+        const prev = home.previousElementSibling; if (kids(home).length > 1 && prev && /^(H[1-6]|LABEL|LEGEND)$/.test(prev.tagName) && wordsOn(prev)) return "Under “" + wordsOn(prev) + "”";
+        const parts = kids(home).map(wordsOn).filter(Boolean); if (!worded(home) && parts.length > 1 && parts.length < 4 && new Set(parts).size === parts.length && parts.join("").length < 40) return parts.map((text) => "“" + text + "”").join(parts.length === 2 ? " and " : ", ");
+        return words ? (nouned ? words + " " + noun : "“" + words + "”") : nouned ? "The " + noun : below(home) || "One part";
+      };
+      const made = [], rowsFor = (group, only) => {
+        const items = group.homes.length > 1 ? group.homes : sameSort(kids(group.homes[0])) ? kids(group.homes[0]) : [], found = new Map();
+        for (const own of group.owns) for (const detail of facts.get(own).details) {
+          const key = keyOf(detail); if (only ? !only.has(key) : wide.has(key)) continue;
+          // What it only takes from the thing it sits in was said there.
+          let up = own.parentElement; while (up && !(facts.has(up) && group.owns.includes(up) && [...facts.get(up).details].some((other) => keyOf(other) === key))) up = up.parentElement; if (up) continue;
+          if (!found.has(key)) found.set(key, { detail, owns: [] }); found.get(key).owns.push(own);
+        }
+        const rows = [];
+        for (const { detail, owns } of found.values()) {
+          if (!detail.property) continue;
+          // One of several alike things that changed by itself is named: “Fri” Background.
+          const hit = items.filter((item) => owns.some((own) => item.contains(own))), few = items.length > 1 && hit.length && hit.length <= items.length / 2 && !only ? hit.slice(0, 2).map(wordsOn).filter(Boolean) : [];
+          const property = String(detail.property).replace(/olor/g, "olour"), label = (few.length ? few.map((text) => "“" + text + "”").join(" and ") + " " : "") + (few.length ? property.toLowerCase() : property) + (detail.side ? " " + detail.side : "");
+          const same = detail.before !== undefined && rows.find((row) => row.label === label && !row.beforeGradient && !row.afterGradient && !detail.beforeGradient && !detail.afterGradient); if (same) (same.more = same.more || []).push(detail); else rows.push({ ...detail, label });
+        }
+        // Type, then colour, then shape, then space. What only one of them did comes last.
+        const RANK = ["font family", "font size", "line height", "weight", "letter spacing", "case", "text color", "background", "border color", "border", "border style", "radius", "shadow", "opacity"], rank = (row) => { const at = RANK.indexOf(plain(row.property)); return (row.label.startsWith("“") ? 100 : 0) + (at < 0 ? 50 : at); };
+        return rows.map((row, at) => ({ row, at })).sort((a, b) => rank(a.row) - rank(b.row) || a.at - b.at).map(({ row }) => row);
+      };
+      const all = { homes: [root], owns: [...facts.keys()] }, noteOf = (homes, owns, rows) => ({ kind: "changed", gathered: true, tier: 2, title: "", rows, changes: [...new Set(owns.map((own) => facts.get(own).n))], calm: { where: nameOf(homes), lead: "Changed", phrases: rows.map((row) => row.label) } });
+      const shared = wide.size ? rowsFor(all, wide) : [], mine = groups.get(root); groups.delete(root);
+      const overall = [...shared, ...(mine ? rowsFor({ homes: [root], owns: mine.owns }) : [])]; if (overall.length) made.push(noteOf([root], mine ? [...mine.owns, ...all.owns.filter((own) => !mine.owns.includes(own) && [...facts.get(own).details].some((detail) => wide.has(keyOf(detail))))] : all.owns.filter((own) => [...facts.get(own).details].some((detail) => wide.has(keyOf(detail)))), overall));
+      for (const group of groups.values()) { const rows = rowsFor(group); if (rows.length) made.push(noteOf(group.homes, group.owns, rows)); }
+      return made.length < loose.length ? [...notes.filter((note) => !loose.includes(note)), ...made] : notes;
     };
     const byNumber = new Map(result.changes.map((change) => [change.n, change]));
     const sum = (value) => { const found = String(value).match(/-?[0-9]+([.][0-9]+)?/g); return found ? found.reduce((total, part) => total + Number(part), 0) : NaN; };
@@ -2889,7 +2963,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const named = new Map();
     for (const note of [...result.notes]) {
       if (note.written || !note.calm || note.kind !== "changed" || !note.rows.length || note.rows.some((row) => row.text)) continue;
-      const first = named.get(note.calm.where);
+      const first = /^([0-9]+ places|One element|One area)$/.test(note.calm.where) ? note : named.get(note.calm.where);
+      if (first === note) continue;
       if (!first) { named.set(note.calm.where, note); continue; }
       first.rows = first.rows.concat(note.rows);
       first.calm.phrases = first.calm.phrases.concat(note.calm.phrases);
@@ -2903,6 +2978,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     result.small = [];
     // Wording that a written note already speaks about is marked on its words, and is not a change of its own.
     const spoken = new Set(result.notes.filter((note) => note.written).flatMap((note) => note.changes));
+    result.gather = gather;
     const total = result.notes.filter((note) => note.written || note.kind !== "changed" || note.rows.length || !note.changes.every((n) => spoken.has(n))).length;
     result.count = total;
   }
@@ -2988,6 +3064,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         else if (row.text && !row.after) line.append(value("old", row.before));
         else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
         else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        if (row.more) line.classList.add("many");
+        for (const next of row.more || []) { const pair = element("span", "pair"), cell = (raw, side) => { const made = value(side, raw); if (next.color) return made; made.textContent = DiffAnything.tidyValue(next, raw); return made; }; pair.append(cell(next.before, "old"), element("span", "arrow", "→"), cell(next.after, "new")); const last = line.lastElementChild; last.append(element("span", "comma", ",")); line.append(" ", pair); }
         if (closeColours(row)) line.dataset.close = "true";
         rows.appendChild(line);
       }
@@ -3455,7 +3533,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const fresh = places.filter((anchor) => !taken.has(anchor));
       const level = (list) => list.find((anchor) => anchor.open && anchor.y - LEVEL >= free) || list.find((anchor) => anchor.y - LEVEL >= free);
       const last = (list) => [...list].reverse().find((anchor) => anchor.open) || list[list.length - 1];
-      item.lead = level(fresh) || last(fresh) || level(places) || last(places);
+      item.lead = item.note.gathered ? places[0] : level(fresh) || last(fresh) || level(places) || last(places);
       taken.add(item.lead);
       item.want = item.lead.y;
       free = Math.max(free, item.want - LEVEL) + item.node.offsetHeight + SPACE;
@@ -3474,7 +3552,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // Taller than the piece: the notes run past it equally above and below, and the whole board moves down to
     // make the room above. Every line then has half as far to climb, so the lines slope more and sit further apart.
     const top = holder.getBoundingClientRect().top - origin.top;
-    const over = Math.max(0, tall() - room) / 2;
+    // One that goes down the page in its order starts level with it.
+    const over = items.some((item) => item.note.gathered) ? 0 : Math.max(0, tall() - room) / 2;
     const lift = Math.max(0, Math.round(over - (Math.min(...items.map((item) => item.floor)) - top)));
     if (lift) board.style.marginTop = lift + "px";
     for (const item of items) item.floor = Math.max(top - lift, item.floor - over);
@@ -3759,7 +3838,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const tagOf = (node) => "<" + node.tagName.toLowerCase() + [...node.attributes].filter(({ name }) => name !== "style").map(({ name, value }) => " " + name + (value ? '="' + value + '"' : "")).join("") + ">";
   const fail = (node, why) => { wrong.push(tagOf(node) + " " + why); return null; };
   const ALLOWED = {
-    "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
+    "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame", "box"],
     "diff-callouts": ["on", "show", "only", "except", "component", "closeups"], "diff-callout": ["on", "about", "name", "show", "closeup"],
     "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to"],
   };
@@ -3912,13 +3991,16 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const wanted = (show) => (show === null || show === undefined ? null : show.split(",").map((name) => tidy(name.trim())).filter(Boolean));
 
   // Two texts as one: what stayed, struck what went, underlined what came. Long ones keep a few words either side.
-  const inWords = (from, to) => {
+  const runsOf = (from, to) => {
     const [a, b] = [from, to].map((text) => text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean)), grid = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
     for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) grid[i][j] = a[i] === b[j] ? grid[i + 1][j + 1] + 1 : Math.max(grid[i + 1][j], grid[i][j + 1]);
     const runs = [], push = (kind, word) => { const last = runs[runs.length - 1]; if (last && last.kind === kind) last.words.push(word); else runs.push({ kind, words: [word] }); };
     if (grid[0][0] < Math.min(a.length, b.length) * 0.4) { if (a.length) runs.push({ kind: "del", words: a }); if (b.length) runs.push({ kind: "ins", words: b }); }
     else { let [i, j] = [0, 0]; while (i < a.length || j < b.length) { if (i < a.length && j < b.length && a[i] === b[j]) { push("same", a[i]); i += 1; j += 1; } else if (i < a.length && (j === b.length || grid[i + 1][j] >= grid[i][j + 1])) { push("del", a[i]); i += 1; } else { push("ins", b[j]); j += 1; } } }
-    const node = element("span", "words");
+    return runs;
+  };
+  const inWords = (from, to) => {
+    const runs = runsOf(from, to), node = element("span", "words");
     runs.forEach(({ kind, words }, at) => {
       if (at) node.append(" ");
       if (kind !== "same") { node.append(element(kind, "", words.join(" "))); return; }
@@ -3929,16 +4011,56 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   };
   const wordsOf = (pair, change) => { const [was, now] = ["before", "after"].map((side) => nodeOf(pair, change, side)); return inWords(was ? was.textContent : "", now ? now.textContent : ""); };
 
+  // Old and new on one copy of the thing: what went is struck where it was, and what came stands right after it. For
+  // somebody who has the old one in front of them. The words are put in the page itself, so it makes room for them.
+  const weave = (pair) => {
+    const inner = pair.frames.after.contentWindow.document, view = inner.defaultView, css = inner.createElement("style"), [gone, came] = ["--removed", "--added"].map((name) => getComputedStyle(root).getPropertyValue(name).trim());
+    css.textContent = ["was", "now"].map((kind) => { const tone = kind === "was" ? gone : came, line = kind === "was" ? "line-through" : "underline"; return "[data-diff-word=" + kind + "]{all:unset;padding:.02em .14em!important;border-radius:.16em!important;color:color-mix(in srgb," + tone + " 84%,#000)!important;background:color-mix(in srgb," + tone + " 15%,transparent)!important;text-decoration:" + line + " max(1.5px,.075em) " + tone + "!important;text-underline-offset:.18em!important;-webkit-box-decoration-break:clone;box-decoration-break:clone}[data-diff-word=" + kind + "][data-dark]{color:" + (kind === "was" ? "rgba(255,255,255,.82)" : "#fff") + "!important;background:" + (kind === "was" ? "rgba(0,0,0,.16)" : "rgba(255,255,255,.2)") + "!important;text-decoration-color:currentcolor!important}"; }).join("");
+    inner.head.append(css);
+    const flat = (text) => text.replace(/\s+/g, " ").trim(), done = new Set(), ground = (node) => { const own = groundOf(node); return own && light(own) <= 0.5; };
+    const word = (kind, text, dark) => { const node = inner.createElement("span"); node.dataset.diffWord = kind; if (dark) node.dataset.dark = ""; node.textContent = text; return node; };
+    const swap = (node, from) => { const dark = ground(node.parentElement), to = node.data, parts = []; runsOf(from, to).forEach(({ kind, words }, at) => { if (at) parts.push(" "); parts.push(kind === "same" ? words.join(" ") : word(kind === "del" ? "was" : "now", words.join(" "), dark)); }); node.replaceWith(/^\s/.test(to) ? " " : "", ...parts, /\s$/.test(to) ? " " : ""); };
+    const parts = (node) => [...node.childNodes].filter((child) => child.nodeType === 1 ? !/^(STYLE|SCRIPT)$/i.test(child.tagName) : child.nodeType === 3 && child.data.trim());
+    const all = (node, kind) => { const walker = inner.createTreeWalker(node, 4), texts = []; for (let at = walker.nextNode(); at; at = walker.nextNode()) if (at.data.trim() && !at.parentElement.closest("style, script, [data-diff-word]")) texts.push(at); for (const at of texts) at.replaceWith(word(kind, flat(at.data), ground(at.parentElement))); };
+    const into = (was, now) => {
+      if (done.has(now) || flat(was.textContent) === flat(now.textContent)) return; done.add(now); const [a, b] = [parts(was), parts(now)];
+      if (a.length === b.length && a.every((one, at) => one.nodeType === b[at].nodeType)) { a.forEach((one, at) => { if (one.nodeType === 1) into(one, b[at]); else if (flat(one.data) !== flat(b[at].data)) swap(b[at], one.data); }); return; }
+      // Built another way: the old words whole, then the new.
+      const old = flat(was.textContent); all(now, "now"); if (old) now.prepend(word("was", old, ground(now)), " ");
+    };
+    const spill = (node) => Math.max(node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight), twin = new Map(pairUp(pair)), told = [], sized = new Map();
+    for (const change of pair.changes) { const now = nodeOf(pair, change, "after"); if (now && change.details.some((detail) => detail.property === "Text")) sized.set(now, { wide: now.offsetWidth, tall: now.offsetHeight, over: spill(now) }); }
+    for (const change of pair.changes) {
+      const [was, now] = ["before", "after"].map((side) => nodeOf(pair, change, side));
+      if (was && now && change.details.some((detail) => detail.property === "Text")) { into(was, now); told.push([change.n, "Text"]); }
+      else if (now && !was && change.kind === "added") { if (![...done].some((one) => one !== now && one.contains(now))) all(now, "now"); done.add(now); told.push([change.n, true]); }
+    }
+    // What is gone goes back where it was, struck.
+    const lost = pair.changes.filter((change) => change.kind === "removed").map((change) => ({ change, was: nodeOf(pair, change, "before") })).filter(({ was }) => was);
+    for (const { change, was } of lost) {
+      told.push([change.n, true]); if (lost.some((other) => other.was !== was && other.was.contains(was))) continue;
+      let prev = was.previousElementSibling; while (prev && !(twin.get(prev) || prev.dataset.wovenAs)) prev = prev.previousElementSibling;
+      const copy = inner.importNode(was, true); copy.removeAttribute("id"); for (const one of copy.querySelectorAll("[id]")) one.removeAttribute("id"); const after = prev && twin.get(prev), home = twin.get(was.parentElement) || (was.parentElement === was.ownerDocument.body ? inner.body : null); if (after) after.after(copy); else if (home) home.prepend(copy); else continue;
+      all(copy, "was"); twin.set(was, copy);
+    }
+    // A thing made to hold one number, such as a price in a circle, is let out to hold two.
+    for (const [node, { wide, tall, over }] of sized) { if (!node.isConnected || spill(node) <= Math.max(over, 0) + 3 || view.getComputedStyle(node).display === "inline") continue; const round = /%/.test(view.getComputedStyle(node).borderTopLeftRadius); Object.assign(node.style, { boxSizing: "border-box", width: "max-content", minWidth: wide + "px", maxWidth: "none", whiteSpace: "nowrap", paddingInline: ".45em" }); if (round) node.style.borderRadius = tall + "px"; }
+    return told;
+  };
+
   // ---- views
   const views = [];
   // All at once: a page can hold many. They keep the order they are written in.
   const drawView = async (node) => {
     const which = pairOf(node); if (!which) return;
     const crop = node.getAttribute("crop"), alone = node.hasAttribute("alone") ? crop : null; if (node.hasAttribute("alone") && !crop) { fail(node, "needs `crop` to say what is shown alone."); return; }
-    const marks = (node.getAttribute("marks") || "words").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, space and none.");
+    const marks = (node.getAttribute("marks") || "words").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "together", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, together, space and none.");
     const shell = element("div", "shell"); node.append(shell);
     const own = await open(which.of, shell, alone), frame = own.frame, side = which.of === which.before ? "before" : "after";
     const pair = which.against ? await compare(which, own, side, alone) : null; if (pair) meetPair(pair);
+    const together = marks.includes("together"); if (together && (!pair || side === "before")) { fail(node, "shows old and new together, so it has to be of the later version, with an earlier one to compare it with."); return; }
+    if (together && pair.given) { fail(node, "is a picture, and words can't be put into one. Use `box` to show the spot, and callouts for what it was."); return; }
+    if (together) { for (const [n, property] of weave(pair)) tell(pair, n, property); frame.style.height = "10px"; frame.fullHeight = heightOf(frame); frame.style.height = (versions.get(which.of).height || frame.fullHeight) + "px"; await DiffAnything.settle(frame.contentWindow); if (!marks.includes("words")) marks.push("words"); }
     // A part of it: the same size of window on both sides, so the two can be compared, round where the thing is on each.
     const inner = frame.contentWindow.document, frameWidth = frame.offsetWidth, full = Math.min(frame.fullHeight, frame.offsetHeight); let box = { x: 0, y: 0, width: frameWidth, height: full }, scale = (numberOf(node, "width") || frameWidth) / frameWidth;
     if (crop) {
@@ -3952,8 +4074,26 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const ground = groundOf(inner.body); if (ground) shell.style.background = frame.style.background = "rgb(" + ground.slice(0, 3).join(",") + ")";
     show(frame, box, scale);
     const view = { node, id: node.id, of: which.of, side, pair, frame, shell, scale, box, marks: marks.includes("none") ? [] : marks, dots: [] }; node.view = view;
-    if (pair && !pair.given && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
+    if (pair && !pair.given && !together && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
     if (pair && view.marks.includes("space")) markSpace(view);
+  };
+  // A box round the spot, for somebody who has to find it: everything that changed, or what `box` picks out.
+  const markBoxes = (view) => {
+    const wants = view.node.getAttribute("box"), { pair, box, scale } = view; if (wants === null || !pair) return;
+    const inner = view.frame.contentWindow.document; let picked = [];
+    if (wants) { picked = query(view.node, inner, wants); if (!picked) return; if (!picked.length) { problems.push(tagOf(view.node) + " boxes “" + wants + "”, which matches nothing in " + view.of + "."); return; } }
+    else {
+      const area = (node) => { const at = node.getBoundingClientRect(); return at.width * at.height; };
+      picked = [...new Set(pair.changes.filter((change) => !change.consequence).map((change) => nodeOf(pair, change, view.side)).filter((node) => node && node.isConnected))]; const small = picked.filter((node) => area(node) < box.width * box.height * 0.6); if (small.length) picked = small; picked = picked.filter((node) => !picked.some((other) => other !== node && other.contains(node)));
+    }
+    // On the before there is nothing yet where something new goes.
+    if (pair.given && view.side === "before") { const fresh = versions.get(pair.after).given.filter((one) => one.kind === "new").map((one) => nodeOf(pair, pair.byNumber.get(one.n), "before")); picked = picked.filter((node) => !fresh.includes(node)); }
+    const old = view.shell.querySelector(".boxes"); if (old) old.remove(); const layer = make("svg", { class: "marks boxes", "aria-hidden": "true" }), [wide, high] = [box.width * scale, box.height * scale];
+    for (const node of picked) {
+      const at = node.getBoundingClientRect(); if (at.right <= box.x || at.left >= box.x + box.width || at.bottom <= box.y || at.top >= box.y + box.height || !(at.width || at.height)) continue;
+      const [l, t] = [Math.max(1.5, (at.left - box.x) * scale - 5), Math.max(1.5, (at.top - box.y) * scale - 5)], [r, b] = [Math.min(wide - 1.5, (at.right - box.x) * scale + 5), Math.min(high - 1.5, (at.bottom - box.y) * scale + 5)]; layer.append(make("rect", { class: "box", x: l, y: t, width: r - l, height: b - t, rx: 6 }));
+    }
+    view.shell.append(layer);
   };
   await Promise.all(all("diff-view").map(drawView)); views.push(...all("diff-view").map((node) => node.view).filter(Boolean));
   // Whether a changed thing can be seen in what is shown of its version.
@@ -3968,7 +4108,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   function lookAt(view, node) {
     const inner = view.frame.contentWindow, { box } = view; let at = node.getBoundingClientRect(); if (at.bottom > view.frame.offsetHeight || at.top < 0) { inner.scrollTo(0, inner.scrollY + at.top - Math.max(0, (box.height - at.height) / 2)); at = node.getBoundingClientRect(); }
     box.y = Math.max(0, Math.min(view.frame.offsetHeight - box.height, at.top + at.height / 2 - box.height / 2)); box.x = Math.max(0, Math.min(Math.max(view.frame.offsetWidth, at.right + 8) - box.width, box.x + (at.right > box.x + box.width ? at.right + 8 - box.x - box.width : 0)));
-    show(view.frame, box, view.scale); const layer = view.shell.querySelector(".marks"); if (layer) { layer.remove(); markSpace(view); }
+    show(view.frame, box, view.scale); const layer = view.shell.querySelector(".marks"); if (layer) { layer.remove(); if (view.marks.includes("space")) markSpace(view); }
   }
   // Padding, gaps and margins that changed, shaded where they are, with how much there is now or was then.
   function markSpace(view) {
@@ -4051,23 +4191,28 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const callouts = [], viewFor = (node) => { const id = node.getAttribute("on") || (node.parentElement.closest("diff-callouts") && node.parentElement.closest("diff-callouts").getAttribute("on")); if (!id) return fail(node, "needs `on`, the id of a diff-view."); const at = document.getElementById(id); if (!at || !at.matches("diff-view")) return fail(node, "is on “" + id + "”, which is not the id of a diff-view."); return at.view || null; };
   const copyRows = (pair, node, note) => { let at = 0; const rows = note.rows.filter((row) => row.text); for (const line of all(".note-row.copy", node)) { const change = note.changes.map((n) => pair.byNumber.get(n)).filter((one) => one && one.details.some((detail) => detail.property === "Text"))[at++]; if (change) line.replaceChildren(wordsOf(pair, change)); } if (note.reworded && rows.length) all(".note-detail > span", node).forEach((one) => one.remove()); };
   // The same spot on two pictures, enlarged alike. What moved or went leaves a dashed line round where it was.
-  const pictured = (pair, n, room) => {
+  const pictured = (pair, n, room, least) => {
     const change = versions.get(pair.after).given.find((one) => one.n === n), sides = [["before", change.then, pair.before], ["after", change.now, pair.after]].map(([side, at, id]) => { const { picture, width } = versions.get(id); return picture ? { side, id, picture, width, at } : null; }); if (sides.some((side) => !side)) return null;
     const far = change.kind === "moved" && Math.abs(sides[0].at[0] - sides[1].at[0]) + Math.abs(sides[0].at[1] - sides[1].at[1]) < Math.max(...sides.map(({ at }) => Math.max(at[2], at[3]))) * 5, both = [Math.min(sides[0].at[0], sides[1].at[0]), Math.min(sides[0].at[1], sides[1].at[1])], reach = [Math.max(...sides.map(({ at }) => at[0] + at[2])), Math.max(...sides.map(({ at }) => at[1] + at[3]))];
     if (far) for (const side of sides) side.look = [both[0], both[1], reach[0] - both[0], reach[1] - both[1]];
-    const [w, h] = [2, 3].map((index) => Math.max(...sides.map((side) => (side.look || side.at)[index]))), stacked = w > h * 2.6, wide = stacked ? room : (room - 1) / 2, tall = stacked ? Math.max(40, Math.min(84, wide * h / w * 1.9)) : Math.max(72, Math.min(116, wide * 0.8)), zoom = Math.min(wide / (w * 1.3), tall / (h * 1.45), 4);
+    // Something new has nothing to show on the before but the place it went into, and that only means something with
+    // what stands round it. The same the other way for something gone.
+    const only = change.kind === "new" || change.kind === "gone"; if (only) for (const side of sides) { const [x, y, width, height] = side.at, above = Math.max(30, height * 1.7), below = Math.max(16, height * 0.9), beside = Math.max(12, width * 0.12); side.look = [x - beside, y - above, width + beside * 2, height + above + below]; }
+    const [w, h] = [2, 3].map((index) => Math.max(...sides.map((side) => (side.look || side.at)[index]))), stacked = w > h * 2.6, wide = stacked ? room : (room - 1) / 2, tall = only && stacked ? Math.max(56, Math.min(150, wide * h / w)) : stacked ? Math.max(40, Math.min(84, wide * h / w * 1.9)) : Math.max(72, Math.min(116, wide * 0.8)), zoom = only ? Math.min(wide / w, tall / h, 3) : Math.min(wide / (w * 1.3), tall / (h * 1.45), 4);
+    // Smaller than it is on the picture beside it, it is no close-up.
+    if (least && zoom < least) return null;
     const node = element("div", "window given-window" + (stacked ? " stacked" : "")); node.style.cssText = "display:grid;gap:1px;width:" + room + "px;" + (stacked ? "" : "grid-template-columns:1fr 1fr;") + "background:var(--rule);overflow:hidden";
     for (const side of sides) {
       const [x, y, width, height] = side.look || side.at, pane = element("div"), fit = (middle, seen, whole) => (seen >= whole ? (whole - seen) / 2 : Math.max(0, Math.min(whole - seen, middle - seen / 2))), left = fit(x + width / 2, wide / zoom, side.width), top = fit(y + height / 2, tall / zoom, side.picture.height);
       pane.style.cssText = "position:relative;overflow:hidden;height:" + tall + "px;background:url(\"" + side.picture.src + "\") " + -left * zoom + "px " + -top * zoom + "px / " + side.width * zoom + "px " + side.picture.height * zoom + "px no-repeat";
       const ring = side.side === "after" ? (/gone|moved/.test(change.kind) ? sides[0].at : change.kind === "new" ? side.at : null) : null;
-      if (ring) { const mark = element("div"); mark.style.cssText = "position:absolute;box-sizing:border-box;border:1.5px dashed var(--dash,#e4002b);border-radius:5px;left:" + ((ring[0] - left) * zoom - 4) + "px;top:" + ((ring[1] - top) * zoom - 4) + "px;width:" + (ring[2] * zoom + 8) + "px;height:" + (ring[3] * zoom + 8) + "px"; pane.append(mark); }
+      if (ring) { const mark = element("div"); mark.style.cssText = "position:absolute;box-sizing:border-box;border:1.5px dashed var(--box,#e4002b);border-radius:5px;left:" + ((ring[0] - left) * zoom - 4) + "px;top:" + ((ring[1] - top) * zoom - 4) + "px;width:" + (ring[2] * zoom + 8) + "px;height:" + (ring[3] * zoom + 8) + "px"; pane.append(mark); }
       node.append(pane);
     }
     return node;
   };
   const besideText = [], enlarge = (view, note, n, node, always, want) => {
-    if (view.pair.given) { besideText.push(async () => { const made = pictured(view.pair, n, Math.min(270, Math.floor(node.parentElement.getBoundingClientRect().width))); if (made) { made.style.marginTop = "8px"; node.append(made); } }); return; }
+    if (view.pair.given) { besideText.push(async () => { const made = pictured(view.pair, n, Math.min(270, Math.floor(node.parentElement.getBoundingClientRect().width)), view.scale); if (made) { made.style.marginTop = "8px"; node.append(made); } }); return; }
     board = view.pair; const real = pairs.get(keyOf(view.pair)); if (!always && (!shapeOnly(note) || (view.marks.includes("space") && note.rows.every((row) => /^(Padding|Margin|Gap|Row gap|Column gap)$/.test(row.property))))) return;
     besideText.push(async () => { board = await (real || known(view.pair)); 
       // Beside the words where there is room for it, narrower if it must be, else under them.
@@ -4124,9 +4269,12 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       for (const one of onBroke.filter((one) => one.column === node && !one.used)) fail(one.node, "is in a column of what broke, and nothing broke there. " + (facts.length ? "What did: " + facts.map((fact) => fact.name).join(", ") + "." : "Nothing did on this view."));
       continue;
     }
-    for (const note of pair.result.notes) {
-      if ((byHand.get(view) || new Set()).has(note) || (view.side === "before" ? note.kind !== "removed" : note.kind === "removed")) continue;
-      if ((note.reworded || note.silent) && view.marks.includes("words")) continue;
+    const free = pair.result.notes.filter((note) => {
+      if ((byHand.get(view) || new Set()).has(note) || (view.side === "before" ? note.kind !== "removed" : note.kind === "removed")) return false;
+      if ((note.reworded || note.silent) && view.marks.includes("words")) return false;
+      return note.changes.some((n) => { const change = pair.byNumber.get(n); return change && inView(view, change) && allowed(nodeOf(pair, change, view.side)); });
+    });
+    for (const note of pair.given || node.getAttribute("closeups") === "all" ? free : pair.result.gather(free)) {
       const seen = note.changes.map((n) => pair.byNumber.get(n)).filter((change) => change && inView(view, change) && allowed(nodeOf(pair, change, view.side))); if (!seen.length) continue;
       const made = element("diff-callout"); node.append(made); const inside = place(made, view, node, nodeOf(pair, seen[0], view.side), note, { others: seen.map((change) => nodeOf(pair, change, view.side)) }); copyRows(pair, inside, note);
       if (pair.given) all(".note-detail > span:not(.note-rows)", inside).forEach((one) => one.remove());
@@ -4151,6 +4299,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   let themed = null; const theme = document.getElementById("diff-anything-theme");
   if (theme && views.length) { themed = await dress(JSON.parse(theme.textContent), views[0].frame.contentWindow); look.textContent += ":root{" + root.style.cssText + "}"; root.removeAttribute("style"); }
   for (const job of besideText) await job();
+  views.forEach(markBoxes);
   // Close-ups in one column share an edge, as near the words as the longest line lets them be.
   for (const column of all("diff-callouts")) { const texts = all(".note-text", column); if (texts.length > 1) { const wide = Math.max(...texts.map((text) => Math.ceil(text.getBoundingClientRect().width))); for (const text of texts) text.style.minWidth = wide + "px"; } }
 

@@ -63,6 +63,11 @@ printf '%s\n' "$lists" | while IFS= read -r file; do
   [ -f "$path" ] || fail "No such file: $file, the changes of a <diff-version> in $page"
 done || exit 1
 
+# What the page itself links to is put in too, so the finished file opens anywhere.
+work=$(mktemp -d "${TMPDIR:-/tmp}/diff-anything.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+sh "$here/inline.sh" "$page" > "$work/page.html"
+
 {
   echo '<!doctype html>'
   echo '<html lang="en"><head><meta charset="utf-8">'
@@ -81,7 +86,7 @@ done || exit 1
           *.png) kind=image/png;; *.jpg|*.jpeg) kind=image/jpeg;; *.webp) kind=image/webp;; *.gif) kind=image/gif;; *.svg) kind=image/svg+xml;; *) kind="";;
         esac
         if [ -n "$kind" ]; then printf '<img src="data:%s;base64,' "$kind"; base64 < "$path" | tr -d '\r\n'; echo '">'
-        else sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g' "$path"; echo; fi
+        else sh "$here/inline.sh" "$path" | sed 's|</\([sS][cC][rR][iI][pP][tT]\)|<\\/\1|g'; echo; fi
         echo '</script>'
         case "$line" in *' changes="'*)
           list=${line#*' changes="'}; list=${list%%\"*}; case "$list" in /*) ;; *) list="$folder/$list";; esac
@@ -90,12 +95,12 @@ done || exit 1
         echo '</diff-version>';;
       *) printf '%s\n' "$line";;
     esac
-  done < "$page"
+  done < "$work/page.html"
   echo '<script type="application/json" id="diff-anything-result"></script>'
   echo '<script>'; cat "$kit"; echo '</script>'
   echo '</body></html>'
 } > "$out"
 
 if [ -z "$json" ] && [ -z "$png" ]; then printf '%s\n' "$out"; exit 0; fi
-if [ -n "$png" ]; then exec sh "$here/screenshot.sh" "$out" --png "$png"; fi
-exec sh "$here/screenshot.sh" "$out"
+if [ -n "$png" ]; then sh "$here/screenshot.sh" "$out" --png "$png"; exit 0; fi
+sh "$here/screenshot.sh" "$out"

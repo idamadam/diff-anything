@@ -64,6 +64,7 @@
       if (isField(own) && !own.querySelector("input, textarea, select, label")) return "field";
       if (own.getAttribute("role") === "button") return "button";
       if (own.getAttribute("role") === "switch") return "switch";
+      if (own.getAttribute("role") === "img") return "image";
       if (NOUNS[tag] && !(tag === "a" && /btn|button|cta/i.test(classOf(own)))) return NOUNS[tag];
       const named = String(note.title || "").toLowerCase();
       // A name that only the code uses says nothing to the reader: fall back to what it looks like.
@@ -85,8 +86,9 @@
       if (head) return tidy(head.textContent);
       const walker = own.ownerDocument.createTreeWalker(own, 4);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent.trim() && !/^(SCRIPT|STYLE)$/.test(node.parentElement.tagName)) return tidy(node.textContent);
-      return "";
+      return tidy(own.getAttribute("aria-label") || own.getAttribute("alt") || own.getAttribute("title") || "");
     };
+    const below = (own) => { for (let prev = own.previousElementSibling; prev; prev = prev.previousElementSibling) { const words = /^(SCRIPT|STYLE)$/.test(prev.tagName) || !prev.getClientRects().length ? "" : wordsOn(prev); if (words) return "The part below “" + words + "”"; } return ""; };
     const plural = (noun, count) => (count === 1 ? noun : !noun || noun === "around" ? "places" : noun === "text" ? "lines of text" : noun === "navigation" ? "navigation" : /(s|x|ch)$/.test(noun) ? noun + "es" : noun + "s");
     const seen = (own) => own.getClientRects().length > 0;
     // A part of one of several alike items (a badge on a card, a cell in a row) says little by its own words when
@@ -137,7 +139,7 @@
       if (count === 1 && noun === "around") return texts[0] ? "The area around “" + texts[0] + "”" : "One area";
       const item = count === 1 && noun !== "around" ? itemOf(owns[0], members[0]) : "";
       if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : SOFT[firstClass(owns[0]).toLowerCase()] || ""; return part ? "The “" + item + "” " + part : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
-      if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : "One element";
+      if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : below(owns[0]) || "One element";
       const distinct = [...new Set(texts.filter(Boolean))];
       if (distinct.length === 1 && texts.every(Boolean)) return (count === 2 ? "Both “" : "All " + count + " “") + distinct[0] + "” " + plural(noun, count);
       const first = classOf(owns[0]).split(" ").filter(Boolean)[0];
@@ -155,6 +157,78 @@
         if (head && !owns.includes(head) && head.textContent.trim()) return count + " places in “" + tidy(head.textContent) + "”";
       }
       return count + " places";
+    };
+    // A restyle touches everything, and a callout for every value is a wall of them. So where there would be more than
+    // a dozen, what was measured is told by the thing it is on, as a person would go down the page: the title, the
+    // picture, the row of days, the button. Every value is still there, and what holds all over is said once.
+    const gather = (notes) => {
+      const plain = (name) => String(name || "").toLowerCase().replace(/colour/g, "color").trim();
+      const loose = notes.filter((note) => !note.written && !note.silent && note.kind === "changed" && note.calm && note.calm.lead !== "Redrawn" && note.rows.some((row) => !row.text && row.before !== undefined && row.after !== undefined)
+        && !note.rows.some((row) => /^Moved/.test(row.property || "")) && !note.changes.some((n) => { const change = byNumber.get(n); return !change || change.kind === "state" || change.replaced; }));
+      if (notes.filter((note) => !note.silent).length <= 12 || loose.length < 6) return notes;
+      const facts = new Map();
+      for (const note of loose) for (const n of note.changes) {
+        const change = byNumber.get(n), own = recorded.after.elements.get(change.afterId), said = note.rows.filter((row) => !row.text).flatMap((row, at) => [plain(row.property), plain(note.calm.phrases[at]), plain(note.title)]).filter(Boolean);
+        if (!own) return notes;
+        for (let detail of change.details) { if (detail.property === "Text") continue;
+          // One that reads as words and not as two values, such as a shadow, keeps the words it had.
+          const worded = note.rows.find((row) => !row.text && row.before === undefined && plain(row.property).startsWith(plain(detail.property))); if (worded) detail = worded;
+          if ((notes.some((other) => other.written) && !said.includes(plain(detail.property)) && !said.includes(plain(detail.property + " " + (detail.side || ""))))) continue; if (!facts.has(own)) facts.set(own, { own, n, details: new Set() }); facts.get(own).details.add(detail); }
+      }
+      if (!facts.size) return notes;
+      // The blocks of the page: what is directly inside whatever holds it all, and one level further in while that gives too few.
+      const kids = (own) => [...own.children].filter((child) => !/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/i.test(child.tagName) && child.id !== "critter-change-islands" && seen(child));
+      const worded = (own) => [...own.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
+      const sort = (own) => own.tagName + "." + classOf(own).split(" ").filter(Boolean)[0], sameSort = (list) => list.length > 1 && list.every((own) => sort(own) === sort(list[0]));
+      let root = [...facts.keys()][0].ownerDocument.body;
+      while (kids(root).length === 1 && !worded(root) && kids(kids(root)[0]).length > 1) root = kids(root)[0];
+      const heads = new Set(kids(root)), homeOf = (own) => { for (let up = own; up; up = up.parentElement) if (heads.has(up)) return up; return root; };
+      const inHome = () => { const homes = new Map(); for (const own of facts.keys()) { const home = homeOf(own); homes.set(home, (homes.get(home) || []).concat(own)); } return homes; };
+      for (let homes = inHome(); homes.size < 6; homes = inHome()) {
+        const next = [...homes].filter(([home, owns]) => home !== root && owns.length > 2 && kids(home).length > 1 && !worded(home) && !home.ownerSVGElement && !sameSort(kids(home)) && kids(home).some((child) => !heads.has(child))).sort((a, b) => b[1].length - a[1].length)[0];
+        if (!next) break; for (const child of kids(next[0])) heads.add(child);
+      }
+      // Alike blocks side by side are one thing: three headings, four cards.
+      const groups = new Map();
+      for (const [home, owns] of inHome()) { const alone = home === root || !(classOf(home) || /^(H[1-6]|LI|TR)$/.test(home.tagName)), key = alone ? home : [...groups.keys()].find((other) => other !== root && other.parentElement === home.parentElement && sort(other) === sort(home)) || home; const group = groups.get(key) || { homes: [], owns: [] }; group.homes.push(home); group.owns.push(...owns); groups.set(key, group); }
+      const keyOf = (detail) => [plain(detail.property), detail.side || "", detail.before, detail.after].join("|");
+      const everywhere = new Map(); for (const group of groups.values()) for (const key of new Set(group.owns.flatMap((own) => [...facts.get(own).details].map(keyOf)))) everywhere.set(key, (everywhere.get(key) || 0) + 1);
+      const wide = new Set([...everywhere].filter(([, count]) => count >= 4 && count > groups.size / 2).map(([key]) => key));
+      const nameOf = (homes) => {
+        const [home] = homes, noun = nounOf(home, { title: sort(home).split(".")[1] }), words = wordsOn(home), nouned = noun && !["around", "section", "text"].includes(noun);
+        if (home === root) return root !== root.ownerDocument.body && nouned && words ? words + " " + noun : "The whole page";
+        if (homes.length > 1) { const every = kids(home.parentElement).filter((own) => sort(own) === sort(home)).length === homes.length; return (homes.length === 2 ? "Both " : every ? "All " + homes.length + " " : homes.length + " ") + plural(nouned ? noun : "", homes.length); }
+        if (home.querySelector("h1, h2, h3, h4, h5, h6, legend")) return "“" + words + "”";
+        // What stands under a heading or beside a label is known by it.
+        const prev = home.previousElementSibling; if (kids(home).length > 1 && prev && /^(H[1-6]|LABEL|LEGEND)$/.test(prev.tagName) && wordsOn(prev)) return "Under “" + wordsOn(prev) + "”";
+        const parts = kids(home).map(wordsOn).filter(Boolean); if (!worded(home) && parts.length > 1 && parts.length < 4 && new Set(parts).size === parts.length && parts.join("").length < 40) return parts.map((text) => "“" + text + "”").join(parts.length === 2 ? " and " : ", ");
+        return words ? (nouned ? words + " " + noun : "“" + words + "”") : nouned ? "The " + noun : below(home) || "One part";
+      };
+      const made = [], rowsFor = (group, only) => {
+        const items = group.homes.length > 1 ? group.homes : sameSort(kids(group.homes[0])) ? kids(group.homes[0]) : [], found = new Map();
+        for (const own of group.owns) for (const detail of facts.get(own).details) {
+          const key = keyOf(detail); if (only ? !only.has(key) : wide.has(key)) continue;
+          // What it only takes from the thing it sits in was said there.
+          let up = own.parentElement; while (up && !(facts.has(up) && group.owns.includes(up) && [...facts.get(up).details].some((other) => keyOf(other) === key))) up = up.parentElement; if (up) continue;
+          if (!found.has(key)) found.set(key, { detail, owns: [] }); found.get(key).owns.push(own);
+        }
+        const rows = [];
+        for (const { detail, owns } of found.values()) {
+          if (!detail.property) continue;
+          // One of several alike things that changed by itself is named: “Fri” Background.
+          const hit = items.filter((item) => owns.some((own) => item.contains(own))), few = items.length > 1 && hit.length && hit.length <= items.length / 2 && !only ? hit.slice(0, 2).map(wordsOn).filter(Boolean) : [];
+          const property = String(detail.property).replace(/olor/g, "olour"), label = (few.length ? few.map((text) => "“" + text + "”").join(" and ") + " " : "") + (few.length ? property.toLowerCase() : property) + (detail.side ? " " + detail.side : "");
+          const same = detail.before !== undefined && rows.find((row) => row.label === label && !row.beforeGradient && !row.afterGradient && !detail.beforeGradient && !detail.afterGradient); if (same) (same.more = same.more || []).push(detail); else rows.push({ ...detail, label });
+        }
+        // Type, then colour, then shape, then space. What only one of them did comes last.
+        const RANK = ["font family", "font size", "line height", "weight", "letter spacing", "case", "text color", "background", "border color", "border", "border style", "radius", "shadow", "opacity"], rank = (row) => { const at = RANK.indexOf(plain(row.property)); return (row.label.startsWith("“") ? 100 : 0) + (at < 0 ? 50 : at); };
+        return rows.map((row, at) => ({ row, at })).sort((a, b) => rank(a.row) - rank(b.row) || a.at - b.at).map(({ row }) => row);
+      };
+      const all = { homes: [root], owns: [...facts.keys()] }, noteOf = (homes, owns, rows) => ({ kind: "changed", gathered: true, tier: 2, title: "", rows, changes: [...new Set(owns.map((own) => facts.get(own).n))], calm: { where: nameOf(homes), lead: "Changed", phrases: rows.map((row) => row.label) } });
+      const shared = wide.size ? rowsFor(all, wide) : [], mine = groups.get(root); groups.delete(root);
+      const overall = [...shared, ...(mine ? rowsFor({ homes: [root], owns: mine.owns }) : [])]; if (overall.length) made.push(noteOf([root], mine ? [...mine.owns, ...all.owns.filter((own) => !mine.owns.includes(own) && [...facts.get(own).details].some((detail) => wide.has(keyOf(detail))))] : all.owns.filter((own) => [...facts.get(own).details].some((detail) => wide.has(keyOf(detail)))), overall));
+      for (const group of groups.values()) { const rows = rowsFor(group); if (rows.length) made.push(noteOf(group.homes, group.owns, rows)); }
+      return made.length < loose.length ? [...notes.filter((note) => !loose.includes(note)), ...made] : notes;
     };
     const byNumber = new Map(result.changes.map((change) => [change.n, change]));
     const sum = (value) => { const found = String(value).match(/-?[0-9]+([.][0-9]+)?/g); return found ? found.reduce((total, part) => total + Number(part), 0) : NaN; };
@@ -245,7 +319,8 @@
     const named = new Map();
     for (const note of [...result.notes]) {
       if (note.written || !note.calm || note.kind !== "changed" || !note.rows.length || note.rows.some((row) => row.text)) continue;
-      const first = named.get(note.calm.where);
+      const first = /^([0-9]+ places|One element|One area)$/.test(note.calm.where) ? note : named.get(note.calm.where);
+      if (first === note) continue;
       if (!first) { named.set(note.calm.where, note); continue; }
       first.rows = first.rows.concat(note.rows);
       first.calm.phrases = first.calm.phrases.concat(note.calm.phrases);
@@ -259,6 +334,7 @@
     result.small = [];
     // Wording that a written note already speaks about is marked on its words, and is not a change of its own.
     const spoken = new Set(result.notes.filter((note) => note.written).flatMap((note) => note.changes));
+    result.gather = gather;
     const total = result.notes.filter((note) => note.written || note.kind !== "changed" || note.rows.length || !note.changes.every((n) => spoken.has(n))).length;
     result.count = total;
   }
@@ -344,6 +420,8 @@
         else if (row.text && !row.after) line.append(value("old", row.before));
         else if (exact) { const pair = element("span", "pair"); pair.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient)); line.append(pair); }
         else line.append(value("old", row.before, row.beforeGradient), element("span", "arrow", "→"), value("new", row.after, row.afterGradient));
+        if (row.more) line.classList.add("many");
+        for (const next of row.more || []) { const pair = element("span", "pair"), cell = (raw, side) => { const made = value(side, raw); if (next.color) return made; made.textContent = DiffAnything.tidyValue(next, raw); return made; }; pair.append(cell(next.before, "old"), element("span", "arrow", "→"), cell(next.after, "new")); const last = line.lastElementChild; last.append(element("span", "comma", ",")); line.append(" ", pair); }
         if (closeColours(row)) line.dataset.close = "true";
         rows.appendChild(line);
       }
@@ -811,7 +889,7 @@
       const fresh = places.filter((anchor) => !taken.has(anchor));
       const level = (list) => list.find((anchor) => anchor.open && anchor.y - LEVEL >= free) || list.find((anchor) => anchor.y - LEVEL >= free);
       const last = (list) => [...list].reverse().find((anchor) => anchor.open) || list[list.length - 1];
-      item.lead = level(fresh) || last(fresh) || level(places) || last(places);
+      item.lead = item.note.gathered ? places[0] : level(fresh) || last(fresh) || level(places) || last(places);
       taken.add(item.lead);
       item.want = item.lead.y;
       free = Math.max(free, item.want - LEVEL) + item.node.offsetHeight + SPACE;
@@ -830,7 +908,8 @@
     // Taller than the piece: the notes run past it equally above and below, and the whole board moves down to
     // make the room above. Every line then has half as far to climb, so the lines slope more and sit further apart.
     const top = holder.getBoundingClientRect().top - origin.top;
-    const over = Math.max(0, tall() - room) / 2;
+    // One that goes down the page in its order starts level with it.
+    const over = items.some((item) => item.note.gathered) ? 0 : Math.max(0, tall() - room) / 2;
     const lift = Math.max(0, Math.round(over - (Math.min(...items.map((item) => item.floor)) - top)));
     if (lift) board.style.marginTop = lift + "px";
     for (const item of items) item.floor = Math.max(top - lift, item.floor - over);

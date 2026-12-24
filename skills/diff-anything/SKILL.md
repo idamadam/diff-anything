@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Diff anything
@@ -27,6 +27,9 @@ Use it to:
 - **Read a change you did not make.** Get the list of what differs between
   two versions as data, with exact values.
 
+- **Tell someone else what changed.** One copy with the old and the new together,
+  or a box round the spot, for a person who has to act on it. Start from
+  `cases/tell-someone.html`.
 - **Choose between designs.** Two or more directions beside what there is now.
 - **See where a component change lands.** Change a button or a token, and find
   every place it broke.
@@ -121,7 +124,7 @@ it means and how the page looks is yours. They are six tags in ordinary HTML:
 | Tag | What it is |
 | --- | --- |
 | `<diff-version>` | The thing at one moment. As many as you like. |
-| `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. |
+| `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. `marks="together"` shows old and new on one copy, `box` draws a box round what changed. |
 | `<diff-callouts>` | Everything measured on a view, each joined to its place by a line. |
 | `<diff-callout>` | One of those, with a name and words of your own. |
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
@@ -141,6 +144,24 @@ it means and how the page looks is yours. They are six tags in ordinary HTML:
 ```bash
 sh scripts/page.sh page.html --png page.png
 ```
+
+### For someone who was not there
+
+A chef, a customer, a developer picking it up. They do not want the diff, they
+want what is different for them. So ask what they will do with it, keep only the
+changes that touch that, say each in their words, and make it readable on a
+phone. Then tell the person you are working with what you left out.
+
+- **They have the old one:** `<diff-view of="now" marks="together">` shows one
+  copy with the old struck and the new beside it, so they can fix their own.
+- **They have to find it:** `<diff-view of="now" box>` draws a box round
+  everything that changed, `box=".price"` round what you pick. It works on
+  pictures too.
+- **They need what it means, not the words:** `<diff-value>` in a sentence, or
+  your own words.
+
+`cases/tell-someone.html` is a page to start from. Take its colours and type from
+the thing you are showing.
 
 ### Two pictures of anything
 
@@ -234,6 +255,7 @@ page repeats itself or holds too much, and `problems` where it is broken.
 
 | File | For |
 | --- | --- |
+| `tell-someone.html` | Something to send to a person who has to act on the change |
 | `before-and-after.html` | What `compare.sh` makes, when you want to change it |
 | `directions.html` | Choosing between two or more designs, with a table that lines them up |
 | `rollout.html` | A change to a shared component or token: what it broke in every place it is used |
@@ -288,9 +310,9 @@ no visible difference. `references/data.md` has every field, and
 
 ## Limits
 
-- **It compares renderings, so both sides must render.** Inputs go into
-  `srcdoc` frames. Relative links to stylesheets, images or fonts will not
-  load; inline them or use absolute URLs. Scripts in the inputs run.
+- **It compares renderings, so both sides must render.** Local
+  stylesheets, fonts and images a page links to are put in for you, so give it
+  the page as it is. Scripts it links to are not. Scripts written in it run.
 - **Same width on both sides.** A different width is a layout change
   everywhere.
 - **Elements are matched by tag, classes, text and position.** A side that
@@ -303,7 +325,8 @@ no visible difference. `references/data.md` has every field, and
 - **A whole page is shown small.** A small change on it cannot be seen in
   the picture, only read in its annotation. Compare the changed region.
 - **`compare.sh` is tested in Chrome on a Mac and on Linux, and in macOS's own
-  WebKit.** Pages of your own are tested in Chrome on Linux only. Safari itself,
+  WebKit.** Pages of your own, and putting in the files a page
+  links to, are tested in Chrome on Linux only. Safari itself,
   Firefox, Edge, Brave and Windows are untested. Look at the picture before
   relying on it.
 

@@ -32,8 +32,25 @@ printed on the page. `changes` is a list, and each has:
 | `comment` | A sentence of your own: why, or what to check. |
 | `kind` | `changed`, `new`, `gone` or `moved`. Worked out from the places, so only give it when they mislead: something recoloured that also slid because of its neighbour is `changed`. |
 
-What moved or went gets a dashed line round where it was, in its close-up. If
-something gone would now be somewhere else, because the rest shifted, give
+What moved or went gets a dashed line round where it was, in its close-up.
+Something new is shown with what stands round it, before and after, so it is clear
+where it went in. Something larger than its close-up would be gets none.
+
+For somebody who has to find each spot, crop both sides to it by its name, with as
+much round it as you like, and put a box on it. As many as you want, anywhere on
+the page, with your own words between:
+
+```html
+<diff-view of="was" crop="The Show sections switch" pad="70" width="300" box></diff-view>
+<diff-view of="now" crop="The Show sections switch" pad="70" width="300" box></diff-view>
+<diff-view of="now" width="460" box></diff-view>
+```
+
+The last is the whole picture with a box round every place in the file.
+`box="The arm"` picks one. If a box is too tight, make its place larger in the
+file.
+
+If something gone would now be somewhere else, because the rest shifted, give
 `whereAfter` too, with `"kind": "gone"`.
 
 Anything wrong in the file stops the page and says which change and what to do.

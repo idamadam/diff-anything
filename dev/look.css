@@ -41,6 +41,8 @@
   .note-row .pair, .note-row .value { display: inline-flex; align-items: baseline; }
   /* Two long values do not fit on one line: the new one goes under the old one. */
   .note-row > .pair { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
+  .note-row.many { flex-wrap: wrap; white-space: normal; }
+  .note-row.many > .pair { flex: 0 0 auto; margin-right: 6px; }
   .note-row .value { gap: 5px; color: var(--ink-3); }
   .note-row .value.old { color: var(--ink-3); }
   .note-row .arrow { margin: 0 4px; color: var(--ink-4); }

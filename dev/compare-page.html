@@ -147,7 +147,11 @@ PASTE THE AFTER HTML HERE
     for (const note of result.notes) if (note.calm && note.calm.lead === "Reworded" && !note.closeUp) note.silent = true;
     // Green means new and struck red means gone, for a whole added sentence as for an added word.
     quietWhole(result, recorded, frames);
-    board.few = result.notes.filter((note) => !note.silent).length <= 12;
+    result.notes = result.gather(result.notes);
+    // By thing there is room to show the thing: the two sides are drawn larger.
+    const gathered = result.notes.some((note) => note.gathered);
+    if (gathered) { if (caption) caption.textContent = caption.textContent.replace(/  ·  .*$/, "  ·  " + result.notes.filter((note) => !note.silent).length + " things changed"); if (!settings.fitGiven) settings.fit = Math.max(settings.fit, 1180); }
+    board.few = !gathered && result.notes.filter((note) => !note.silent).length <= 12;
     // Room for the notes, and beside them for the lines to slope in: more where there are more of them.
     const lanes = (count) => Math.min(96, Math.max(40, 16 + count * 6));
     if (!stack && !settings.fitGiven) {

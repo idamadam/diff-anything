@@ -47,6 +47,13 @@ Shows a version, compared and marked.
   before and what came is underlined on the after. `words, space` also shades
   padding, gaps and margins that changed, with how much, for a page about
   spacing. `none` leaves the view clean, when callouts beside it say the change.
+- `marks="together"` puts old and new on the one copy: what went is struck where
+  it was, and what came stands right after it. Things that were removed go back
+  in their place, struck. For the later version, of HTML. It shows words, not
+  sizes or colours: say those beside it.
+- `box` draws a box round everything that changed, `box=".price, .total"` round
+  what you pick. On a picture it takes the names in the file: `box="The arm"`.
+  Something gone gets its box where it was. Its colour is `--box` in your styles.
 - `width` is how wide it is drawn. It is scaled, not laid out again.
 - `crop=".price"` shows that part, with `pad` pixels round it. Give both sides
   the same crop and they come out the same size. Add `alone` to hide everything
@@ -69,6 +76,9 @@ about 50 pixels between, to the right or the left, and each callout is level
 with its place. Under or over a view they stay where you put them.
 
 - `only=".card, .price"` and `except="..."` pick by selector.
+- Past a dozen it tells them by thing instead, down the page: the title, the row
+  of days, the button, each with all its values. You can rename one, or say why,
+  with a `diff-callout` about it.
 - `show="broke"` shows what the change did to the things around it instead.
   `component=".btn"` says what was changed on purpose. A `diff-callout` inside
   renames or explains what was found on the thing it is about. See below.
