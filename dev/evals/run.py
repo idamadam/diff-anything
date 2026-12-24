@@ -23,7 +23,7 @@ CALLED = {"font-weight": r"weight", "color": r"colou?r", "background-color": r"b
 PLAIN = set("""a all an and area around at badge bar below both button buttons card cell cells chart checkbox chip column drawing each element every field fields
 form heading header hint icon image in input item label line lines link list menu navigation notice of on one page panel part place places radio row rows
 section sidebar table tag text the tile title two three four five six seven eight nine ten under with caption shape group box dot circle
-illustration message price status""".split())
+illustration message price status switch""".split())
 
 
 # ---------------------------------------------------------------- examples
@@ -239,6 +239,11 @@ def judge(example, seen):
     reworded = {change["n"] for change in seen["changes"] if any(detail["property"] == "Text" for detail in change["details"])}
     empty += [callout["name"] + (" has changed words that its close-up does not mark" if window["n"] in reworded else " has words marked in its close-up that are not its own")
               for callout, window in close if window["filled"] and bool(window["struck"]) != (window["n"] in reworded)]
+    # An amount written on a close-up is one the annotation beside it gives, on the same side.
+    for callout, window in close:
+        for side, key in enumerate(("before", "after")):
+            given = {number for row in callout["rows"] for number in numbers(row[key])}
+            if window["filled"]: empty += [f"{callout['name']} says {number} in its close-up and not in its words" for number in window["numbers"][side] if number not in given and not callout["written"]]
     if close: out[10] = (not empty, "; ".join(empty))
     if example.get("themeChanged") is not None:
         theme, look, faults = seen.get("theme") or {}, seen["look"], []
@@ -327,6 +332,9 @@ def selftest(results):
     def plant_blank(example, seen):
         for callout in seen["callouts"]:
             for window in callout["windows"]: window["apart"] = 0
+    def plant_other(example, seen):
+        for callout in seen["callouts"]:
+            for window in callout["windows"]: window["numbers"][1] = ["977"]
     def plant_astray(example, seen):
         for callout in seen["callouts"]:
             for window in callout["windows"]: window["shows"] = {"left": -9, "right": -8, "top": -9, "bottom": -8}
@@ -350,6 +358,7 @@ def selftest(results):
               (11, "a change loses its annotation with its close-up", plant_buried, lambda example: True),
               (12, "a theme makes the words too faint", plant_faint, lambda example: True),
               (12, "a bad theme is used without a word", plant_silent, lambda example: bool(example.get("themeChanged"))),
+              (10, "a close-up gives another amount than its annotation", plant_other, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap")),
               (10, "a close-up looks at the wrong place", plant_astray, lambda example: bool(example["expect"]) and example["expect"][0].get("css") in ("padding", "gap", "border-radius"))]
     ok = True
     for principle, what, plant, wanted in plants:

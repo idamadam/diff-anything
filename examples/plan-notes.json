@@ -1,0 +1,21 @@
+{
+  "headline": "Studio plan: a lower price, billed for the year",
+  "notes": [
+    {
+      "changes": [
+        2
+      ],
+      "title": "Price",
+      "say": "$19 only if you pay for the year. Say so nearer the number?",
+      "closeUp": true
+    },
+    {
+      "changes": [
+        6
+      ],
+      "title": "Button",
+      "say": "The trial now has a length, and the brand orange.",
+      "closeUp": true
+    }
+  ]
+}

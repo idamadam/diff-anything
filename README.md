@@ -2,7 +2,7 @@
 
 **A visual diff skill for coding agents.** Ask Claude Code, Codex, Cursor or any other agent what changed, and get a before and after picture with every change marked and named.
 
-![A plant watering app before and after. Close-ups show pictures that became pills, more room between plants, and a schedule that went from every 14 days to every 4](examples/watering.png)
+![A pricing plan before and after. Changed words are marked on the card, and each change to spacing, corners, type and colour is named beside it](examples/plan.png)
 
 ## Install
 
@@ -20,43 +20,45 @@ Then ask for it in your own words:
 
 > Make a before and after picture of this change for the pull request.
 
-## You can diff anything
+## What you get
 
-If your agent can write it as HTML, it can diff it. That covers a lot more than interfaces.
+A before and after, with every change found, measured and named. The two below, like the one at the top, are exactly as they come out, with nothing added.
 
-### A menu
+![An email settings panel with a larger heading, roomier rows, darker hints and a switch that is now on](examples/alerts.png)
 
-![A supper menu on pink paper. A close-up shows toasted seeds became toasted hazelnuts, and a note says the allergy line is gone](examples/menu.png)
+![A booking sheet with rounder time buttons further apart, a stronger selected time and a longer appointment](examples/booking.png)
 
-### A settings file
+Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
-![A deployment file where a version bump also turns debug on and cuts the replicas from six to two, each shown in a close-up](examples/config.png)
+## Your agent can make it say more
 
-### A contract
+The skill knows what changed. Your agent knows why, and which part matters.
 
-![A termination clause with three close-ups: notice goes from 30 days to 90, fees are now due for the whole term, and the liability clause has dropped out](examples/contract.png)
+### Its own words and close-ups
 
-### A poster
+It can add a headline, name things the way you do, group changes, ask about anything that looks wrong, and choose what to enlarge.
 
-![A blue gig poster with a new date, a cheaper ticket and an orange moon](examples/poster.png)
+![The same pricing plan with a headline, a question about how the price is shown, and close-ups of the price and the button](examples/plan-notes.png)
 
-### A boarding pass
+### Your project's look
 
-![A boarding pass with a later flight, and a close-up of a seat that went from 18A to 31E](examples/ticket.png)
+Add a [`diff-theme.json`](skills/diff-anything/references/theme.md) with your colours and typeface, or ask your agent to write one from your design tokens. Every picture after that uses it.
 
-## It can look like your project
+![The same picture on deep blue, set in the plan's own typeface](examples/plan-themed.png)
 
-Add a [`diff-theme.json`](skills/diff-anything/references/theme.md) with your colours and typeface, or ask your agent to write one from your design tokens. Every picture after that uses it. This is the same comparison without one and with one:
+Neither can hide a change. What isn't enlarged is still named, and colours that can't be read or told apart are replaced.
 
-| Default | With a theme |
+## It isn't only for interfaces
+
+If your agent can write it as HTML, it can diff it.
+
+| A menu | A contract |
 | --- | --- |
-| ![The menu comparison in the default white and grey look](examples/menu-default.png) | ![The menu comparison in pink and oxblood, set in Caslon](examples/menu.png) |
+| ![A supper menu where toasted seeds became hazelnuts and the allergy line is gone](examples/menu.png) | ![A contract where notice goes from 30 days to 90 and fees are due for the whole term](examples/contract.png) |
+| **A settings file** | **A boarding pass** |
+| ![A settings file where a version bump also turns debug on and cuts the replicas](examples/config.png) | ![A boarding pass for a later flight, with a seat that went from 18A to 31E](examples/ticket.png) |
 
-A theme can't hide a change. Colours that can't be read or told apart are replaced, and removed words are always struck through.
-
-The HTML, notes and themes behind every picture are in [`examples/`](examples), along with a recipe, a seating plan, a roadmap and a prompt.
-
-The typefaces are open source: Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk and Sofia Sans, from [Google Fonts](https://fonts.google.com).
+The HTML, notes and themes behind every picture are in [`examples/`](examples), with a few more.
 
 ## How it works
 
@@ -115,6 +117,8 @@ gh skill install idamadam/diff-anything diff-anything
 ## Credits
 
 Made by [Idam Adam](https://idamadam.com). The diff engine comes from [Critter](https://critter.sh), a tool for browsing and comparing versions of a UI while you design with coding agents.
+
+The typefaces in the examples are open source, from [Google Fonts](https://fonts.google.com): Schibsted Grotesk, Onest, Hanken Grotesk, Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk and Sofia Sans.
 
 To change the skill, start with [`dev/README.md`](dev/README.md).
 

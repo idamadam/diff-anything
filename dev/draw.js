@@ -621,6 +621,11 @@ function extraDetails(beforeElement, afterElement, beforeRect, afterRect, parent
     const a = beforeElement.ownerDocument.defaultView.getComputedStyle(beforeElement);
     const b = afterElement.ownerDocument.defaultView.getComputedStyle(afterElement);
     const [parentA, parentB] = parents.map((parent) => parent ? parent.ownerDocument.defaultView.getComputedStyle(parent) : null);
+    // A switch, tab or option that says it was turned on or off. The engine reads this from form controls only.
+    for (const [name, on, off] of [["aria-checked", "Now on", "Now off"], ["aria-selected", "Now selected", "No longer selected"]]) {
+      const [was, now] = [beforeElement.getAttribute(name), afterElement.getAttribute(name)];
+      if (was !== now && (was === "true" || now === "true")) details.push({ property: now === "true" ? on : off });
+    }
     const tidy = (value) => String(value).replace("start", "left").replace("end", "right").replace("flex-", "");
     if (ownWords(beforeElement) && ownWords(afterElement)) {
       for (const [property, name] of TEXT_EXTRAS) {
@@ -879,7 +884,10 @@ function diff(before, after, viewport) {
       if (extra.some((detail) => SIZE_EXTRAS.some((item) => item[1] === detail.property))) change.details = change.details.filter((detail) => detail.property !== "Size");
       // A gradient that became another one: the engine has it as a flat colour, or not at all.
       if (extra.some((detail) => detail.beforeGradient && detail.afterGradient)) change.details = change.details.filter((detail) => detail.property !== "Background" && detail.property !== "Background image");
-      change.details.push(...extra);
+      // What a control now says about itself comes before how it looks.
+      const says = extra.filter((detail) => /^(Now on|Now off|Now selected|No longer selected)$/.test(detail.property));
+      change.details.unshift(...says);
+      change.details.push(...extra.filter((detail) => !says.includes(detail)));
       if (move) change.move = { text: move.text };
     }
     // The same content under another tag (an h3 that became an h2, a p that became a div) is the same
