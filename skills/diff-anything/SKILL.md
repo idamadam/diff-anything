@@ -40,6 +40,13 @@ Say it from where they stand. Someone who lost a button looks for its old name.
 Someone who wrote a brief wants what they asked for apart from what they did not.
 Someone who pays wants the amount in a year.
 
+**When it is for pleasure** (a gift, a post, the story of how something came to
+be), the changes are your research, not the page. Look across all the versions for
+a thread: something that grows, keeps coming back, turns up late or never made it.
+Tell that one thing in as few words as you can and let the pictures carry it.
+Notes that explain each change turn it back into a report. Their own words are
+better than yours, so use those.
+
 **Everything below is a starting point.** The page is ordinary HTML and does not
 have to look like a diff. When you can see a better way to show it, build that,
 and use the skill for the facts and for the parts that help.

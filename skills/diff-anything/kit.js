@@ -1529,7 +1529,8 @@ function wordMarks(beforeText, afterText) {
   // Whether it was rewritten is judged on every word that survived, before the coincidences are taken out.
   const kept = a.length - raw.removed.length;
   const share = Number((kept / Math.max(a.length, 1)).toFixed(2));
-  if (longer >= 6 && kept / longer < 0.3) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
+  // Words added to the end of a short line are not a rewrite: the line is still there.
+  if (longer >= 6 && kept / longer < 0.3 && removed.length && added.length) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
   return { a, b, removed, added, rewritten: false, kept: share };
 }
 
