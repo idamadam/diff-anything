@@ -26,9 +26,10 @@ things for yourself:
 2. **What is the one thing they should see?** Often it is what the changes have in
    common, or the one that costs them something, or the one nobody meant. Not
    the first on the list, and seldom the largest.
-3. **What shows it best?** Changed words: marked on the thing. A value: a callout at
-   its place. A shape, a colour or a fit: a close-up, large. How it all sits
-   together: both sides, next to each other.
+3. **What shows it best?** Nearly always the whole thing with a callout at each
+   change, so they see what changed and where in one look. Add a close-up only for
+   what is too small to see there, and the old one beside it where a shape or a fit
+   has to be compared.
 
 Then give the one thing the most room, and make the rest smaller, group it or
 leave it out. A page that marks everything equally makes them do this work
@@ -86,8 +87,8 @@ sh scripts/page.sh page.html --png page.png
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
 | `<diff-value>` | One measured change inside a sentence or a table: 12 → 17. |
 
-A good place to start, for showing somebody what changed, is **one marked copy
-with what each change means beside it**:
+Start from **the whole thing, marked, with what each change means in a callout at
+its place**:
 
 ```html
 <diff-version id="was" src="before.html" width="380"></diff-version>
@@ -100,6 +101,12 @@ with what each change means beside it**:
   </diff-callouts>
 </main>
 ```
+
+- **Something wide,** a plan or a full screen: the callouts go over and under it.
+- **Several screens:** the same for each, the old one beside the new, and the
+  callout on the new.
+- **Too small to read whole:** `crop=".summary"` to the part that matters. It keeps
+  its callouts.
 
 `cases/` has whole pages for other jobs, to start from:
 
@@ -118,14 +125,14 @@ with what each change means beside it**:
 ### What makes one easy to read
 
 - **Put the note at its place,** with a callout: a line from your words to the
-  spot. A heading over two pictures leaves them to hunt for what it means, and a
-  number on a picture has to be looked up elsewhere.
+  spot. A heading or a sentence over a picture leaves them to hunt for what it
+  means, and a number has to be looked up elsewhere.
 - **Say each thing once,** in the place that shows it best. The words are already
   marked, so a callout says what they do not: it costs more, it gets cut off,
   nobody asked for it.
-- **Close in.** A whole screen shown small helps nobody. Give each part that
-  matters its own view with `crop=".summary"`, large enough to read. A picture
-  for a phone is about 560 wide with type of 16 or more.
+- **Keep it in one piece.** Cut into strips, they lose where things are and what is
+  next to what. Crop only when the words come out too small to read. A picture for
+  a phone is about 560 wide with type of 16 or more.
 - **Line up what is being compared.** Three designs are compared at the same spot
   in each, not one after the other.
 - **Group what is one decision,** and leave out what only follows from it.
