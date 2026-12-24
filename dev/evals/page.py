@@ -90,6 +90,7 @@ def cases(work, only):
     if case("values"):
         d, p = draw(work, "values", '<p style="width:500px">Room <diff-value about=".card" show="Padding"></diff-value>, colour <diff-value about="button" show="Background"></diff-value>, words <diff-value about="button" show="Text"></diff-value>, list <diff-value about="li:nth-child(2)" show="Text"></diff-value></p>')
         check("a value in a sentence is the measured one", p["values"][0] == "16→24" and p["values"][1] == "→", p["values"]); check("words in a sentence are struck and underlined", p["valueWords"][2] == [[], ["today"]] and p["valueWords"][3] == [["2"], ["5"]], p["valueWords"])
+        d2, p2 = draw(work, "bare words", '<p>It now holds <diff-value about="li:nth-child(2)" show="Words"></diff-value> TB.</p>'); check("a value can be only the words that changed", p2["values"] == ["2 5"] and p2["valueWords"] == [[["2"], ["5"]]], (p2.get("values"), d2.get("error")))
         check("a value counts as said", not any(row["property"] in ("Padding", "Background") for row in d["notShown"]), d["notShown"])
     if case("closeups"):
         d, p = draw(work, "closeups", '<div style="width:500px"><p>Text <diff-closeup about="button"></diff-closeup> and <diff-closeup about=".card" show="Padding" width="240"></diff-closeup></p></div>'); check("a close-up can stand in a sentence, at the width asked for", len(p["windows"]) == 2 and near(p["windows"][1][2] - p["windows"][1][0], 240), (p["windows"], d.get("problems"), d.get("error")))

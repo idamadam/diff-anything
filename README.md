@@ -30,68 +30,67 @@ A before and after, with every change found, measured and named. The two below, 
 
 Words are marked where they are. Changes to spacing and shape get a close-up, before on the left and after on the right.
 
-## The primitives
+## Five building blocks
 
-Everything the skill draws is made from five small pieces. Here is one change seen through each of them.
+Everything the skill makes is put together from five building blocks. In the code and the agent's instructions they're called primitives.
 
-Someone restyled a train ticket. Along the way, the deadline for free changes went from 6 pm to 6 am, without anyone meaning it to.
+Here they are with one real kind of mistake. Someone restyled a train ticket, and along the way the deadline for free changes slipped from 6 pm to 6 am.
 
 ### Version
 
-The thing at one moment. A diff needs two. It can have more: three design directions, or every screen a button is used on.
+One state of the thing you're comparing: before, after, or design option B. Your agent adds one for each state, and the other four building blocks are how you see them. Can you spot the mistake?
 
 <img src="examples/primitives/version.png" width="620" alt="A train ticket card before and after a restyle">
 
 ### View
 
-A version you can look at, with the words that changed marked on it. Show all of it, or crop to the part that matters.
+A picture of one version, whole or cropped, with the words that changed marked on it. Use it to see where each change sits among everything around it.
 
-<img src="examples/primitives/view.png" width="620" alt="The lower part of the new card, with the word am underlined in green">
+<img src="examples/primitives/view.png" width="620" alt="The whole new ticket, with To, am and Show underlined in green">
 
 ### Callout
 
-A note tied to a place by a line. The skill fills in what changed, with the old and new values. Your agent can add what it means, or ask.
+A note beside a view, joined by a line to the spot it's about. It gives the old and new, and your agent can add a comment or a question. Use it when a change needs explaining.
 
 <img src="examples/primitives/callout.png" width="620" alt="A line from the deadline to a note. It shows pm struck out and am underlined, and asks: did you mean to move this?">
 
 ### Close-up
 
-One thing, before and after, large enough to judge. It also shows what the other pictures were too small to: the line got fainter.
+The same small part, before and after, enlarged and put together. Use it when a difference is easy to miss at normal size. Here, the text also got fainter.
 
 <img src="examples/primitives/closeup.png" width="620" alt="The deadline enlarged, before above after. The new line is paler, and pm has become am">
 
 ### Value
 
-A single change inside a sentence. It is measured, not typed, so the sentence can't get it wrong.
+The old and new wording, number or colour, set inside a sentence or a table. It's read from the versions, not typed by your agent. Use it to explain a change in writing.
 
-<img src="examples/primitives/value.png" width="620" alt="The ticket now says: free changes until 6 am the day before, with pm struck out">
+<img src="examples/primitives/value.png" width="620" alt="The deadline for free changes is now 6 am, the day before, with pm struck out">
 
 ## Why not let the agent make it from scratch?
 
-It can, and it might look great. But every time, it has to work out again how to find what changed, how to draw it, and whether it missed something. It does that in the middle of the job you asked for.
+It can, and a good one will do it well. We gave the same three jobs to agents with and without the skill, once each. Both groups found every mistake we'd planted.
 
-The primitives are that thinking, done once. **They fix what should never vary, and leave open what should.**
+What changed was the picture. Without the skill, each agent invented its own way to show a change: numbered dots with a table, numbered pins with a key, red rings. With it, all three wrote changes the same way, so once you can read one, you can read them all.
 
-| The primitives take care of | Your agent decides |
+That's the idea behind the building blocks. **They handle what should be the same every time, and leave the rest to your agent.**
+
+| The same every time | Up to your agent |
 | --- | --- |
-| Finding what changed by reading the page, not from memory | Which changes matter, and why |
-| Exact old and new values | What to call things, and what to ask |
-| Marks and values that are always written the same way | The layout, type and colour |
-| Lines that don't cross, and notes that don't overlap | How much to show, and to whom |
-| A list of whatever the page leaves out | Whether to tell you about it |
-
-So your agent spends its effort on what you need to understand, not on drawing arrows. And because the pieces don't assume a layout, it can make pages we never thought of.
+| Old and new values read from the versions, not typed | Which changes matter, and why |
+| One way of marking words and writing values | What to call things, and what to ask |
+| Keeping lines and notes from running into each other | The layout, type and colour |
+| A list of the changes a page doesn't mention | How much to show |
 
 ## What you can make with them
 
-These all use the same five pieces. The skill comes with each one as a page to start from, and your agent can change it, or ignore it and make its own.
+The skill comes with a page to start from for each of these. Your agent can use it, change it, or make its own.
 
 | To | It uses |
 | --- | --- |
-| Review a change | Two versions, two views, callouts |
+| Review a change | Two versions, two views and callouts |
 | Choose between directions | A version and a view for each, and a table of values |
-| See what a component change broke | Two versions of every place it's used, and callouts on what broke |
-| Explain a change in writing | Values and close-ups between your sentences |
+| See what a component change broke | A before and after version of every place it's used, with callouts on what broke |
+| Explain a change in writing | Values inside your sentences, and a close-up where words aren't enough |
 
 ### Choose between directions
 
@@ -164,7 +163,7 @@ You get a picture to share, a self-contained HTML page, and the changes as JSON 
 - A Unix shell (macOS or Linux).
 - For pictures: Chrome, Chromium, Edge or Brave. On a Mac with none of them, it uses the WebKit built into macOS.
 
-There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the primitives have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
+There are no packages to install, and nothing you compare is uploaded. The before and after has been tested on a Mac with Chrome and WebKit, and in Chrome on Linux. Pages laid out from the building blocks have only been tested in Chrome on Linux so far. Other browsers should work but are untested.
 
 ## What it can't do
 
