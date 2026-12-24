@@ -1,13 +1,13 @@
 {
-  "headline": "A new menu with one thing to check",
+  "headline": "New season, one thing to check",
   "notes": [
     {
       "changes": [
         1
       ],
-      "closeUp": true,
-      "title": "Pumpkin now has nuts",
-      "say": "And the allergy line at the bottom is gone. Put it back?"
+      "title": "Now with nuts",
+      "say": "And the allergy line has gone from the foot of the page. Put it back?",
+      "closeUp": true
     }
   ]
 }

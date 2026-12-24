@@ -1,0 +1,29 @@
+{
+  "headline": "Two of these cost you more",
+  "notes": [
+    {
+      "changes": [
+        1
+      ],
+      "title": "Harder to leave",
+      "say": "Notice goes from 30 days to 90.",
+      "closeUp": true
+    },
+    {
+      "changes": [
+        3
+      ],
+      "title": "A bill for leaving",
+      "say": "You would now pay for the whole term, even after it ends.",
+      "closeUp": true
+    },
+    {
+      "changes": [
+        4
+      ],
+      "title": "Liability no longer survives",
+      "say": "Clause 11 has dropped out of the list. On purpose?",
+      "closeUp": true
+    }
+  ]
+}

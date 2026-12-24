@@ -1,0 +1,14 @@
+{
+  "paper": "#eaf4fb",
+  "ink": "#0f2747",
+  "quiet": "#51647d",
+  "line": "#93b7d2",
+  "added": "#0a7a6b",
+  "removed": "#d43a22",
+  "wash": 0,
+  "font": "Sofia Sans",
+  "titleFont": "Sofia Sans Extra Condensed",
+  "titleSize": 40,
+  "titleWeight": 800,
+  "radius": 16
+}

@@ -5,7 +5,8 @@
 #
 #   compare.sh <before.html> <after.html> [--out compare.html] [--width 640]
 #              [--labels "Before,After"] [--notes notes.json]
-#              [--side | --stack] [--fit 900] [--bands] [--close-ups auto|chosen|none] [--json] [--png picture.png]
+#              [--side | --stack] [--fit 900] [--bands] [--close-ups auto|chosen|none]
+#              [--theme diff-theme.json|none] [--json] [--png picture.png]
 #
 # What it does, for doing the same by hand or in another shell: copies
 # ../compare-template.html and puts the two files in its two slots and the
@@ -18,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 template="$here/../compare-template.html"
 
 usage() {
-  echo 'Usage: compare.sh <before.html> <after.html> [--out compare.html] [--width 640] [--labels "Before,After"] [--notes notes.json] [--side | --stack] [--fit 900] [--bands] [--close-ups auto|chosen|none] [--json] [--png picture.png]' >&2
+  echo 'Usage: compare.sh <before.html> <after.html> [--out compare.html] [--width 640] [--labels "Before,After"] [--notes notes.json] [--side | --stack] [--fit 900] [--bands] [--close-ups auto|chosen|none] [--theme diff-theme.json|none] [--json] [--png picture.png]' >&2
   exit 1
 }
 fail() { echo "$1" >&2; exit 1; }
@@ -26,7 +27,7 @@ number() { case "$2" in ''|*[!0-9]*) fail "$1 takes a whole number of pixels, no
 absolute() { case "$1" in /*) printf '%s' "$1";; *) printf '%s' "$PWD/$1";; esac; }
 
 out=compare.html width=640 labels="Before,After" notes="" layout=auto fit=null
-bands=false closeups=auto json="" png="" before="" after=""
+bands=false closeups=auto theme="" json="" png="" before="" after=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -ge 2 ] || usage; out=$2; shift 2;;
@@ -39,6 +40,7 @@ while [ $# -gt 0 ]; do
     --bands) bands=true; shift;;
     --close-ups) [ $# -ge 2 ] || usage; closeups=$2; shift 2
       case "$closeups" in auto|chosen|none) ;; *) fail "--close-ups takes auto, chosen or none, not \"$closeups\".";; esac;;
+    --theme) [ $# -ge 2 ] || usage; theme=$2; shift 2;;
     --json) json=yes; shift;;
     --png) [ $# -ge 2 ] || usage; png=$2; shift 2;;
     --*) fail "Unknown option $1.";;
@@ -49,6 +51,17 @@ done
 [ -f "$before" ] || fail "No such file: $before"
 [ -f "$after" ] || fail "No such file: $after"
 [ -z "$notes" ] || [ -f "$notes" ] || fail "No such file: $notes"
+# The project's own look: diff-theme.json here or in a folder above, as far up as the top of the repository.
+if [ -z "$theme" ]; then
+  folder=$PWD
+  while :; do
+    if [ -f "$folder/diff-theme.json" ]; then theme="$folder/diff-theme.json"; break; fi
+    if [ -e "$folder/.git" ] || [ "$folder" = / ] || [ "$folder" = "${HOME:-/}" ]; then break; fi
+    folder=$(dirname "$folder")
+  done
+elif [ "$theme" = none ]; then theme=""
+else [ -f "$theme" ] || fail "No such file: $theme"
+fi
 [ -f "$template" ] || fail "The template page is missing: $template"
 [ "$width" -ge 120 ] || width=120
 
@@ -81,6 +94,8 @@ out=$(absolute "$out")
   echo "  \"layout\": \"$layout\","
   echo "  \"bands\": $bands,"
   echo "  \"closeUps\": \"$closeups\","
+  printf '  "theme": '
+  if [ -n "$theme" ]; then sed 's|</|<\\/|g' "$theme"; echo ","; else echo "null,"; fi
   printf '  "notes": '
   if [ -n "$notes" ]; then sed 's|</|<\\/|g' "$notes"; echo; else echo "null"; fi
   echo "}"

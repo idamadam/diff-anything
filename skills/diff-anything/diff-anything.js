@@ -1501,9 +1501,11 @@ function markInk(element, side) {
     ground = numbers(painted);
   }
   const words = numbers(view.getComputedStyle(element).color), mark = numbers(usual);
-  if (!ground || !mark || contrast(mark, ground) >= 2.2) return usual;
-  const shades = side === "after" ? ["#7ff0dc", "#042f2e"] : ["#ffc9c9", "#450a0a"];
-  const reads = (shade) => Math.min(contrast(numbers(shade), ground), words ? contrast(numbers(shade), words) * 1.6 : 99);
+  if (!ground || !mark || contrast(mark, ground) >= 2.8) return usual;
+  const toward = (end, share) => "#" + mark.map((part) => Math.round(part * (1 - share) + end * share).toString(16).padStart(2, "0")).join("");
+  const own = /^(#0d9488|rgba\(220, 38, 38, 0\.85\))$/.test(usual);
+  const shades = !own ? [toward(255, 0.72), toward(0, 0.75)] : side === "after" ? ["#7ff0dc", "#042f2e"] : ["#ffc9c9", "#450a0a"];
+  const reads = (shade) => Math.min(contrast(numbers(shade), ground), words ? contrast(numbers(shade), words) * 2.2 : 99);
   return shades.sort((a, b) => reads(b) - reads(a))[0];
 }
 

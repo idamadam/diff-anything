@@ -1,0 +1,28 @@
+{
+  "headline": "The choir moves to Friday",
+  "notes": [
+    {
+      "changes": [
+        1
+      ],
+      "title": "A blood moon",
+      "closeUp": true
+    },
+    {
+      "changes": [
+        2
+      ],
+      "title": "New date",
+      "say": "Six days later, and no longer a Saturday. Do ticket holders know?",
+      "closeUp": true
+    },
+    {
+      "changes": [
+        4
+      ],
+      "title": "New price",
+      "say": "Will the people who paid $25 get $7 back?",
+      "closeUp": true
+    }
+  ]
+}

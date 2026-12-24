@@ -1,0 +1,12 @@
+{
+  "paper": "#eef1f6",
+  "ink": "#14161c",
+  "quiet": "#555d6e",
+  "line": "#9fabc4",
+  "added": "#1b4fc4",
+  "removed": "#c2271c",
+  "font": "Source Serif 4",
+  "titleSize": 30,
+  "titleWeight": 600,
+  "radius": 2
+}

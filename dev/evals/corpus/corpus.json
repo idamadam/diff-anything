@@ -326,7 +326,7 @@
  {
   "name": "close-ups-prose",
   "about": "The contract clause, with a close-up picked for every reworded paragraph",
-  "width": 560,
+  "width": 500,
   "before": "../../../examples/contract-before.html",
   "after": "../../../examples/contract-after.html",
   "notes": "close-ups-prose-notes.json",
@@ -340,7 +340,7 @@
  {
   "name": "watering",
   "about": "A plant list with roomier rows, and a long value beside a close-up",
-  "width": 360,
+  "width": 372,
   "before": "../../../examples/watering-before.html",
   "after": "../../../examples/watering-after.html",
   "notes": "../../../examples/watering-notes.json",
@@ -352,13 +352,88 @@
  {
   "name": "ticket",
   "about": "A boarding pass, with words changed on orange",
-  "width": 480,
-  "before": "ticket-before.html",
-  "after": "ticket-after.html",
-  "notes": "ticket-notes.json",
+  "width": 548,
+  "before": "../../../examples/ticket-before.html",
+  "after": "../../../examples/ticket-after.html",
+  "notes": "../../../examples/ticket-notes.json",
   "options": [
    "--close-ups",
    "chosen"
+  ]
+ },
+ {
+  "name": "theme-menu",
+  "about": "The supper menu in its own look",
+  "width": 400,
+  "before": "../../../examples/menu-before.html",
+  "after": "../../../examples/menu-after.html",
+  "notes": "../../../examples/menu-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen",
+   "--theme",
+   "examples/menu-theme.json"
+  ],
+  "themeChanged": []
+ },
+ {
+  "name": "theme-config",
+  "about": "A dark settings file in its own look",
+  "width": 432,
+  "before": "../../../examples/config-before.html",
+  "after": "../../../examples/config-after.html",
+  "notes": "../../../examples/config-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen",
+   "--theme",
+   "examples/config-theme.json"
+  ],
+  "themeChanged": []
+ },
+ {
+  "name": "theme-poster",
+  "about": "The gig poster in its own look",
+  "width": 360,
+  "before": "../../../examples/poster-before.html",
+  "after": "../../../examples/poster-after.html",
+  "notes": "../../../examples/poster-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen",
+   "--theme",
+   "examples/poster-theme.json"
+  ],
+  "themeChanged": []
+ },
+ {
+  "name": "theme-unreadable",
+  "about": "The menu, with a theme that would hide its changes",
+  "width": 400,
+  "before": "../../../examples/menu-before.html",
+  "after": "../../../examples/menu-after.html",
+  "notes": "../../../examples/menu-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen",
+   "--theme",
+   "dev/evals/corpus/bad-theme.json"
+  ],
+  "themeChanged": [
+   "ink",
+   "quiet",
+   "line",
+   "added",
+   "removed",
+   "wash",
+   "space",
+   "font",
+   "radius",
+   "lineWeight",
+   "css"
+  ],
+  "keeps": [
+   "Now with nuts"
   ]
  }
 ]

@@ -3,19 +3,19 @@
   "notes": [
     {
       "changes": [
-        2
+        1
       ],
-      "closeUp": true,
-      "title": "Debug is on",
-      "say": "Left on for production? This service handles card details."
+      "title": "Fewer replicas",
+      "say": "Six down to two, in the same change as a new version.",
+      "closeUp": true
     },
     {
       "changes": [
-        1
+        2
       ],
-      "closeUp": true,
-      "title": "Fewer replicas",
-      "say": "Six down to two, in the same change as a new version."
+      "title": "Debug is on",
+      "say": "In production, on the service that handles cards. Left over?",
+      "closeUp": true
     }
   ]
 }

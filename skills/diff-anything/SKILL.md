@@ -109,6 +109,7 @@ there. `--png` is for when a picture file is needed.
 | `--stack` | Before above after. Harder to compare; for a piece that is very wide and short. |
 | `--bands` | Also draw padding and gap bands on the elements whose spacing changed. Off by default: on a small piece they crowd everything else. |
 | `--close-ups auto` | `auto` gives a close-up to each change that is only of shape or spacing. `chosen` shows only the ones your notes ask for. `none` shows none. See "Choosing what to enlarge". |
+| `--theme file.json` | The look of the picture. With no `--theme`, a `diff-theme.json` in this folder or one above it, up to the top of the repository, is used. `none` ignores it. See "Matching the project's look". |
 | `--json` | Also print the changes as JSON. Needs a browser the script can start. |
 | `--png file.png` | Also save a picture of the whole page, at twice the page's pixel size. Needs the same. Implies `--json`. |
 
@@ -217,6 +218,27 @@ else does. You know which change matters, so choose when it helps:
 
 `references/notes.md` has what makes notes land and exactly what a note
 shows and hides. Read it before writing notes for a real reviewer.
+
+## Matching the project's look
+
+The picture can use the project's own colours and typeface. Put a
+`diff-theme.json` at the top of the project and every later picture uses it:
+
+```json
+{ "paper": "#f3f1f9", "ink": "#12382b", "added": "#0b7a5a", "removed": "#c93a2b",
+  "font": "Bricolage Grotesque", "titleSize": 30, "radius": 18 }
+```
+
+- Take the values from the project's design tokens. Every setting is
+  optional. A typeface and two colours already make it theirs.
+- Offer to write the file when a project has a clear look of its own and you
+  expect to make more than one picture. Do not add it to someone's
+  repository without asking.
+- A theme cannot hide a change. Colours that could not be read or told apart
+  are replaced, and `theme.changed` in the data says which and why. Look at
+  the picture after writing one.
+
+`references/theme.md` lists every setting.
 
 ## The changes as data
 

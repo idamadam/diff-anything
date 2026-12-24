@@ -116,6 +116,28 @@
       if (best) best.lines.push({ n: line.n, side: line.side }); else (read.loose = read.loose || []).push(line.n);
     }
 
+    // How the page itself reads, in the colours it ended up with.
+    const look = () => {
+      const lit = (colour) => { const [r, g, b] = colour.map((part) => { const value = part / 255; return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const numbers = (text) => (String(text).match(/[0-9.]+/g) || []).map(Number);
+      const against = (a, b) => { const [x, y] = [lit(a.slice(0, 3)), lit(b.slice(0, 3))]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const paper = numbers(getComputedStyle(document.body).backgroundColor), contrast = {};
+      for (const [what, selector] of [["a heading", "h1"], ["a name", ".note-title"], ["a sentence", ".note-say"], ["a value", ".note-row"], ["a caption", "figcaption"]]) { const node = document.querySelector(selector); if (node) contrast[what] = against(numbers(getComputedStyle(node).color), paper); }
+      // The strike and underline of every changed word, against the ground under it.
+      let marks = 99;
+      for (const frame of board.querySelectorAll("iframe[data-side]")) {
+        const inner = frame.contentWindow.document;
+        for (const mark of inner.querySelectorAll("#critter-change-islands .critter-annotation")) {
+          const style = frame.contentWindow.getComputedStyle(mark), box = mark.getBoundingClientRect();
+          const ink = parseFloat(style.borderBottomWidth) > 1 ? numbers(style.borderBottomColor) : box.height < 4 ? numbers(style.backgroundColor) : null;
+          if (!ink) continue;
+          const under = inner.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2 - 1).filter((node) => !node.closest("#critter-change-islands"));
+          const ground = under.map((node) => numbers(frame.contentWindow.getComputedStyle(node).backgroundColor)).find((colour) => colour.length === 3 || colour[3] > 0.9);
+          if (ground) marks = Math.min(marks, against(ink, ground));
+        }
+      }
+      return { contrast, marks };
+    };
     const data = window.diffAnythingResult || {};
     return {
       callouts, lines: lines.length, loose: read.loose || [],
@@ -123,6 +145,7 @@
       captions: [...document.querySelectorAll("figcaption")].map((node) => flat(node.textContent)),
       notShown: flat((document.querySelector(".also") || {}).textContent),
       layout: board.dataset.layout || "", scale: data.scale, page: data.page, total: data.total,
+      theme: data.theme || null, look: look(),
       closeUps: data.closeUps || [], closeUpsNotShown: (data.closeUpsNotShown || []).flatMap((item) => item.changes),
       changes: (data.changes || []).map((change) => ({ n: change.n, kind: change.kind, label: change.label, consequence: Boolean(change.consequence),
         details: (change.details || []).map((detail) => ({ property: detail.property, before: detail.before, after: detail.after })) })),

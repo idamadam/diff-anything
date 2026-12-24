@@ -2,7 +2,7 @@
 
 **A visual diff skill for coding agents.** Ask Claude Code, Codex, Cursor or any other agent what changed, and get a before and after picture with every change marked and named.
 
-![A pricing card before and after, with the new price, plan details, button colour and corner radius each marked and named](examples/pricing.png)
+![A plant watering app before and after. Close-ups show pictures that became pills, more room between plants, and a schedule that went from every 14 days to every 4](examples/watering.png)
 
 ## Install
 
@@ -24,13 +24,9 @@ Then ask for it in your own words:
 
 If your agent can write it as HTML, it can diff it. That covers a lot more than interfaces.
 
-### An app screen
-
-![A plant watering list redesigned with rounder pictures and roomier rows, with a close-up of a schedule that went from every 14 days to every 4](examples/watering.png)
-
 ### A menu
 
-![A supper menu before and after, with a close-up showing that toasted seeds became toasted hazelnuts, and a note that the allergy line is gone](examples/menu.png)
+![A supper menu on pink paper. A close-up shows toasted seeds became toasted hazelnuts, and a note says the allergy line is gone](examples/menu.png)
 
 ### A settings file
 
@@ -38,17 +34,29 @@ If your agent can write it as HTML, it can diff it. That covers a lot more than 
 
 ### A contract
 
-![A termination clause with the changed notice periods and the added wording marked](examples/contract.png)
+![A termination clause with three close-ups: notice goes from 30 days to 90, fees are now due for the whole term, and the liability clause has dropped out](examples/contract.png)
 
-### A prompt
+### A poster
 
-![Instructions for an AI model, with the vague wording struck out and the specific wording that replaced it marked](examples/prompt.png)
+![A blue gig poster with a new date, a cheaper ticket and an orange moon](examples/poster.png)
 
-### A message
+### A boarding pass
 
-![A chat message before and after a rewrite, with new wording, spacing and button colours marked](examples/message.png)
+![A boarding pass with a later flight, and a close-up of a seat that went from 18A to 31E](examples/ticket.png)
 
-The HTML and notes behind every picture are in [`examples/`](examples), along with a recipe, a seating plan and a roadmap.
+## It can look like your project
+
+Add a [`diff-theme.json`](skills/diff-anything/references/theme.md) with your colours and typeface, or ask your agent to write one from your design tokens. Every picture after that uses it. This is the same comparison without one and with one:
+
+| Default | With a theme |
+| --- | --- |
+| ![The menu comparison in the default white and grey look](examples/menu-default.png) | ![The menu comparison in pink and oxblood, set in Caslon](examples/menu.png) |
+
+A theme can't hide a change. Colours that can't be read or told apart are replaced, and removed words are always struck through.
+
+The HTML, notes and themes behind every picture are in [`examples/`](examples), along with a recipe, a seating plan, a roadmap and a prompt.
+
+The typefaces are open source: Bricolage Grotesque, Libre Caslon, Geist, Source Serif, Dela Gothic One, Familjen Grotesk and Sofia Sans, from [Google Fonts](https://fonts.google.com).
 
 ## How it works
 

@@ -1,0 +1,14 @@
+{
+  "paper": "#edf0ff",
+  "ink": "#1b2a99",
+  "quiet": "#5560a8",
+  "line": "#9aa8ee",
+  "added": "#0c7f6a",
+  "removed": "#e0402a",
+  "wash": 0,
+  "font": "Familjen Grotesk",
+  "titleFont": "Dela Gothic One",
+  "titleSize": 26,
+  "titleWeight": 400,
+  "radius": 0
+}
