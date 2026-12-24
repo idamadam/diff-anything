@@ -3975,7 +3975,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   // The kind of a change is worked out from its places, so there is no word to guess. A word that is given anyway is
   // taken for what it means.
   const KINDS = { changed: "changed", new: "new|added|add|inserted|created|appeared", gone: "gone|removed|remove|deleted|missing|disappeared", moved: "moved|move|shifted|repositioned" }, kindOf = (word) => { const said = String(word).trim().toLowerCase(); return Object.keys(KINDS).find((kind) => kind === said || KINDS[kind].split("|").includes(said)) || (/^(re-?colou?red|re-?sized|re-?worded|re-?placed|edited|modified|updated|altered|change)$/.test(said) ? "changed" : null); };
-  const LEADS = { changed: "Changed", new: "New", gone: "Gone", moved: "Moved" }, FIELDS = ["name", "whereBefore", "whereAfter", "measurements", "comment", "kind", "hint", "round", "marks"], givenBy = [];
+  const LEADS = { changed: "Changed", new: "New", gone: "Gone", moved: "Moved" }, FIELDS = ["name", "whereBefore", "whereAfter", "measurements", "comment", "kind", "hint", "round", "marks"], givenBy = [], foundHere = new Set();
   // How each is marked, in the picture's own pixels. read-pictures.sh works these out: the same few marks HTML gets.
   const marksIn = (change, was, now, bad) => {
     if (!change.marks) return null; const read = (side, of) => (Array.isArray(change.marks[side]) ? change.marks[side] : []).map((mark) => {
@@ -4012,7 +4012,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       }).filter(Boolean);
       return { n: index + 1, kind, name: String(change.name || ""), comment: change.comment ? String(change.comment) : details.length || (change.whereBefore && change.whereAfter && !change.marks) ? "" : kind === "new" ? "Added" : kind === "gone" ? "Removed" : "", round: (Number(change.round) || 0) * version.picture.scale, marks: marksIn(change, was, version, (why) => bad(which + why)), then: then || now, now: now || then, details };
     }).filter(Boolean);
-    givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") });
+    givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") }); if (version.given.every((change) => change.marks)) foundHere.add(version.id);
     for (const [one, key] of [[was, "then"], [version, "now"]]) one.html += version.given.map((change) => { const [x, y, w, h] = change[key]; return '<i class="given" id="change-' + version.id + "-" + change.n + '" data-name="' + change.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + 'px"></i>'; }).join("");
   }
   const ids = [...versions.keys()], listed = () => (ids.length ? "The versions are " + ids.join(", ") + "." : "The page has no versions.");
@@ -4515,7 +4515,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   for (const column of all("diff-callouts")) { const texts = all(".note-text", column); if (texts.length > 1) { const wide = Math.max(...texts.map((text) => Math.ceil(text.getBoundingClientRect().width))); for (const text of texts) text.style.minWidth = wide + "px"; } }
 
   // Numbers from outside are said to be: whoever looks at the picture can tell them from ones measured here.
-  if (givenBy.length) { const by = element("p", "given-by", "Measured by " + [...new Set(givenBy.map((one) => one.measuredBy))].join(" and ")); by.style.cssText = "grid-column:1/-1;flex-basis:100%;margin:28px 0 0;font:400 12px/16px var(--sans);color:var(--ink-3)"; document.body.append(by); }
+  // What read-pictures.sh found itself needs no such note.
+  const elsewhere = givenBy.filter((one) => !foundHere.has(one.version)); if (elsewhere.length) { const by = element("p", "given-by", "Measured by " + [...new Set(elsewhere.map((one) => one.measuredBy))].join(" and ")); by.style.cssText = "grid-column:1/-1;flex-basis:100%;margin:28px 0 0;font:400 12px/16px var(--sans);color:var(--ink-3)"; document.body.append(by); }
 
   // ---- where callouts go. In a column beside the view each is level with its place; anywhere else they stay put.
   const boxOf = (node) => {

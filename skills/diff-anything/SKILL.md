@@ -34,18 +34,21 @@ things for yourself:
 
 Then give the one thing the most room, and make the rest smaller, group it or
 leave it out. A page that marks everything equally makes them do this work
-themselves.
+themselves. Colour is for what they have to act on: a change that asks nothing of
+them does not need a mark.
 
 Say it from where they stand. Someone who lost a button looks for its old name.
 Someone who wrote a brief wants what they asked for apart from what they did not.
-Someone who pays wants the amount in a year.
+Someone who pays wants the amount in a year. Someone who builds it wants both sides
+next to each other and every exact value, colour codes too: `compare.sh` below is
+usually right for them.
 
 **When it is for pleasure** (a gift, a post, the story of how something came to
 be), the changes are your research, not the page. Look across all the versions for
 a thread: something that grows, keeps coming back, turns up late or never made it.
-Tell that one thing in as few words as you can and let the pictures carry it.
-Notes that explain each change turn it back into a report. Their own words are
-better than yours, so use those.
+Tell that one thing. A few words with each version can carry it along, as a joke
+has steps before its last line. Lines and notes that explain what changed turn it
+back into a report. Their own words are better than yours, so use those.
 
 **Everything below is a starting point.** The page is ordinary HTML and does not
 have to look like a diff. When you can see a better way to show it, build that,
