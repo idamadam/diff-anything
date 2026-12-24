@@ -223,8 +223,8 @@
     for (const change of pair.changes) { const now = nodeOf(pair, change, "after"); if (now && change.details.some((detail) => detail.property === "Text")) sized.set(now, { wide: now.offsetWidth, tall: now.offsetHeight, over: spill(now) }); }
     for (const change of pair.changes) {
       const [was, now] = ["before", "after"].map((side) => nodeOf(pair, change, side));
-      if (was && now && change.details.some((detail) => detail.property === "Text")) { into(was, now); told.push([change.n, "Text"]); }
-      else if (now && !was && change.kind === "added") { if (![...done].some((one) => one !== now && one.contains(now))) all(now, "now"); done.add(now); told.push([change.n, true]); }
+      if (was && now && change.details.some((detail) => detail.property === "Text")) { into(was, now); told.push([change.n, "Text", now]); }
+      else if (now && !was && change.kind === "added") { if (![...done].some((one) => one !== now && one.contains(now))) all(now, "now"); done.add(now); told.push([change.n, true, now]); }
     }
     // What is gone goes back where it was, struck.
     // The words right beside it that have no tag of their own, as in "Seeded rye" and then a label.
@@ -239,15 +239,23 @@
     };
     const lost = pair.changes.filter((change) => change.kind === "removed").map((change) => ({ change, was: nodeOf(pair, change, "before") })).filter(({ was }) => was);
     for (const { change, was } of lost) {
-      told.push([change.n, true]); if (lost.some((other) => other.was !== was && other.was.contains(was))) continue;
+      if (lost.some((other) => other.was !== was && other.was.contains(was))) continue;
       let prev = was.previousElementSibling; while (prev && !(twin.get(prev) || prev.dataset.wovenAs)) prev = prev.previousElementSibling;
       const copy = inner.importNode(was, true); copy.removeAttribute("id"); for (const one of copy.querySelectorAll("[id]")) one.removeAttribute("id"); const home = twin.get(was.parentElement) || (was.parentElement === was.ownerDocument.body ? inner.body : null); if (!home && !(prev && twin.get(prev))) continue; putBack(was, copy, prev, home);
       all(copy, "was"); twin.set(was, copy);
     }
+    for (const { change, was } of lost) { const outer = lost.find((one) => one.was.contains(was) && twin.has(one.was)); if (outer) told.push([change.n, true, twin.get(outer.was)]); }
     // A thing made to hold one number, such as a price in a circle, is let out to hold two.
     for (const [node, { wide, tall, over }] of sized) { if (!node.isConnected || spill(node) <= Math.max(over, 0) + 3 || view.getComputedStyle(node).display === "inline") continue; const round = /%/.test(view.getComputedStyle(node).borderTopLeftRadius); Object.assign(node.style, { boxSizing: "border-box", width: "max-content", minWidth: wide + "px", maxWidth: "none", whiteSpace: "nowrap", paddingInline: ".45em" }); if (round) { node.style.borderRadius = tall + "px"; continue; }
       // Where that would run out of what it is in, it takes another line instead.
       const up = node.parentElement, room = up.getBoundingClientRect(), edge = room.right - (parseFloat(view.getComputedStyle(up).paddingRight) || 0) - (parseFloat(view.getComputedStyle(up).borderRightWidth) || 0); if (node.getBoundingClientRect().right > edge + 1.5 && wide <= room.width) Object.assign(node.style, { width: wide + "px", minWidth: "", whiteSpace: "normal", paddingInline: "", height: "auto", minHeight: tall + "px", overflow: "visible", textOverflow: "clip" }); }
+    // Two values where there was one can run up against the words before them, as in a row with a label and a price. The
+    // old one gives way a little.
+    for (const old of inner.querySelectorAll("[data-diff-word=was]")) {
+      const at = old.getBoundingClientRect(), home = old.parentElement, row = home && home.parentElement; if (!row || row === inner.body || old.getClientRects().length > 1) continue; let close = false;
+      const walker = inner.createTreeWalker(row, 4); for (let text = walker.nextNode(); text && !close; text = walker.nextNode()) { if (!text.data.trim() || home.contains(text) || text.parentElement.closest("style, script")) continue; const range = inner.createRange(); range.selectNodeContents(text); close = [...range.getClientRects()].some((one) => one.right <= at.left + 2 && one.right > at.left - 6 && Math.min(one.bottom, at.bottom) - Math.max(one.top, at.top) > at.height / 2); }
+      if (close) old.style.fontSize = ".84em";
+    }
     return told;
   };
 
@@ -306,7 +314,7 @@
     const pair = which.against ? await compare(which, own, side, alone) : null; if (pair) meetPair(pair);
     const together = marks.includes("together"); if (together && (!pair || side === "before")) { fail(node, "shows old and new together, so it has to be of the later version, with an earlier one to compare it with."); return; }
     if (together && pair.given) { fail(node, "is a picture, and words can't be put into one. Use `box` to show the spot, and callouts for what it was."); return; }
-    if (together) { for (const [n, property] of weave(pair)) tell(pair, n, property); frame.style.height = "10px"; frame.fullHeight = heightOf(frame); frame.style.height = (versions.get(which.of).height || frame.fullHeight) + "px"; await DiffAnything.settle(frame.contentWindow); if (!marks.includes("words")) marks.push("words"); }
+    let woven = []; if (together) { woven = weave(pair); frame.style.height = "10px"; frame.fullHeight = heightOf(frame); frame.style.height = (versions.get(which.of).height || frame.fullHeight) + "px"; await DiffAnything.settle(frame.contentWindow); if (!marks.includes("words")) marks.push("words"); }
     // A part of it: the same size of window on both sides, so the two can be compared, round where the thing is on each.
     const inner = frame.contentWindow.document, frameWidth = frame.offsetWidth, full = Math.min(frame.fullHeight, frame.offsetHeight); let box = { x: 0, y: 0, width: frameWidth, height: full }, scale = (numberOf(node, "width") || frameWidth) / frameWidth;
     // An area as four numbers, in the picture's own pixels, or the page's.
@@ -327,6 +335,8 @@
     const ground = groundOf(inner.body); if (ground) shell.style.background = frame.style.background = "rgb(" + ground.slice(0, 3).join(",") + ")";
     show(frame, box, scale);
     const view = { node, id: node.id, of: which.of, side, pair, frame, shell, scale, box, marks: marks.includes("none") ? [] : marks, dots: [] }; node.view = view;
+    // Only what is in the part that is shown has been shown.
+    for (const [n, property, at] of woven) if (at.isConnected && overlaps(view, at)) tell(pair, n, property);
     if (pair && !pair.given && !together && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
     if (pair && pair.given) { for (const change of versions.get(pair.after).given) { const about = pair.byNumber.get(change.n); if (inView(view, about) && marksFor(pair, change, side, { words: view.marks.includes("words"), space: view.marks.includes("space") }).some((mark) => mark.as !== "space")) tell(pair, change.n, true); } }
     else if (pair && view.marks.includes("space")) markSpace(view);
@@ -334,9 +344,10 @@
   await Promise.all(all("diff-view").map(drawView)); views.push(...all("diff-view").map((node) => node.view).filter(Boolean));
   // Whether a changed thing can be seen in what is shown of its version.
   function inView(view, change) {
-    const node = nodeOf(view.pair, change, view.side); if (!node || !node.isConnected) return false;
-    const at = node.getBoundingClientRect(), { x, y, width, height } = view.box;
-    return at.width > 0 && at.right > x + 2 && at.left < x + width - 2 && at.bottom > y + 2 && at.top < y + height - 2;
+    const node = nodeOf(view.pair, change, view.side); return !!node && node.isConnected && node.getBoundingClientRect().width > 0 && overlaps(view, node);
+  }
+  function overlaps(view, node) {
+    const at = node.getBoundingClientRect(), { x, y, width, height } = view.box; return at.right > x + 2 && at.left < x + width - 2 && at.bottom > y + 2 && at.top < y + height - 2;
   }
   const inViewNode = (view, node) => { const at = node.getBoundingClientRect(), { x, y, width, height } = view.box; return at.left >= x - 1 && at.right <= x + width + 1 && at.top >= y - 1 && at.bottom <= y + height + 1; };
   const nodeAt = (frame, path) => path.reduce((node, index) => node && node.children[index], frame.contentWindow.document.body);
@@ -510,19 +521,20 @@
     const view = viewFor(node); if (!view) continue; const column = node.parentElement.closest("diff-callouts"), about = node.getAttribute("about"); if (!about) { fail(node, "needs `about`, a CSS selector for what it points at in " + view.of + "."); continue; }
     const inner = view.frame.contentWindow.document, matched = query(node, inner, about); if (!matched) continue; if (!matched.length) { fail(node, "is about “" + about + "”, which matches nothing in " + view.of + "."); continue; }
     const given = all("diff-value", node).filter((value) => value.hasAttribute("from") || value.hasAttribute("to")).map((value) => { const row = { property: value.textContent.trim(), before: value.getAttribute("from") || "none", after: value.getAttribute("to") || "none" }; value.remove(); return row; });
-    const words = [...node.childNodes].filter((child) => child.nodeType === 1 || child.textContent.trim()), show = node.getAttribute("show"), none = show === "none", pair = view.pair;
-    const found = pair && (!none || node.hasAttribute("closeup")) ? (changesOn(pair, node, about) || []) : [], want = wanted(show); let change = found[0] || null, note = change && noteOn(pair, change);
+    const words = [...node.childNodes].filter((child) => child.nodeType === 1 || child.textContent.trim()), asked = node.getAttribute("show"), whole = asked === "all", quiet = asked === null && words.length > 0 && !(column && column.getAttribute("show") === "broke"), none = asked === "none" || quiet, show = whole ? null : asked, pair = view.pair;
+    // Several things can answer to one selector. The one meant is the one the view shows.
+    const seen = matched.filter((one) => overlaps(view, one)), every = pair ? changesOn(pair, node, about) || [] : [], near = every.filter((change) => { const at = nodeOf(pair, change, view.side); return at && overlaps(view, at); }), found = near.length ? near : seen.length ? every.filter((change) => !nodeOf(pair, change, view.side)) : every, want = wanted(show); let change = found[0] || null, note = change && noteOn(pair, change);
     if (want && !none) { const hit = measuredOn(pair, node, about, show); if (!hit) continue; change = hit.change; note = noteOn(pair, change); }
     // In a column of what broke, it names and explains the finding on that thing.
     if (column && column.getAttribute("show") === "broke") { onBroke.push({ node, view, column, matched, words, name: node.getAttribute("name"), used: false }); continue; }
     if (!change && !words.length && !given.length && !node.getAttribute("name")) { fail(node, "is about something that did not change, so it needs words of its own."); continue; }
-    // What was measured there stays, whatever is written: words add to it.
+    // With words of your own that is all it says, and what was measured there is in the data. `show` puts it back.
     const texts = change && note && change.details.some((detail) => detail.property === "Text") && !note.rows.some((row) => row.text) ? [{ property: "Text", text: true, before: "…", after: "…" }] : [];
     let rows = note && note.calm ? [...texts, ...note.rows.filter((row) => row.text), ...note.rows.filter((row) => !row.text)] : [], phrases = note && note.calm ? note.rows.filter((row) => !row.text).map((row, at) => note.calm.phrases[at] || row.property) : [];
     const plain = rows.filter((row) => !row.text), keep = (row) => !want || want.includes(tidy(row.property)) || (row.text && (want.includes("text") || want.includes("words")));
     phrases = phrases.filter((phrase, at) => keep(plain[at])); rows = rows.filter(keep); if (none) { rows = []; phrases = []; }
     phrases.push(...given.map((row) => row.property)); rows = [...rows, ...given]; for (const row of given) claimed.push({ about: node.getAttribute("name") || about, value: row.property, from: row.before, to: row.after });
-    const target = change && nodeOf(pair, change, view.side) || matched[0], called = node.getAttribute("name"), full = { kind: "changed", calm: { lead: rows.some((row) => !row.text) ? "Changed" : "", where: called !== null ? called : note && note.calm && !none ? note.calm.where : "", phrases }, rows, changes: note ? note.changes : [], reworded: rows.length > 0 && rows.every((row) => row.text) };
+    const target = change && nodeOf(pair, change, view.side) || seen[0] || matched[0], called = node.getAttribute("name"), full = { kind: "changed", calm: { lead: rows.some((row) => !row.text) ? "Changed" : "", where: called !== null ? called : note && note.calm && !none ? note.calm.where : "", phrases }, rows, changes: note ? note.changes : [], reworded: rows.length > 0 && rows.every((row) => row.text) };
     node.textContent = ""; const made = place(node, view, column, target, full); if (!rows.length) all(".note-detail", made).forEach((one) => one.remove()); else if (rows.every((row) => row.text)) all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!full.calm.where) all(".note-title", made).forEach((one) => one.remove());
     if (pair && change) { const line = all(".note-row.copy", made)[0]; if (line) line.replaceChildren(wordsOf(pair, change)); }
     if (words.length) { const say = element("div", "note-say"); say.append(...words); made.append(say); }
@@ -587,16 +599,18 @@
   // ---- where callouts go. In a column beside the view each is level with its place; anywhere else they stay put.
   const boxOf = (node) => {
     const view = node.ownerDocument.defaultView, style = view.getComputedStyle(node), clear = (colour) => /^transparent$|, 0\)$/.test(colour), box = node.getBoundingClientRect();
-    if (node.ownerSVGElement || /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || style.boxShadow !== "none" || !clear(style.backgroundColor) || style.backgroundImage !== "none" || ["Top", "Right", "Bottom", "Left"].some((edge) => parseFloat(style["border" + edge + "Width"]) > 0) || ![...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim())) return box;
+    if (node.ownerSVGElement || /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || style.boxShadow !== "none" || !clear(style.backgroundColor) || style.backgroundImage !== "none" || ["Top", "Right", "Bottom", "Left"].some((edge) => parseFloat(style["border" + edge + "Width"]) > 0) || ![...node.childNodes].some((child) => (child.nodeType === 3 || (child.dataset && child.dataset.diffWord)) && child.textContent.trim())) return box;
     const range = node.ownerDocument.createRange(); range.selectNodeContents(node); const words = range.getBoundingClientRect(); if (!words.width) return box; const cut = /hidden|clip/.test(style.overflowX) && words.right > box.right + 1; return cut ? { left: words.left, right: box.right, top: words.top, bottom: Math.min(words.bottom, box.bottom), width: box.right - words.left, height: Math.min(words.bottom, box.bottom) - words.top } : words;
   };
   const rectOf = (view, node) => { const at = boxOf(node), outer = view.shell.getBoundingClientRect(), left = outer.left + view.shell.clientLeft - view.box.x * view.scale, top = outer.top + view.shell.clientTop - view.box.y * view.scale; return { left: left + at.left * view.scale, right: left + at.right * view.scale, top: top + at.top * view.scale, bottom: top + at.bottom * view.scale, shell: outer }; };
+  // Where a callout's first line has its middle: what its line meets.
+  const levelOf = (node) => { const line = parseFloat(getComputedStyle(node.querySelector(".note-title, .note-say, .note-detail") || node).lineHeight) / 2; return !line || Math.abs(line - LEVEL) < 0.6 ? LEVEL : line; };
   const sideOf = (box, shell) => (box.left >= shell.right - 1 ? "right" : box.right <= shell.left + 1 ? "left" : box.top >= shell.bottom - 1 ? "under" : box.bottom <= shell.top + 1 ? "over" : "on");
   // Where on a thing its line starts: level, over nothing but the ground it is on, and clear of the lines already there.
   const startOf = (item, side) => {
     const { view } = item; let best = null; const own = { [view.side]: view.frame }, record = (node) => ({ [view.side]: { elements: new Map([["x", node]]) } });
     (item.others && item.others.length ? item.others : [item.about]).forEach((node, order) => {
-      const at = rectOf(view, node), tall = at.bottom - at.top, half = tall / 2, inner = boxOf(node), level = side === "right" || side === "left";
+      const at = rectOf(view, node), tall = at.bottom - at.top, half = tall / 2, inner = boxOf(node), level = side === "right" || side === "left"; if (!overlaps(view, node)) return;
       const offsets = !level ? [0] : tall > 84 ? [14, 22, 30, 40, 52, half] : [half, half - 6, half + 6, half - 11, half + 11];
       offsets.forEach((offset, index) => {
         const y = level ? at.top + Math.max(3, Math.min(tall - 3, offset)) : side === "under" ? at.bottom : at.top, seen = y > at.shell.top + 4 && y < at.shell.bottom - 4; if (!seen && level) return;
@@ -613,7 +627,7 @@
   const columns = [...new Set(callouts.map((item) => item.column).filter(Boolean))];
   for (const column of columns) {
     const own = callouts.filter((item) => item.column === column), shell = own[0].view.shell.getBoundingClientRect(), box = column.getBoundingClientRect(), side = sideOf(box, shell); if (side !== "right" && side !== "left") continue;
-    for (const item of own) { item.start = startOf(item, side); item.want = (item.start ? item.start.y : shell.top + LEVEL) - box.top - LEVEL; item.tall = item.node.offsetHeight; }
+    for (const item of own) { item.start = startOf(item, side); const level = levelOf(item.node); item.want = (item.start ? item.start.y : shell.top + level) - box.top - level; item.tall = item.node.offsetHeight; }
     // Callouts that would touch share the difference between them and keep their order.
     own.sort((a, b) => a.want - b.want); const blocks = [];
     for (const item of own) { let block = { items: [item], tall: item.tall, sum: item.want, at: item.want }; while (blocks.length && blocks[blocks.length - 1].at + blocks[blocks.length - 1].tall + SPACE > block.at) { const above = blocks.pop(), shift = above.tall + SPACE; block = { items: [...above.items, ...block.items], tall: shift + block.tall, sum: above.sum + block.sum - shift * block.items.length }; block.at = block.sum / block.items.length; } blocks.push(block); }
@@ -629,12 +643,12 @@
     const head = (item.node.querySelector(".note-title, .note-say, .note-detail") || item.node).getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(item.node.querySelector(".note-title, .note-say, .note-detail") || item.node); const words = range.getBoundingClientRect(), shell = item.view.shell.getBoundingClientRect(), side = sideOf(head, shell);
     if (side === "on") { problems.push("The callout “" + item.node.textContent.trim().slice(0, 40) + "” lies over its view."); missing += 1; continue; }
     if (side === "under" || side === "over") item.x = Math.max(words.left + 4, Math.min(words.right - 4, (rectOf(item.view, item.about).left + rectOf(item.view, item.about).right) / 2));
-    const start = item.start || startOf(item, side); if (!start) { missing += 1; problems.push("The callout “" + item.node.textContent.trim().slice(0, 40) + "” is about something outside what its view shows."); continue; }
+    const start = item.start || startOf(item, side); if (!start) { missing += 1; problems.push("The callout “" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” is about something outside what its view shows. Widen the view's `crop`, or put the callout on a view that shows it."); continue; }
     const through = (x1, y1, x2, y2) => callouts.some((other) => other !== item && [other.node, ...all(".window", other.node)].some((node) => { const box = node.getBoundingClientRect(); for (let step = 0; step <= 40; step += 1) { const [x, y] = [x1 + (x2 - x1) * step / 40, y1 + (y2 - y1) * step / 40]; if (x > box.left - 2 && x < box.right + 2 && y > box.top + 1 && y < box.bottom - 1) return true; } return false; }));
     const put = (cx, cy, d) => svg.append(make("path", { d }), make("circle", { cx, cy, r: 2.5 }));
     if (side === "right" || side === "left") {
-      if (item.start && item.start.y !== undefined) { const want = head.top + LEVEL; if (Math.abs(want - start.y) < 9 && want > start.at.top + 2 && want < start.at.bottom - 2) start.y = want; }
-      const sign = side === "right" ? 1 : -1, edge = side === "right" ? shell.right : shell.left, near = side === "right" ? item.node.getBoundingClientRect().left : item.node.getBoundingClientRect().right, y = Math.round(start.y) + 0.5, level = Math.round(head.top + Math.min(LEVEL, parseFloat(getComputedStyle(item.node.querySelector(".note-title, .note-say, .note-detail") || item.node).lineHeight) / 2 || LEVEL)) + 0.5;
+      if (item.start && item.start.y !== undefined) { const want = head.top + levelOf(item.node); if (Math.abs(want - start.y) < 9 && want > start.at.top + 2 && want < start.at.bottom - 2) start.y = want; }
+      const sign = side === "right" ? 1 : -1, edge = side === "right" ? shell.right : shell.left, near = side === "right" ? item.node.getBoundingClientRect().left : item.node.getBoundingClientRect().right, y = Math.round(start.y) + 0.5, level = Math.round(head.top + levelOf(item.node)) + 0.5;
       const dot = start.open ? (side === "right" ? start.at.right : start.at.left) + sign * 5 : edge + sign * 8, turn = edge + sign * 14, stop = near - sign * 8, run = Math.max(0, sign * (stop - turn) - 2), across = Math.min(Math.abs(level - y), run);
       put(dot, y, "M" + (dot + sign * 3.5) + " " + y + (Math.abs(level - y) < 2 ? "" : "H" + turn + "L" + (turn + sign * across) + " " + level) + "H" + stop);
     } else {

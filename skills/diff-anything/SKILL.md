@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.5.1"
+  version: "1.6.0"
 ---
 
 # Diff anything
@@ -20,16 +20,15 @@ thing best, and put your own names and words on the picture.
 
 Use it to:
 
-- **Show a person what changed.** A before and after picture for a pull
-  request, a message or a document, with the changes marked and named.
+- **Show a person what changed.** One copy with the old and the new marked on
+  it, and a note beside each change that needs one. Start from
+  `cases/tell-someone.html`.
+- **Give somebody what they need to review it.** A before and after picture for
+  a pull request or a document, every change named with its exact values.
 - **Check your own edit.** After changing a piece of UI or copy, confirm it
   did what you meant and nothing else.
 - **Read a change you did not make.** Get the list of what differs between
   two versions as data, with exact values.
-
-- **Tell someone else what changed.** One copy with the old and the new together,
-  or close in on the spot, for a person who has to act on it. Start from
-  `cases/tell-someone.html`.
 - **Choose between designs.** Two or more directions beside what there is now.
 - **See where a component change lands.** Change a button or a token, and find
   every place it broke.
@@ -86,7 +85,8 @@ down is one change (the row), not twenty.
 
 ## Two ways in
 
-**One command**, for a before and after. Right most of the time.
+**One command**, for the list of changes, and for a picture somebody will review
+or build from. Run it first either way: it tells you what there is to say.
 
 ```bash
 sh scripts/compare.sh before.html after.html --width 400 --png compare.png
@@ -111,14 +111,17 @@ helps:
 `changes` are the `n` from the JSON. Run it again with `--notes notes.json`.
 `references/compare.md` has every option and how notes work.
 
-**A page of your own**, for anything else: several versions, many places,
-prose, another layout. See below.
+Its picture is wide and its notes are measurements. That is right for a pull
+request, and too small and too technical for somebody on a phone who wants to
+know what is different.
+
+**A page of your own**, for showing it to a person, and for anything else:
+several versions, many places, prose, another layout.
 
 ## A page of your own
 
-`compare.sh` makes one layout. When the change needs another, lay the page out
-yourself from the primitives: versions, views, callouts, close-ups and values.
-They take care of finding, measuring and drawing the changes. What matters, what
+You lay it out from the primitives: versions, views, callouts, close-ups and
+values. They take care of finding, measuring and drawing the changes. What matters, what
 it means and how the page looks is yours. They are six tags in ordinary HTML:
 
 | Tag | What it is |
@@ -126,38 +129,49 @@ it means and how the page looks is yours. They are six tags in ordinary HTML:
 | `<diff-version>` | The thing at one moment. As many as you like. |
 | `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. `marks="together"` shows old and new on one copy. |
 | `<diff-callouts>` | Everything measured on a view, each joined to its place by a line. |
-| `<diff-callout>` | One of those, with a name and words of your own. |
+| `<diff-callout>` | One of those, with a name and words of your own: what the change means. |
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
 | `<diff-value>` | One measured change inside a sentence: 12 → 17, or the words struck and underlined. |
-
-```html
-<diff-version id="was" src="before.html" width="380"></diff-version>
-<diff-version id="now" src="after.html" width="380"></diff-version>
-<main style="display:flex; gap:56px">
-  <diff-view of="now" id="after" width="300"></diff-view>
-  <diff-callouts on="after" style="width:300px">
-    <diff-callout about=".price" name="A lower price">When you pay for the year.</diff-callout>
-  </diff-callouts>
-</main>
-```
 
 ```bash
 sh scripts/page.sh page.html --png page.png
 ```
 
-### For someone who was not there
+### Showing it to a person
 
-A chef, a customer, a developer picking it up. They do not want the diff, they
-want what is different for them. So ask what they will do with it, keep only the
-changes that touch that, say each in their words, and make it readable on a
-phone. Then tell the person you are working with what you left out.
+The owner, a customer, a manager, whoever picks it up next. Start from this:
+**one marked copy, and what each change means beside it.**
 
-- **They have the old one:** `<diff-view of="now" marks="together">` shows one
-  copy with the old struck and the new beside it, so they can fix their own.
-- **They have to find it:** show both sides close in on it, `crop=".price" pad="60"`,
-  in the order they will come to it. It works on pictures too.
-- **They need what it means, not the words:** `<diff-value>` in a sentence, or
-  your own words.
+```html
+<diff-version id="was" src="before.html" width="380"></diff-version>
+<diff-version id="now" src="after.html" width="380"></diff-version>
+<body style="width:560px; font:16px/1.4 system-ui">
+<main style="display:flex; gap:44px">
+  <diff-view of="now" id="plan" marks="together" width="290"></diff-view>
+  <diff-callouts on="plan" show="written" style="flex:1">
+    <diff-callout about=".price" name="You pay less">From your first bill in March.</diff-callout>
+  </diff-callouts>
+</main>
+```
+
+- **One copy is enough for old against new.** `marks="together"` strikes the old
+  and puts the new beside it, so there is no second copy to look back and forth
+  at, and there is room for the callouts. Say colours and sizes in a callout.
+- **The words are already marked, so a callout says what they do not:** it costs
+  more, this gets cut off, this got hard to read, nobody asked for this. Write it
+  the way you would say it to them. A sentence under the picture makes them look
+  for its place. A callout is at its place.
+- **With words of your own, that is all it says.** For somebody who works on the
+  thing, `show="Radius, Padding"` puts measured values with them, and `show="all"`
+  every one.
+- **More than fits:** a view for each part, close in with `crop=".summary"`, each
+  with its own callouts, down the page.
+- **Made for a phone:** about 560 wide, the type 16 or more.
+- **Ask what they will do with it** and keep what touches that. Then tell the
+  person you are working with what you left out: `notShown` lists it.
+
+A picture cannot hold both on one copy: show the new one, with callouts. Where
+comparing the shapes is the point, show both sides, with the callouts under them.
 
 `cases/tell-someone.html` is a page to start from. Take its colours and type from
 the thing you are showing.
@@ -224,7 +238,7 @@ shaded band and a sentence that all say the padding grew.
 So take out repetition, never information they need:
 
 - **Each change in one place, the one that shows it best.** Reworded: marked on
-  the words. A value: a callout. A shape or a space too small to judge by eye: a
+  the words. A value, or what a change means: a callout. A shape or a space too small to judge by eye: a
   close-up beside its values.
 - **Put the note at the change.** Never number a picture and explain the numbers
   somewhere else: the reader has to look each one up, find it and come back. Join
@@ -245,7 +259,7 @@ So take out repetition, never information they need:
 
 How much to show depends on what they have to do. Reviewing needs every change.
 Choosing needs the ones that differ. A quick "is this right?" needs the one in
-question. When unsure, keep it: `compare.sh` is the level to aim for.
+question.
 
 Use `<diff-value>` for every number the page can measure, sizes included
 (`show="Height"`). For one you worked out yourself, give it `from` and `to`, and
@@ -256,7 +270,7 @@ page repeats itself or holds too much, and `problems` where it is broken.
 
 | File | For |
 | --- | --- |
-| `tell-someone.html` | Something to send to a person who has to act on the change |
+| `tell-someone.html` | Showing somebody what changed: one marked copy, and callouts in plain words |
 | `before-and-after.html` | What `compare.sh` makes, when you want to change it |
 | `directions.html` | Choosing between two or more designs, with a table that lines them up |
 | `rollout.html` | A change to a shared component or token: what it broke in every place it is used |

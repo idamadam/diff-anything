@@ -94,8 +94,14 @@ and nothing is said twice:
 ```
 
 - `about` is a selector in the version the view shows.
-- **What was measured there stays**, under your name for it. `show="Text"` or
-  `show="Radius, Padding"` keeps some of it. `show="none"` drops it.
+- **With words of your own, that is all it says**, and what was measured there is
+  in the data under `notShown`. `show="all"` puts every value back above your
+  words, `show="Radius, Padding"` some of them.
+- **With only a `name`**, it is everything measured there, under your name for it.
+  `show="Text"` keeps some of it and `show="none"` drops it.
+- It has to be about something its view shows. `problems` says when it is not.
+- It is set in the page's own type, a little larger for the name. Give the column
+  a `font-size` to make all of it larger or smaller.
 - `closeup` puts a close-up with it.
 - It can stand anywhere by itself with `on`, not only in a column.
 - For a fact you worked out yourself, put

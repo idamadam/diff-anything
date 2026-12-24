@@ -1,14 +1,15 @@
 <!--
-  Something to send to a person who was not in the conversation and has to act on the
-  change: a customer, a chef, whoever picks it up next. Made to be read on a phone.
+  Showing somebody what changed: the owner, a customer, whoever picks it up next. One copy
+  with the old and the new marked on it, and what each change means beside it, joined to its
+  place. Made to be read on a phone.
 
-  Start from what they will do with it. Keep the changes that touch that, in their words
-  and in the order they need them. Leave the rest out, and tell the person you are working
-  with what you left out.
+  The words are already marked, so a callout says what the marks do not: it costs less, it
+  gets cut off, it got hard to read. Your words are all it says. For somebody who works on
+  the thing, show="Radius" adds a measured value.
 
-  One copy with the old and the new together is for somebody who has the old one. Use crop
-  on the view where they have to find the spot, a diff-value in a sentence where they need
-  the number, and your own words where they need what it means.
+  Start from what they will do with it. Leave the rest out, and tell the person you are
+  working with what you left out. When there is more than fits, give each part a view of its
+  own with crop, and its own callouts.
 
   The colours and the type are the plan's own. Take yours from the thing you are showing.
 -->
@@ -16,11 +17,17 @@
 <diff-version id="was" src="before.html" width="380"></diff-version>
 <diff-version id="now" src="after.html" width="380"></diff-version>
 <style>
-body { --rule: transparent; --radius: 20px; width: 430px; box-sizing: border-box; padding: 34px 25px 30px; background: #0c2a3a; color: #fff; font: 400 17px/25px system-ui, sans-serif }
-h1 { margin: 0; font-size: 31px; line-height: 35px; letter-spacing: -.025em; text-wrap: balance }  .lead { margin: 10px 0 24px; text-wrap: pretty }
-.next { margin: 24px 0 0; padding: 16px 20px; border-radius: 14px; background: #f7c59f; color: #2a1608 }  .next b { display: block }
+body { --radius: 18px; width: 560px; box-sizing: border-box; padding: 34px 26px 32px; background: #eef4f6; color: #0c2a3a; font: 400 16px/23px system-ui, sans-serif }
+h1 { margin: 0; font-size: 31px; line-height: 35px; letter-spacing: -.025em; text-wrap: balance }  .lead { margin: 8px 0 24px; text-wrap: pretty }
+.pair { display: flex; gap: 42px }  .pair diff-callouts { flex: 1 }
 </style>
 <h1>Your Studio plan is changing in March</h1>
-<p class="lead">You get more space and pay less. Here is your plan, with the old crossed out.</p>
-<diff-view of="now" marks="together" width="380"></diff-view>
-<div class="next"><b>What to do</b>Nothing. It changes by itself, from your first bill in March.</div>
+<p class="lead">You don’t need to do anything.</p>
+<div class="pair">
+  <diff-view of="now" id="plan" marks="together" crop=".card" pad="0" width="286"></diff-view>
+  <diff-callouts on="plan" show="written">
+    <diff-callout about=".price" name="You pay less">For each person.</diff-callout>
+    <diff-callout about=".per" name="One bill a year">The first one comes in March.</diff-callout>
+    <diff-callout about="li:nth-child(2) span" name="More than double the space">Your albums stay where they are.</diff-callout>
+  </diff-callouts>
+</div>
