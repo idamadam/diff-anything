@@ -30,16 +30,17 @@ printed on the page. `changes` is a list, and each has:
 | `whereAfter` | Its place on the after. Leave it out for something gone. |
 | `measurements` | By name. `{ "from": "6 mm", "to": "9 mm" }`, or one value: `"Late by": "0.2 beats"`. Write units. Two hex colours are shown as colours. |
 | `comment` | A sentence of your own: why, or what to check. |
+| `round`, `marks` | Written by `read-pictures.sh`: the corners of the thing, and what to mark on it. Leave them as they are. |
 | `kind` | `changed`, `new`, `gone` or `moved`. Worked out from the places, so only give it when they mislead: something recoloured that also slid because of its neighbour is `changed`. |
 
-What moved or went gets a dashed line round where it was, in its close-up.
+What moved or went gets a thin dashed line round where it was, in its close-up.
 Something new is shown with what stands round it, before and after, so it is clear
 where it went in. Something so large that a close-up would only shrink it gets none, and
 `closeUpsNotShown` in the data says which.
 
 For somebody who has to find each spot, crop both sides to it by its name, with as
-much round it as you like, and put a box on it. As many as you want, anywhere on
-the page, with your own words between:
+much round it as you like, and add `box`. It tints the place, in the shape of the
+thing. As many as you want, anywhere on the page, with your own words between:
 
 ```html
 <diff-view of="was" crop="The Show sections switch" pad="70" width="300" box></diff-view>
@@ -47,9 +48,9 @@ the page, with your own words between:
 <diff-view of="now" width="460" box></diff-view>
 ```
 
-The last is the whole picture with a box round every place in the file.
+The last is the whole picture with every place in the file tinted.
 `box="The arm"` picks one. To show an area that is not in the file, crop to it:
-`crop="620, 90, 180, 80"`, left, top, width and height in the picture's pixels. If a box is too tight, make its place larger in the
+`crop="620, 90, 180, 80"`, left, top, width and height in the picture's pixels. If a tint is too tight, make its place larger in the
 file.
 
 If something gone would now be somewhere else, because the rest shifted, give
@@ -65,18 +66,36 @@ sh scripts/read-pictures.sh before.png after.png --out changes.json
 
 It lines up the rows of the two the way a text diff lines up lines, so a
 paragraph that grew does not make everything under it a change. It finds what
-moved, what is new or gone, space added and taken out, and new colours.
+moved, what is new or gone, which words changed, space added and taken out, and
+new colours.
 
 It sees dots, not things, so every `name` is empty and has a `hint`. **Look at
-both pictures before you name them.** It cannot read, so for changed words it
-only says that something looks different: read them yourself and put the words in
-`measurements`. Leave out what only follows from something else.
+both pictures before you name them.** It can tell which words changed but not
+what they say. Leave out what only follows from something else.
+
+The page then marks a screenshot with the same few marks HTML gets:
+
+| | |
+| --- | --- |
+| Changed words | Struck on the before, underlined on the after |
+| Something new or gone | Tinted, in its own shape. What is gone is put back faded where its spot is now empty |
+| Space | With `marks="words, space"`: shaded where it is, with how much |
+| A new colour, a move | Nothing on the picture. The callout says it |
+
+`marks="none"` leaves the picture clean. A list you wrote yourself has no marks:
+use `box` on it.
 
 - Use the original files. Squashed copies, such as JPEGs from a chat app, hide
   small changes and make up others. `warnings` in the file says when they look
   like that.
 - Take both at the same size. Different crops mostly work. Different zoom does
   not.
+- Sizes are in the picture's own dots. A screenshot from a Mac says when its
+  screen has two for every pixel, and its sizes are halved to match the code. For
+  one from elsewhere, such as a phone or a headless browser at twice the size,
+  add `--scale 2`.
+- It is for a change here and there. When everything shifted a little, such as a
+  new font or new spacing all over, it lists every bit of it: compare the HTML.
 - For a long screenshot, give the view a `height`, or crop both pictures to the
   part that changed first.
 - If you have the HTML of both, compare that instead: it knows names, words and

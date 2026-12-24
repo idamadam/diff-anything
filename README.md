@@ -168,6 +168,10 @@ If your agent can write it as HTML, the skill can diff it.
 
 And if your agent can get two pictures of it, the skill can diff that too: screenshots, a 3D part, a map, a tune. Give it the pictures and ask what changed.
 
+A swimming app, from two screenshots. The marks are the ones it uses for HTML:
+
+![Two screenshots of a swimming app. The share button is gone, the tide moved to 7.15, there is 20 px more space above the conditions, a new row for bluebottles, and the save button went from red to blue](examples/pictures/pool.png)
+
 A coat hook, before and after someone asked for a stronger one. A script compared the two 3D files, and the skill drew what it found:
 
 ![A coat hook on blue. The arm went from 6 mm to 9 mm thick, there is a new 5 mm rib under it, and the bottom screw hole is 6 mm lower, so it won't line up with the hole in the wall](examples/pictures/hook.png)
@@ -205,7 +209,7 @@ There are no packages to install, and nothing you compare is uploaded. The befor
 
 ## What it can't do
 
-- **Read a screenshot as well as the page itself.** From pictures it finds what moved, came, went or changed colour. It can't read words or tell you a font size, and squashed copies from a chat app hide small changes and make up others. If you have the HTML, use that.
+- **Read a screenshot as well as the page itself.** From pictures it finds what moved, came, went or changed colour, and which words are different. It can't tell you what they say or a font size, and squashed copies from a chat app hide small changes and make up others. If you have the HTML, use that.
 - **Replace a code diff.** For source code, a text diff is the better tool.
 - **Show a whole page at a glance.** It is at its best on one piece: a card, a message, a panel, a page of text.
 

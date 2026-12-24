@@ -1,0 +1,203 @@
+{
+  "measuredBy": "Diff Anything, from the pictures",
+  "changes": [
+    {
+      "name": "The share button",
+      "hint": "gone, it was 40 by 40 px",
+      "kind": "gone",
+      "whereBefore": {
+        "left": 668,
+        "top": 52,
+        "width": 80,
+        "height": 80
+      },
+      "whereAfter": {
+        "left": 668,
+        "top": 52,
+        "width": 80,
+        "height": 80
+      },
+      "marks": {
+        "before": [
+          {
+            "as": "thing",
+            "left": 668,
+            "top": 52,
+            "width": 80,
+            "height": 80,
+            "round": 40
+          }
+        ],
+        "after": [
+          {
+            "as": "was",
+            "left": 668,
+            "top": 52,
+            "width": 80,
+            "height": 80,
+            "from": [
+              668,
+              52
+            ],
+            "round": 40
+          }
+        ]
+      }
+    },
+    {
+      "name": "The tide sentence",
+      "hint": "other words",
+      "kind": "changed",
+      "whereBefore": {
+        "left": 52,
+        "top": 297,
+        "width": 568,
+        "height": 81
+      },
+      "whereAfter": {
+        "left": 51,
+        "top": 297,
+        "width": 579,
+        "height": 76
+      },
+      "marks": {
+        "before": [
+          {
+            "as": "words",
+            "left": 270,
+            "top": 298,
+            "width": 76,
+            "height": 32
+          },
+          {
+            "as": "words",
+            "left": 53,
+            "top": 346,
+            "width": 253,
+            "height": 32
+          }
+        ],
+        "after": [
+          {
+            "as": "words",
+            "left": 270,
+            "top": 298,
+            "width": 60,
+            "height": 32
+          },
+          {
+            "as": "words",
+            "left": 614,
+            "top": 298,
+            "width": 15,
+            "height": 32
+          },
+          {
+            "as": "words",
+            "left": 52,
+            "top": 346,
+            "width": 126,
+            "height": 26
+          }
+        ]
+      }
+    },
+    {
+      "name": "Above the conditions",
+      "hint": "20 px of space added",
+      "kind": "changed",
+      "whereBefore": {
+        "left": 52,
+        "top": 421,
+        "width": 697,
+        "height": 32
+      },
+      "whereAfter": {
+        "left": 52,
+        "top": 432,
+        "width": 697,
+        "height": 40
+      },
+      "measurements": {
+        "Space": "20 px more"
+      },
+      "marks": {
+        "before": [],
+        "after": [
+          {
+            "as": "space",
+            "left": 52,
+            "top": 432,
+            "width": 697,
+            "height": 40,
+            "says": "+20"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The bluebottles row",
+      "hint": "new, 312 by 15.5 px, and what is under it moved down 50 px",
+      "kind": "new",
+      "whereBefore": {
+        "left": 89,
+        "top": 678,
+        "width": 624,
+        "height": 31
+      },
+      "whereAfter": {
+        "left": 89,
+        "top": 718,
+        "width": 624,
+        "height": 31
+      },
+      "marks": {
+        "before": [],
+        "after": [
+          {
+            "as": "words",
+            "left": 90,
+            "top": 719,
+            "width": 158,
+            "height": 29
+          },
+          {
+            "as": "words",
+            "left": 546,
+            "top": 719,
+            "width": 166,
+            "height": 29
+          }
+        ]
+      }
+    },
+    {
+      "name": "The save button",
+      "hint": "new background",
+      "kind": "changed",
+      "whereBefore": {
+        "left": 52,
+        "top": 688,
+        "width": 696,
+        "height": 108
+      },
+      "whereAfter": {
+        "left": 52,
+        "top": 828,
+        "width": 696,
+        "height": 108
+      },
+      "measurements": {
+        "Background": {
+          "from": "#e2543a",
+          "to": "#1f5fd6"
+        }
+      },
+      "round": 52,
+      "marks": {
+        "before": [],
+        "after": []
+      }
+    }
+  ]
+}

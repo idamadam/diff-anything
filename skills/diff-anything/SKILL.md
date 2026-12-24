@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.3.2"
+  version: "1.4.0"
 ---
 
 # Diff anything
@@ -155,8 +155,8 @@ phone. Then tell the person you are working with what you left out.
 - **They have the old one:** `<diff-view of="now" marks="together">` shows one
   copy with the old struck and the new beside it, so they can fix their own.
 - **They have to find it:** `<diff-view of="now" box>` draws a box round
-  everything that changed, `box=".price"` round what you pick. It works on
-  pictures too.
+  everything that changed, `box=".price"` round what you pick. On a picture it
+  is a tint in the shape of the thing.
 - **They need what it means, not the words:** `<diff-value>` in a sentence, or
   your own words.
 
@@ -203,7 +203,9 @@ sh scripts/read-pictures.sh before.png after.png --out changes.json
 ```
 
 It measures and leaves every `name` empty. Look at both pictures, name each one,
-correct what it got wrong and drop what does not matter.
+correct what it got wrong and drop what does not matter. Then the page marks a
+screenshot the way it marks HTML: changed words struck and underlined, what came
+and what went tinted, and with `marks="words, space"` the space that changed.
 
 **For anything else, measure with a script**, in whatever is on the machine, and
 write the file from it. Do not read numbers off a picture by eye. The skill

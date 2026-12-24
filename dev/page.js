@@ -47,7 +47,14 @@
   // The kind of a change is worked out from its places, so there is no word to guess. A word that is given anyway is
   // taken for what it means.
   const KINDS = { changed: "changed", new: "new|added|add|inserted|created|appeared", gone: "gone|removed|remove|deleted|missing|disappeared", moved: "moved|move|shifted|repositioned" }, kindOf = (word) => { const said = String(word).trim().toLowerCase(); return Object.keys(KINDS).find((kind) => kind === said || KINDS[kind].split("|").includes(said)) || (/^(re-?colou?red|re-?sized|re-?worded|re-?placed|edited|modified|updated|altered|change)$/.test(said) ? "changed" : null); };
-  const LEADS = { changed: "Changed", new: "New", gone: "Gone", moved: "Moved" }, FIELDS = ["name", "whereBefore", "whereAfter", "measurements", "comment", "kind", "hint"], givenBy = [];
+  const LEADS = { changed: "Changed", new: "New", gone: "Gone", moved: "Moved" }, FIELDS = ["name", "whereBefore", "whereAfter", "measurements", "comment", "kind", "hint", "round", "marks"], givenBy = [];
+  // How each is marked, in the picture's own pixels. read-pictures.sh works these out: the same few marks HTML gets.
+  const marksIn = (change, was, now, bad) => {
+    if (!change.marks) return null; const read = (side, of) => (Array.isArray(change.marks[side]) ? change.marks[side] : []).map((mark) => {
+      const edges = ["left", "top", "width", "height"]; if (!mark || !["words", "thing", "space", "was"].includes(mark.as) || !edges.every((edge) => Number.isFinite(mark[edge]))) return bad(" has a mark that can't be drawn. read-pictures.sh writes `marks`: leave them as they are, or take them out."), null;
+      const scale = of.picture.scale; return { as: mark.as, at: edges.map((edge) => mark[edge] * scale), round: (Number(mark.round) || 0) * scale, says: mark.says ? String(mark.says) : "", from: Array.isArray(mark.from) ? mark.from.map((value) => Number(value) * was.picture.scale) : null };
+    }).filter(Boolean); return { before: read("before", was), after: read("after", now) };
+  };
   const EXAMPLE = '{ "name": "The arm", "whereBefore": { "left": 40, "top": 60, "width": 80, "height": 20 }, "whereAfter": { "left": 40, "top": 60, "width": 80, "height": 30 }, "measurements": { "Thickness": { "from": "6 mm", "to": "9 mm" } } }';
   for (const version of versions.values()) {
     if (!version.node.hasAttribute("changes")) continue; const slot = version.node.querySelector("script[data-changes]"), bad = (why) => fail(version.node, why);
@@ -75,7 +82,7 @@
         if (value && typeof value === "object") { const from = value.from === undefined ? value.before : value.from, to = value.to === undefined ? value.after : value.to; if (from === undefined || to === undefined) return bad(which + " needs `from` and `to` for " + property + ", or one value."); return { property, before: text(from), after: text(to), ...([from, to].every((one) => /^#[0-9a-f]{3,8}$/i.test(text(one))) ? { color: true } : {}) }; }
         return { property: property + " " + text(value) };
       }).filter(Boolean);
-      return { n: index + 1, kind, name: String(change.name || ""), comment: change.comment ? String(change.comment) : "", then: then || now, now: now || then, details };
+      return { n: index + 1, kind, name: String(change.name || ""), comment: change.comment ? String(change.comment) : details.length || (change.whereBefore && change.whereAfter && !change.marks) ? "" : kind === "new" ? "Added" : kind === "gone" ? "Removed" : "", round: (Number(change.round) || 0) * version.picture.scale, marks: marksIn(change, was, version, (why) => bad(which + why)), then: then || now, now: now || then, details };
     }).filter(Boolean);
     givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") });
     for (const [one, key] of [[was, "then"], [version, "now"]]) one.html += version.given.map((change) => { const [x, y, w, h] = change[key]; return '<i class="given" id="change-' + version.id + "-" + change.n + '" data-name="' + change.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + 'px"></i>'; }).join("");
@@ -232,6 +239,50 @@
     return told;
   };
 
+  // ---- marks on a picture. The same few HTML gets, drawn over the dots: words that came or went, a whole thing that
+  // did, space, and what is gone put back faded. None of this is reached by a version that is HTML.
+  const dotsOf = (id) => {
+    const { picture } = versions.get(id); if (picture.dots !== undefined) return picture.dots;
+    try { const canvas = document.createElement("canvas"), image = new Image(); image.src = picture.src; canvas.width = picture.wide; canvas.height = picture.high; const pen = canvas.getContext("2d", { willReadFrequently: true }); pen.fillStyle = "#fff"; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(image, 0, 0); const { data } = pen.getImageData(0, 0, canvas.width, canvas.height), { wide, high, scale } = picture; picture.dots = { at: (x, y) => { const k = (Math.max(0, Math.min(high - 1, Math.floor(y / scale))) * wide + Math.max(0, Math.min(wide - 1, Math.floor(x / scale)))) * 4; return [data[k], data[k + 1], data[k + 2]]; }, step: scale }; }
+    catch { picture.dots = null; }
+    return picture.dots;
+  };
+  // Whether what a place is on is dark, from the dots just outside it.
+  const onDark = (id, [x, y, w, h], line = 0.45) => { const dots = dotsOf(id); if (!dots) return false; const seen = []; for (let step = 0; step <= 12; step += 1) seen.push(light(dots.at(x + w * step / 12, y - 2)), light(dots.at(x + w * step / 12, y + h + 2))); return seen.sort((a, b) => a - b)[13] < line; };
+  const jumps = (dots, x1, y1, x2, y2) => { let count = 0, last = null; const long = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)), steps = Math.max(1, Math.round(long / dots.step)); for (let step = 0; step <= steps; step += 1) { const dot = dots.at(x1 + (x2 - x1) * step / steps, y1 + (y2 - y1) * step / steps); if (last && Math.max(...dot.map((part, index) => Math.abs(part - last[index]))) > 26) count += 1; last = dot; } return count; };
+  // `to` puts a place on the picture where it is on the layer: left, top and how much larger.
+  const paintMark = (over, { pair, side, mark, to: [x, y, zoom] }) => {
+    const layer = over.appendChild(make("g", { class: "mark", "data-as": mark.as }));
+    const [l, t, w, h] = [(mark.at[0] - x) * zoom, (mark.at[1] - y) * zoom, mark.at[2] * zoom, mark.at[3] * zoom], went = side === "before" || mark.as === "was", dark = onDark(side === "before" ? pair.before : pair.after, mark.at), name = went ? "removed" : "added", ink = dark ? (went ? "#ffc9c9" : "#7ff0dc") : "var(--" + name + ")", tint = "color-mix(in srgb, " + ink + " " + (dark ? 24 : went ? 13 : 14) + "%, transparent)";
+    if (mark.as === "space") {
+      layer.append(make("rect", { x: l, y: t, width: w, height: h, fill: dark ? "#fff" : "var(--shape)", "fill-opacity": dark ? 0.32 : 0.24 }));
+      if (h >= 10 && w >= mark.says.length * 7) { const words = make("text", { x: l + w / 2, y: t + h / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: dark ? "#fff" : "var(--shape-ink)" }); if (h < 12) words.style.fontSize = "9px"; words.textContent = mark.says; layer.append(words); } return;
+    }
+    if (mark.as === "words") {
+      const up = h * 0.22, down = h * 0.24, box = { x: l - 2 * zoom, y: t - up, width: w + 4 * zoom, height: h + up + down }, thick = Math.max(1, Math.min(2.5, 1.3 * zoom));
+      layer.append(make("rect", { ...box, rx: 2 * zoom, fill: tint }), make("rect", { x: box.x, y: went ? t + h * 0.52 - thick / 2 : box.y + box.height - thick, width: box.width, height: thick, fill: ink })); return;
+    }
+    // A thing gets the shape it has, a little larger all round. Without one it gets soft corners.
+    const own = mark.round > 0, out = (own ? 3 : 5) * Math.min(1.4, zoom), radius = own ? mark.round * zoom + out : Math.min(8, (h + out * 2) / 2);
+    if (mark.as === "was" && mark.from) {
+      const { picture, width } = versions.get(pair.before), id = "was" + (paintMark.count = (paintMark.count || 0) + 1), clip = make("clipPath", { id }); clip.append(make("rect", { x: l, y: t, width: w, height: h, rx: mark.round * zoom }));
+      layer.append(clip, make("image", { href: picture.src, x: l - mark.from[0] * zoom, y: t - mark.from[1] * zoom, width: width * zoom, height: picture.height * zoom, opacity: 0.6, "clip-path": "url(#" + id + ")", preserveAspectRatio: "none" }));
+    }
+    layer.append(make("rect", { x: l - out, y: t - out, width: w + out * 2, height: h + out * 2, rx: radius, fill: tint }));
+  };
+  // What there is to draw on one side for one change. `box` asks for every place, also where only a colour changed.
+  const marksFor = (pair, change, side, { words, space, all: every }) => {
+    const own = change.marks ? change.marks[side] : [], drawn = own.filter((mark) => (mark.as === "space" ? space : words)); if (drawn.length || !every) return drawn;
+    if (own.length) return own; if (change.kind === "new" && side === "before") return []; return [{ as: "thing", at: side === "before" ? change.then : change.now, round: change.round }];
+  };
+  const markPicture = (view) => {
+    const { pair, side, box, scale } = view, wants = view.node.getAttribute("box"), given = versions.get(pair.after).given; let every = wants !== null ? given : [];
+    if (wants) { const picked = query(view.node, view.frame.contentWindow.document, wants); if (!picked) return; if (!picked.length) { problems.push(tagOf(view.node) + " boxes “" + wants + "”, which matches nothing in " + view.of + "."); return; } every = given.filter((change) => picked.includes(nodeOf(pair, pair.byNumber.get(change.n), side))); }
+    const old = view.shell.querySelector(".marks"); if (old) old.remove(); const layer = make("svg", { class: "marks" + (wants !== null ? " boxes" : ""), "aria-hidden": "true" });
+    for (const change of given) for (const mark of marksFor(pair, change, side, { words: view.marks.includes("words"), space: view.marks.includes("space"), all: every.includes(change) || (view.unreached || []).includes(change.n) })) { const [x, y, w, h] = mark.at; if (x < box.x + box.width && x + w > box.x && y < box.y + box.height && y + h > box.y) paintMark(layer, { pair, side, mark, to: [box.x, box.y, scale] }); }
+    if (layer.childNodes.length) view.shell.append(layer);
+  };
+
   // ---- views
   const views = [];
   // All at once: a page can hold many. They keep the order they are written in.
@@ -266,19 +317,18 @@
     show(frame, box, scale);
     const view = { node, id: node.id, of: which.of, side, pair, frame, shell, scale, box, marks: marks.includes("none") ? [] : marks, dots: [] }; node.view = view;
     if (pair && !pair.given && !together && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
-    if (pair && view.marks.includes("space")) markSpace(view);
+    if (pair && pair.given) { for (const change of versions.get(pair.after).given) { const about = pair.byNumber.get(change.n); if (inView(view, about) && marksFor(pair, change, side, { words: view.marks.includes("words"), space: view.marks.includes("space") }).some((mark) => mark.as !== "space")) tell(pair, change.n, true); } }
+    else if (pair && view.marks.includes("space")) markSpace(view);
   };
   // A box round the spot, for somebody who has to find it: everything that changed, or what `box` picks out.
   const markBoxes = (view) => {
-    const wants = view.node.getAttribute("box"), { pair, box, scale } = view; if (wants === null || !pair) return;
+    const wants = view.node.getAttribute("box"), { pair, box, scale } = view; if (!pair) return; if (pair.given) { markPicture(view); return; } if (wants === null) return;
     const inner = view.frame.contentWindow.document; let picked = [];
     if (wants) { picked = query(view.node, inner, wants); if (!picked) return; if (!picked.length) { problems.push(tagOf(view.node) + " boxes “" + wants + "”, which matches nothing in " + view.of + "."); return; } }
     else {
       const area = (node) => { const at = node.getBoundingClientRect(); return at.width * at.height; };
       picked = [...new Set(pair.changes.filter((change) => !change.consequence).map((change) => nodeOf(pair, change, view.side)).filter((node) => node && node.isConnected))]; const small = picked.filter((node) => area(node) < box.width * box.height * 0.6); if (small.length) picked = small; picked = picked.filter((node) => !picked.some((other) => other !== node && other.contains(node)));
     }
-    // On the before there is nothing yet where something new goes.
-    if (pair.given && view.side === "before") { const fresh = versions.get(pair.after).given.filter((one) => one.kind === "new").map((one) => nodeOf(pair, pair.byNumber.get(one.n), "before")); picked = picked.filter((node) => !fresh.includes(node)); }
     const old = view.shell.querySelector(".boxes"); if (old) old.remove(); const layer = make("svg", { class: "marks boxes", "aria-hidden": "true" }), [wide, high] = [box.width * scale, box.height * scale];
     for (const node of picked) {
       const at = node.getBoundingClientRect(); if (at.right <= box.x || at.left >= box.x + box.width || at.bottom <= box.y || at.top >= box.y + box.height || !(at.width || at.height)) continue;
@@ -389,17 +439,59 @@
     // Something new has nothing to show on the before but the place it went into, and that only means something with
     // what stands round it. The same the other way for something gone.
     const only = change.kind === "new" || change.kind === "gone"; if (only) for (const side of sides) { const [x, y, width, height] = side.at, above = Math.max(30, Math.min(60, height * 1.7)), below = Math.max(16, Math.min(40, height * 0.9)), beside = Math.max(12, Math.min(40, width * 0.12)); side.look = [x - beside, y - above, width + beside * 2, height + above + below]; }
-    const [w, h] = [2, 3].map((index) => Math.max(...sides.map((side) => (side.look || side.at)[index]))), stacked = w > h * 2.6, wide = stacked ? room : (room - 1) / 2, tall = only && stacked ? Math.max(56, Math.min(150, wide * h / w)) : stacked ? Math.max(40, Math.min(84, wide * h / w * 1.9)) : Math.max(72, Math.min(116, wide * 0.8)), zoom = only ? Math.min(wide / w, tall / h, 3) : Math.min(wide / (w * 1.3), tall / (h * 1.45), 4);
+    const [w, h] = [2, 3].map((index) => Math.max(...sides.map((side) => (side.look || side.at)[index]))), stacked = w > h * 2.6, wide = stacked ? room : (room - 1) / 2, tall = only && stacked ? Math.max(56, Math.min(150, wide * h / w)) : stacked ? Math.max(40, Math.min(84, wide * h / w * 1.9)) : Math.max(72, Math.min(116, wide * 0.8)), zoom = only ? Math.min(wide / w, tall / h, 3) : Math.min(wide / (w * 1.3), tall / (h * 1.45), 4), read = versions.get(pair.after).given.some((one) => one.marks);
     // Much smaller than it is on the picture beside it, it is no close-up. That one was left out is said in the data.
-    if (least && zoom < least * 0.55) { tooLarge.push(change.name); return null; }
+    if (least && zoom < least * 0.55 && !(change.marks && [...change.marks.before, ...change.marks.after].some((mark) => mark.as === "space" || mark.as === "words"))) { tooLarge.push(change.name); return null; }
+    if (read) return framed(pair, change, sides, { room, stacked, wide, tall, zoom });
     const node = element("div", "window given-window" + (stacked ? " stacked" : "")); node.style.cssText = "display:grid;gap:1px;width:" + room + "px;" + (stacked ? "" : "grid-template-columns:1fr 1fr;") + "background:var(--rule);overflow:hidden";
     for (const side of sides) {
       const [x, y, width, height] = side.look || side.at, pane = element("div"), fit = (middle, seen, whole) => (seen >= whole ? (whole - seen) / 2 : Math.max(0, Math.min(whole - seen, middle - seen / 2))), left = fit(x + width / 2, wide / zoom, side.width), top = fit(y + height / 2, tall / zoom, side.picture.height);
       pane.style.cssText = "position:relative;overflow:hidden;height:" + tall + "px;background:url(\"" + side.picture.src + "\") " + -left * zoom + "px " + -top * zoom + "px / " + side.width * zoom + "px " + side.picture.height * zoom + "px no-repeat";
       const ring = side.side === "after" ? (/gone|moved/.test(change.kind) ? sides[0].at : change.kind === "new" ? side.at : null) : null;
-      if (ring) { const mark = element("div"); mark.style.cssText = "position:absolute;box-sizing:border-box;border:1.5px dashed var(--box,#e4002b);border-radius:5px;left:" + ((ring[0] - left) * zoom - 4) + "px;top:" + ((ring[1] - top) * zoom - 4) + "px;width:" + (ring[2] * zoom + 8) + "px;height:" + (ring[3] * zoom + 8) + "px"; pane.append(mark); }
+      if (ring) { const mark = element("div"); mark.style.cssText = "position:absolute;box-sizing:border-box;border:1.5px dashed " + (onDark(side.id, ring, 0.75) ? "#fff;filter:drop-shadow(0 0 1px rgba(0,0,0,.75))" : "#55555f") + ";border-radius:5px;left:" + ((ring[0] - left) * zoom - 4) + "px;top:" + ((ring[1] - top) * zoom - 4) + "px;width:" + (ring[2] * zoom + 8) + "px;height:" + (ring[3] * zoom + 8) + "px"; pane.append(mark); }
       node.append(pane);
     }
+    return node;
+  };
+  // A close-up of a screenshot. Dots only stretch so far before they blur, so it is enlarged less, and its edges fall
+  // where they cut through nothing if there is such a place near. Where there is none, it fades out.
+  const framed = (pair, change, sides, { room, stacked, wide, tall, zoom }) => {
+    // Space can be as wide as the page. One end of it says it all.
+    if (change.marks && [...change.marks.before, ...change.marks.after].some((mark) => mark.as === "space")) { for (const side of sides) side.at = [side.at[0], side.at[1], Math.min(side.at[2], 170), side.at[3]]; zoom = Math.max(zoom, Math.min(1.3, tall / (Math.max(...sides.map((side) => side.at[3])) + 24))); }
+    // A long sentence would come out tiny. Its close-up goes to where the first changed words are.
+    if (zoom < 0.95 && change.marks) {
+      const first = ["before", "after"].map((side) => change.marks[side].find((mark) => mark.as === "words")), some = first[1] || first[0];
+      if (some) { const span = wide / 1.25, both = first.map((mark) => mark || some), left = Math.min(...both.map((mark) => mark.at[0])), together = Math.max(...both.map((mark) => mark.at[0] + mark.at[2])) - left <= span - 24; sides.forEach((side, index) => { const mark = both[index], from = together ? left : mark.at[0], [x, , w] = side.at; side.at = [Math.max(x, Math.min(from - 12, x + w - span + 12)), mark.at[1], Math.min(w, span - 24), mark.at[3]]; side.look = null; }); zoom = 1.25; }
+    }
+    const last = sides[1], dots = sides.map((side) => dotsOf(side.id)), most = Math.max(1, 1.7 / last.picture.scale), start = Math.min(zoom, most), size = [2, 3].map((index) => Math.max(...sides.map((side) => side.at[index])));
+    // Where the middle of it is, from the thing's own corner. What stands round it can give way, the thing itself can't.
+    const aim = [0, 1].map((index) => { const { at, look } = last; return look ? look[index] + look[index + 2] / 2 - at[index] : size[index] / 2; }), travel = [0, 1].map((index) => (last.look && change.kind === "moved" ? sides.map((side) => side.look[index] - side.at[index]) : [0, 0]));
+    const inside = (value, seen, all) => (seen >= all ? (all - seen) / 2 : Math.max(0, Math.min(all - seen, value))), from = (index, way, value) => sides[index].at[way] + (last.look && change.kind === "moved" ? travel[way][index] - travel[way][1] : 0) + value;
+    const cut = (left, top, seen, deep) => sides.map((side, index) => { const [w, h] = [side.width, side.picture.height], [x, y] = [inside(from(index, 0, left), seen, w), inside(from(index, 1, top), deep, h)], line = (x1, y1, x2, y2) => (dots[index] && (x1 === x2 ? x1 > 1 && x1 < w - 1 : y1 > 1 && y1 < h - 1) ? jumps(dots[index], x1, y1, x2, y2) : 0), [far, low] = [x + seen, y + deep], near = 5 / start;
+      // A border or two running off the edge is no harm: words cut through are.
+      const words = (few, ...lines) => { const most = Math.max(...lines); return most > few ? most : 0; }; return [words(2, line(x, y, x, low), line(x + near, y, x + near, low)), words(2, line(far, y, far, low), line(far - near, y, far - near, low)), words(4, line(x, y, far, y), line(x, y + near, far, y + near)), words(4, line(x, low, far, low), line(x, low - near, far, low - near))]; });
+    let best = null; const spare = 9 / start, reach = [0, 1].map((way) => (change.kind === "moved" ? Math.abs(sides[0].at[way] - sides[1].at[way]) : 0));
+    for (const part of [1, 0.92, 0.84, 0.76]) for (const high of [1, 0.88, 1.12, 0.76, 1.24, 0.64, 0.54]) {
+      const z = start * part, [seen, deep] = [wide / z, Math.round(tall * high) / z]; if (deep < size[1] + reach[1] + spare * 2 && high < 1.24) continue; if (seen < Math.min(size[0] + reach[0] + spare * 2, wide / start)) continue;
+      const [midX, midY] = [aim[0] - seen / 2, aim[1] - deep / 2], [lowX, lowY] = [Math.min(midX, size[0] + spare - seen), Math.min(midY, size[1] + spare - deep)], [highX, highY] = [Math.max(midX, -spare), Math.max(midY, -spare)];
+      const steps = (middle, low, high, by) => { const all = [0]; for (let d = by; d < 400 && (middle - d >= low || middle + d <= high); d += by) { if (middle - d >= low) all.push(-d); if (middle + d <= high) all.push(d); } return all; };
+      for (const sx of change.kind === "moved" ? [0] : steps(midX, lowX, highX, 4)) for (const sy of change.kind === "moved" ? [0] : steps(midY, lowY, highY, 2)) {
+        const off = Math.abs(sx) * 0.5 + Math.abs(sy) + (1 - part) * 50 + Math.abs(1 - high) * 22; if (best && off >= best.cost) continue;
+        const lost = cut(midX + sx, midY + sy, seen, deep), cost = off + lost.flat().reduce((sum, one) => sum + (one ? 26 + Math.min(10, one) : 0), 0); if (!best || cost < best.cost) best = { cost, z, seen, deep, left: midX + sx, top: midY + sy, lost };
+      }
+    }
+    if (!best) { const [seen, deep] = [wide / start, tall / start]; best = { z: start, seen, deep, left: aim[0] - seen / 2, top: aim[1] - deep / 2, lost: [[0, 0, 0, 0], [0, 0, 0, 0]] }; }
+    const { z, seen, deep } = best, high = Math.round(deep * z), node = element("div", "window given-window" + (stacked ? " stacked" : "")); node.style.cssText = "display:grid;gap:1px;width:" + room + "px;" + (stacked ? "" : "grid-template-columns:1fr 1fr;") + "background:var(--rule);overflow:hidden";
+    sides.forEach((side, index) => {
+      const left = inside(from(index, 0, best.left), seen, side.width), top = inside(from(index, 1, best.top), deep, side.picture.height), pane = element("div"), ground = "rgb(" + (dots[index] ? dots[index].at(...[Math.max(2, left + 3), Math.max(2, top + 3)]) : [255, 255, 255]).join(",") + ")";
+      pane.style.cssText = "position:relative;overflow:hidden;height:" + high + "px;background:" + ground + " url(\"" + side.picture.src + "\") " + -left * z + "px " + -top * z + "px / " + side.width * z + "px " + side.picture.height * z + "px no-repeat";
+      const layer = make("svg", { class: "marks", "aria-hidden": "true" }); for (const one of versions.get(pair.after).given) for (const mark of marksFor(pair, one, side.side, { words: true, space: true })) if (mark.as !== "was") paintMark(layer, { pair, side: side.side, mark, to: [left, top, z] });
+      // Where it was: a thin broken line, of the shape it had.
+      if (side.side === "after" && /gone|moved/.test(change.kind)) { const spot = change.kind === "gone" ? change.now : change.then, round = change.round || (change.marks && change.marks.before[0] ? change.marks.before[0].round : 0); layer.append(make("rect", { x: (spot[0] - left) * z - 1, y: (spot[1] - top) * z - 1, width: spot[2] * z + 2, height: spot[3] * z + 2, rx: round ? round * z + 1 : 4, fill: "none", stroke: onDark(side.id, spot) ? "#fff" : "var(--dot)", "stroke-width": 1.25, "stroke-dasharray": "3 3" })); }
+      if (layer.childNodes.length) pane.append(layer);
+      ["right", "left", "bottom", "top"].forEach((way, edge) => { if (!best.lost[index][edge] || !dots[index]) return; const along = new Map(); for (let step = 0; step <= 40; step += 1) { const dot = "rgb(" + dots[index].at(edge < 2 ? left + (edge ? seen - 1 : 1) : left + seen * step / 40, edge < 2 ? top + deep * step / 40 : top + (edge === 3 ? deep - 1 : 1)).join(",") + ")"; along.set(dot, (along.get(dot) || 0) + 1); } const ground = [...along].sort((a, b) => b[1] - a[1])[0][0]; const fade = element("div"), across = edge < 2; fade.style.cssText = "position:absolute;" + (across ? "top:0;bottom:0;width:22px;" + (edge ? "right:0" : "left:0") : "left:0;right:0;height:14px;" + (edge === 3 ? "bottom:0" : "top:0")) + ";background:linear-gradient(to " + way + "," + ground + "," + ground.replace("rgb", "rgba").replace(")", ",0)") + ")"; pane.append(fade); });
+      node.append(pane);
+    });
     return node;
   };
   const besideText = [], enlarge = (view, note, n, node, always, want) => {
@@ -515,8 +607,10 @@
         const y = level ? at.top + Math.max(3, Math.min(tall - 3, offset)) : side === "under" ? at.bottom : at.top, seen = y > at.shell.top + 4 && y < at.shell.bottom - 4; if (!seen && level) return;
         const row = inner.top + (y - at.top) / view.scale, middle = inner.left + inner.width / 2, x = item.x === undefined ? middle : Math.max(inner.left + 4, Math.min(inner.right - 4, inner.left + (item.x - at.left) / view.scale));
         const open = level ? clearWay(own, record(node), view.side, "x", view.scale, side === "right" ? inner.right : inner.left, row, side === "right" ? 1e6 : -1e6, row) : clearWay(own, record(node), view.side, "x", view.scale, x, side === "under" ? inner.bottom : inner.top, x, side === "under" ? 1e6 : -1e6);
-        const near = level ? Math.min(9, ...view.dots.filter((dot) => dot.side === side).map((dot) => Math.abs(dot.y - y))) : 9, cost = (9 - near) * 12 + index + order * 3 + (open ? 0 : 60);
-        if (!best || cost < best.cost) best = { cost, open, side, y, at, x: at.left + (x - inner.left) * view.scale };
+        // On a picture the page only knows the dots, so the way out is clear when nothing much is drawn along it.
+        const given = open && view.pair && view.pair.given && versions.get(view.pair.after).given.some((one) => one.marks) && dotsOf(view.of), blocked = given && level && jumps(given, side === "right" ? inner.right + 7 : inner.left - 7, row, side === "right" ? view.box.x + view.box.width : view.box.x, row) > 4;
+        const near = level ? Math.min(9, ...view.dots.filter((dot) => dot.side === side).map((dot) => Math.abs(dot.y - y))) : 9, cost = (9 - near) * 12 + index + order * 3 + (open && !blocked ? 0 : 60);
+        if (!best || cost < best.cost) best = { cost, open: open && !blocked, side, y, at, x: at.left + (x - inner.left) * view.scale };
       });
     });
     if (best && (side === "right" || side === "left")) view.dots.push(best); return best;
@@ -531,6 +625,8 @@
     let free = 0; for (const block of blocks) { let y = Math.max(free, block.at); for (const item of block.items) { Object.assign(item.node.style, { position: "absolute", left: 0, right: 0, top: y + "px", margin: 0 }); y += item.tall + SPACE; } free = y; }
     column.style.minHeight = free - SPACE + "px";
   }
+  // Where no clean line gets to a spot on a picture, the spot is marked, so it can still be found.
+  for (const view of views) if (view.pair && view.pair.given) { const lost = callouts.filter((item) => item.view === view && item.start && !item.start.open).map((item) => view.pair.changes.find((change) => nodeOf(view.pair, change, view.side) === item.about)).filter(Boolean); if (lost.length && versions.get(view.pair.after).given.some((one) => one.marks)) { view.unreached = lost.map((change) => change.n); markPicture(view); } }
   // ---- the lines
   const svg = make("svg", { class: "page-lines", "aria-hidden": "true" }); document.body.append(svg); let missing = 0, unlined = 0;
   const groups = new Map(); for (const item of callouts) { const key = item.column || item.node; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
