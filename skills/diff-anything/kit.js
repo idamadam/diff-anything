@@ -3769,7 +3769,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // Nothing behind it has a colour: it is on the white of the page.
     const x = lit(ink.slice(0, 3)); return 1.05 / (x + 0.05);
   };
-  const RANK = { sideways: 1, cut: 1, covers: 1, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, lines: 4, rows: 5, taller: 6 };
+  const RANK = { sideways: 1, cut: 1, covers: 1, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, uneven: 2.8, lines: 4, rows: 5, taller: 6 };
   // Which element is which on the two sides. A change of style leaves the markup alone, and then things pair up by
   // their place in it. Else the engine matches them.
   const pairUp = (pair) => {
@@ -3810,6 +3810,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // The component over something it did not touch before.
     const leaves = pairs.filter(([was, now]) => ownText(now) && VISIBLE(now) && VISIBLE(was));
     for (const part of parts) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const [oldLeaf, leaf] of leaves) if (!part.contains(leaf) && !leaf.contains(part) && meet(part, leaf) && !meet(was, oldLeaf)) { add("covers", part, { name: words(part), other: words(leaf) }); break; } }
+    // A box beside it, a field say, that was as tall as it and no longer is.
+    const boxed = (node) => { const style = node.ownerDocument.defaultView.getComputedStyle(node); return parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderBottomWidth) > 0; }, tall = (node) => node.getBoundingClientRect().height;
+    for (const part of component ? parts : []) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const beside of part.parentElement.children) { const old = was_of.get(beside); if (parts.has(beside) || !old || old.parentElement !== was.parentElement || !VISIBLE(beside) || !VISIBLE(old) || !boxed(beside) || !level(was, old) || !level(part, beside) || Math.abs(tall(was) - tall(old)) > 0.6) continue; const by = Math.round(tall(part) - tall(beside)); if (Math.abs(by) >= 2) add("uneven", beside, { name: words(beside), by }); } }
     // Alike things in a row that grew, and how many of them still show.
     const done = new Map();
     for (const [was, now] of pairs) {
@@ -3831,6 +3834,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       covers: (list) => [called(list), [row("Covers", "nothing", "“" + list[0].other + "”")]], faint: (list) => [called(list), [row("Contrast", list[0].from.toFixed(1), list[0].to.toFixed(1))]],
       wraps: (list) => [called(list), [row("Lines", list[0].m, list[0].n)]], drops: (list) => [called(list), [row("Sits", "beside", "under"), ]],
       fewer: (list) => ["Each row", [row("Height", list[0].m, list[0].n), row("Rows in view", list[0].x, list[0].y)]], kept: (list) => [called(list), [only("Same as before")]],
+      uneven: (list) => [called(list), [row("Height", "same as the " + (noun || "one beside it"), Math.abs(list[0].by) + (list[0].by > 0 ? " shorter" : " taller"))]],
       lines: (list) => [called(list), [row("Lines", list[0].m, list[0].n)]], rows: (list) => ["Each row", [row("Height", list[0].m, list[0].n)]], taller: (list) => ["Whole page", [row("Height", list[0].m, list[0].n)]],
     };
     return [...found].map(([kind, list]) => ({ kind, needsALook: RANK[kind] <= 3, rank: RANK[kind], name: callout[kind](list)[0], rows: callout[kind](list)[1], ...(kind === "cut" ? { by: Math.max(...list.map((item) => item.by)) } : {}), about: list.filter((item) => item.now).map(({ was, now }) => ({ was, now })) })).sort((a, b) => a.rank - b.rank);

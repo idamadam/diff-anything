@@ -154,6 +154,7 @@ type".
 | `wraps` | Its words take more lines |
 | `fewer` | Rows grew, and fewer show in a box that clips or scrolls |
 | `drops` | Something beside it moved to a line of its own |
+| `uneven` | A box beside it, such as a field, was as tall as it and no longer is |
 | `kept` | It is the component and nothing about it changed: a local style wins |
 
 `kept` is a question, not a fault: ask whether it was meant to stay. `cut`
