@@ -440,7 +440,7 @@
     if (pair && change) { const line = all(".note-row.copy", made)[0]; if (line) line.replaceChildren(wordsOf(pair, change)); }
     if (words.length) { const say = element("div", "note-say"); say.append(...words); made.append(say); }
     if (pair && pair.given && change) { all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!words.length && note.say) made.append(element("div", "note-say", note.say)); }
-    if (change) { for (const n of note.changes) for (const row of rows) tell(pair, n, row.text ? "Text" : row.property); if (!byHand.has(view)) byHand.set(view, new Set()); for (const one of note.of ? note.of.filter((one) => one.changes.length === 1) : [note]) byHand.get(view).add(one); if (note.kind !== "changed") tell(pair, change.n, true); if (node.hasAttribute("closeup")) enlarge(view, none ? { ...full, rows: note.rows } : full, change.n, made, true, none ? null : want); }
+    if (change) { view.byHand = view.byHand || new Set(); for (const n of note.changes) for (const row of rows) { tell(pair, n, row.text ? "Text" : row.property); view.byHand.add(n + "|" + tidy(row.property)); } if (!byHand.has(view)) byHand.set(view, new Set()); for (const one of note.of ? note.of.filter((one) => one.changes.length === 1) : [note]) byHand.get(view).add(one); if (note.kind !== "changed") tell(pair, change.n, true); if (node.hasAttribute("closeup")) enlarge(view, none ? { ...full, rows: note.rows } : full, change.n, made, true, none ? null : want); }
     else if (node.hasAttribute("closeup")) fail(node, "has nothing to enlarge: what it is about did not change.");
   }
   const components = all("diff-callouts[component]").map((node) => node.getAttribute("component"));
@@ -465,7 +465,7 @@
       if ((note.reworded || note.silent) && view.marks.includes("words")) return false;
       return note.changes.some((n) => { const change = pair.byNumber.get(n); return change && inView(view, change) && allowed(nodeOf(pair, change, view.side)); });
     });
-    for (const note of pair.given || node.getAttribute("closeups") === "all" ? free : pair.result.gather(free)) {
+    for (const note of pair.given || node.getAttribute("closeups") === "all" ? free : pair.result.gather(free, (n, property) => (view.byHand || new Set()).has(n + "|" + tidy(property)))) {
       const seen = note.changes.map((n) => pair.byNumber.get(n)).filter((change) => change && inView(view, change) && allowed(nodeOf(pair, change, view.side))); if (!seen.length) continue;
       const made = element("diff-callout"); node.append(made); const inside = place(made, view, node, nodeOf(pair, seen[0], view.side), note, { others: seen.map((change) => nodeOf(pair, change, view.side)) }); copyRows(pair, inside, note);
       if (pair.given) all(".note-detail > span:not(.note-rows)", inside).forEach((one) => one.remove());

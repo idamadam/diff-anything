@@ -161,19 +161,22 @@
     // A restyle touches everything, and a callout for every value is a wall of them. So where there would be more than
     // a dozen, what was measured is told by the thing it is on, as a person would go down the page: the title, the
     // picture, the row of days, the button. Every value is still there, and what holds all over is said once.
-    const gather = (notes) => {
+    // Where somebody wrote notes of their own they have grouped it already, and it stays as they left it. `told` says
+    // whether a value of a change is in a callout written by hand.
+    const gather = (notes, told = () => false) => {
+      if (notes.some((note) => note.written)) return notes;
       const plain = (name) => String(name || "").toLowerCase().replace(/colour/g, "color").trim();
       const loose = notes.filter((note) => !note.written && !note.silent && note.kind === "changed" && note.calm && note.calm.lead !== "Redrawn" && note.rows.some((row) => !row.text && row.before !== undefined && row.after !== undefined)
         && !note.rows.some((row) => /^Moved/.test(row.property || "")) && !note.changes.some((n) => { const change = byNumber.get(n); return !change || change.kind === "state" || change.replaced; }));
       if (notes.filter((note) => !note.silent).length <= 12 || loose.length < 6) return notes;
       const facts = new Map();
       for (const note of loose) for (const n of note.changes) {
-        const change = byNumber.get(n), own = recorded.after.elements.get(change.afterId), said = note.rows.filter((row) => !row.text).flatMap((row, at) => [plain(row.property), plain(note.calm.phrases[at]), plain(note.title)]).filter(Boolean);
+        const change = byNumber.get(n), own = recorded.after.elements.get(change.afterId);
         if (!own) return notes;
         for (let detail of change.details) { if (detail.property === "Text") continue;
           // One that reads as words and not as two values, such as a shadow, keeps the words it had.
           const worded = note.rows.find((row) => !row.text && row.before === undefined && plain(row.property).startsWith(plain(detail.property))); if (worded) detail = worded;
-          if ((notes.some((other) => other.written) && !said.includes(plain(detail.property)) && !said.includes(plain(detail.property + " " + (detail.side || ""))))) continue; if (!facts.has(own)) facts.set(own, { own, n, details: new Set() }); facts.get(own).details.add(detail); }
+          if (told(n, detail.property)) continue; if (!facts.has(own)) facts.set(own, { own, n, details: new Set() }); facts.get(own).details.add(detail); }
       }
       if (!facts.size) return notes;
       // The blocks of the page: what is directly inside whatever holds it all, and one level further in while that gives too few.

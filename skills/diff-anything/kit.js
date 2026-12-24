@@ -2805,19 +2805,22 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // A restyle touches everything, and a callout for every value is a wall of them. So where there would be more than
     // a dozen, what was measured is told by the thing it is on, as a person would go down the page: the title, the
     // picture, the row of days, the button. Every value is still there, and what holds all over is said once.
-    const gather = (notes) => {
+    // Where somebody wrote notes of their own they have grouped it already, and it stays as they left it. `told` says
+    // whether a value of a change is in a callout written by hand.
+    const gather = (notes, told = () => false) => {
+      if (notes.some((note) => note.written)) return notes;
       const plain = (name) => String(name || "").toLowerCase().replace(/colour/g, "color").trim();
       const loose = notes.filter((note) => !note.written && !note.silent && note.kind === "changed" && note.calm && note.calm.lead !== "Redrawn" && note.rows.some((row) => !row.text && row.before !== undefined && row.after !== undefined)
         && !note.rows.some((row) => /^Moved/.test(row.property || "")) && !note.changes.some((n) => { const change = byNumber.get(n); return !change || change.kind === "state" || change.replaced; }));
       if (notes.filter((note) => !note.silent).length <= 12 || loose.length < 6) return notes;
       const facts = new Map();
       for (const note of loose) for (const n of note.changes) {
-        const change = byNumber.get(n), own = recorded.after.elements.get(change.afterId), said = note.rows.filter((row) => !row.text).flatMap((row, at) => [plain(row.property), plain(note.calm.phrases[at]), plain(note.title)]).filter(Boolean);
+        const change = byNumber.get(n), own = recorded.after.elements.get(change.afterId);
         if (!own) return notes;
         for (let detail of change.details) { if (detail.property === "Text") continue;
           // One that reads as words and not as two values, such as a shadow, keeps the words it had.
           const worded = note.rows.find((row) => !row.text && row.before === undefined && plain(row.property).startsWith(plain(detail.property))); if (worded) detail = worded;
-          if ((notes.some((other) => other.written) && !said.includes(plain(detail.property)) && !said.includes(plain(detail.property + " " + (detail.side || ""))))) continue; if (!facts.has(own)) facts.set(own, { own, n, details: new Set() }); facts.get(own).details.add(detail); }
+          if (told(n, detail.property)) continue; if (!facts.has(own)) facts.set(own, { own, n, details: new Set() }); facts.get(own).details.add(detail); }
       }
       if (!facts.size) return notes;
       // The blocks of the page: what is directly inside whatever holds it all, and one level further in while that gives too few.
@@ -4256,7 +4259,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     if (pair && change) { const line = all(".note-row.copy", made)[0]; if (line) line.replaceChildren(wordsOf(pair, change)); }
     if (words.length) { const say = element("div", "note-say"); say.append(...words); made.append(say); }
     if (pair && pair.given && change) { all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!words.length && note.say) made.append(element("div", "note-say", note.say)); }
-    if (change) { for (const n of note.changes) for (const row of rows) tell(pair, n, row.text ? "Text" : row.property); if (!byHand.has(view)) byHand.set(view, new Set()); for (const one of note.of ? note.of.filter((one) => one.changes.length === 1) : [note]) byHand.get(view).add(one); if (note.kind !== "changed") tell(pair, change.n, true); if (node.hasAttribute("closeup")) enlarge(view, none ? { ...full, rows: note.rows } : full, change.n, made, true, none ? null : want); }
+    if (change) { view.byHand = view.byHand || new Set(); for (const n of note.changes) for (const row of rows) { tell(pair, n, row.text ? "Text" : row.property); view.byHand.add(n + "|" + tidy(row.property)); } if (!byHand.has(view)) byHand.set(view, new Set()); for (const one of note.of ? note.of.filter((one) => one.changes.length === 1) : [note]) byHand.get(view).add(one); if (note.kind !== "changed") tell(pair, change.n, true); if (node.hasAttribute("closeup")) enlarge(view, none ? { ...full, rows: note.rows } : full, change.n, made, true, none ? null : want); }
     else if (node.hasAttribute("closeup")) fail(node, "has nothing to enlarge: what it is about did not change.");
   }
   const components = all("diff-callouts[component]").map((node) => node.getAttribute("component"));
@@ -4281,7 +4284,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       if ((note.reworded || note.silent) && view.marks.includes("words")) return false;
       return note.changes.some((n) => { const change = pair.byNumber.get(n); return change && inView(view, change) && allowed(nodeOf(pair, change, view.side)); });
     });
-    for (const note of pair.given || node.getAttribute("closeups") === "all" ? free : pair.result.gather(free)) {
+    for (const note of pair.given || node.getAttribute("closeups") === "all" ? free : pair.result.gather(free, (n, property) => (view.byHand || new Set()).has(n + "|" + tidy(property)))) {
       const seen = note.changes.map((n) => pair.byNumber.get(n)).filter((change) => change && inView(view, change) && allowed(nodeOf(pair, change, view.side))); if (!seen.length) continue;
       const made = element("diff-callout"); node.append(made); const inside = place(made, view, node, nodeOf(pair, seen[0], view.side), note, { others: seen.map((change) => nodeOf(pair, change, view.side)) }); copyRows(pair, inside, note);
       if (pair.given) all(".note-detail > span:not(.note-rows)", inside).forEach((one) => one.remove());
