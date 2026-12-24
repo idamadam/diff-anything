@@ -336,5 +336,29 @@
    3,
    4
   ]
+ },
+ {
+  "name": "watering",
+  "about": "A plant list with roomier rows, and a long value beside a close-up",
+  "width": 360,
+  "before": "watering-before.html",
+  "after": "watering-after.html",
+  "notes": "watering-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen"
+  ]
+ },
+ {
+  "name": "ticket",
+  "about": "A boarding pass, with words changed on orange",
+  "width": 480,
+  "before": "ticket-before.html",
+  "after": "ticket-after.html",
+  "notes": "ticket-notes.json",
+  "options": [
+   "--close-ups",
+   "chosen"
+  ]
  }
 ]

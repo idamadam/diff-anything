@@ -84,6 +84,10 @@ PASTE THE AFTER HTML HERE
   /* A colour is its swatch. Its code is said only where two swatches look alike, and is always in the data. */
   .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }
   .note-row[data-close] .hex { display: inline; }
+  /* A long value wraps instead of running under the close-up. */
+  .with-window .note-row { flex-wrap: wrap; white-space: normal; }
+  .with-window .note-row > .prop { flex: 0 1 auto; }
+  .with-window .note-row > .pair { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; }
   /* Beside a close-up the two colours can be seen for themselves. */
   .with-window .note-row[data-close] .hex { display: none; }
   /* Above and below a wide piece a callout is narrow: a value's name takes only the room it needs and a row may wrap. */
@@ -1010,7 +1014,9 @@ PASTE THE AFTER HTML HERE
       // A few pixels too long is shown whole, a little smaller.
       const most = stacked ? (wide + 10 <= 176 ? 176 : 140) : 76, whole = wide + 10 <= most;
       size = { width: Math.min(most, Math.max(wide + 10, stacked ? 90 : 20)) };
-      size.height = Math.min(Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)), stacked ? 48 : 70);
+      // Bare words have other lines close above and below: the window stops short of them.
+      const solid = focus.every((box) => box.solid);
+      size.height = Math.min(solid ? Math.max(tall + 10, size.width * (stacked ? 0.2 : 0.7)) : tall + 4, stacked ? 48 : 70);
       // Where the first words that changed are on each side: the first line of marks.
       const marked = focus.map((box, index) => {
         if (!reworded) return null;
@@ -1027,7 +1033,7 @@ PASTE THE AFTER HTML HERE
         return range.getBoundingClientRect().height > line * 1.8;
       });
       if (lines) size.height = line + 6;
-      const low = tall + 10 <= size.height + 0.5;
+      const low = tall + (solid ? 10 : 4) <= size.height + 0.5;
       at = focus.map((box, index) => {
         // Too long to show whole: the part with the words on it.
         // Bare words start level with each other. A thing with a surface sits in the middle.

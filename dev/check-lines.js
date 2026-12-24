@@ -42,6 +42,14 @@
     for (const node of document.querySelectorAll("figcaption, .note, header")) wordsIn(node, same, own, "page");
     for (const node of document.querySelectorAll(".window")) own.push({ ...same(node.getBoundingClientRect()), text: "a close-up", tag: "page" });
 
+    // Words that run under the close-up beside them.
+    const covered = [];
+    for (const note of document.querySelectorAll(".with-window")) {
+      const cover = note.querySelector(".window"); if (!cover) continue;
+      const box = cover.getBoundingClientRect(), mine = []; wordsIn(note.querySelector(".note-text"), same, mine, "page");
+      for (const word of mine) if (word.right > box.left + 1 && word.left < box.right && word.bottom > box.top && word.top < box.bottom) covered.push(word.text);
+    }
+
     const lines = [...svg.querySelectorAll("path")].map((path, index) => {
       const points = []; let at = [0, 0];
       for (const [, letter, rest] of path.getAttribute("d").matchAll(/([MLHV])([^MLHV]*)/g)) {
@@ -63,6 +71,7 @@
     const once = new Set();
     const add = (kind, what) => { const key = kind + "|" + what; if (!once.has(key)) { once.add(key); found.push(kind + ": " + what); } };
 
+    for (const text of covered) add("under", "“" + text + "” runs under its close-up");
     for (const line of lines) {
       for (const word of design) if (line.samples.some((point) => near(point, word, 3))) add("words", "line " + line.n + " by “" + word.text + "” (" + word.tag + ")");
       for (const word of own) if (line.samples.some((point) => near(point, word, 2))) add("words", "line " + line.n + " by “" + word.text + "” (page)");
