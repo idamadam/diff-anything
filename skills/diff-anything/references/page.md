@@ -51,9 +51,6 @@ Shows a version, compared and marked.
   it was, and what came stands right after it. Things that were removed go back
   in their place, struck. For the later version, of HTML. It shows words, not
   sizes or colours: say those beside it.
-- `box` draws a box round everything that changed, `box=".price, .total"` round
-  what you pick. Its colour is `--box` in your styles. On a picture it takes the
-  names in the file, `box="The arm"`, and is a tint in the shape of the thing.
 - `width` is how wide it is drawn. It is scaled, not laid out again.
 - `crop=".price"` shows that part, with `pad` pixels round it. Give both sides
   the same crop and they come out the same size. Add `alone` to hide everything

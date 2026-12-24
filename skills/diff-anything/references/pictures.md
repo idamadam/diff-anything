@@ -39,19 +39,16 @@ where it went in. Something so large that a close-up would only shrink it gets n
 `closeUpsNotShown` in the data says which.
 
 For somebody who has to find each spot, crop both sides to it by its name, with as
-much round it as you like, and add `box`. It tints the place, in the shape of the
-thing. As many as you want, anywhere on the page, with your own words between:
+much round it as you like. As many as you want, anywhere on the page, with your
+own words between:
 
 ```html
-<diff-view of="was" crop="The Show sections switch" pad="70" width="300" box></diff-view>
-<diff-view of="now" crop="The Show sections switch" pad="70" width="300" box></diff-view>
-<diff-view of="now" width="460" box></diff-view>
+<diff-view of="was" crop="The Show sections switch" pad="70" width="300"></diff-view>
+<diff-view of="now" crop="The Show sections switch" pad="70" width="300"></diff-view>
 ```
 
-The last is the whole picture with every place in the file tinted.
-`box="The arm"` picks one. To show an area that is not in the file, crop to it:
-`crop="620, 90, 180, 80"`, left, top, width and height in the picture's pixels. If a tint is too tight, make its place larger in the
-file.
+To show an area that is not in the file, crop to it: `crop="620, 90, 180, 80"`,
+left, top, width and height in the picture's pixels.
 
 If something gone would now be somewhere else, because the rest shifted, give
 `whereAfter` too, with `"kind": "gone"`.
@@ -83,7 +80,7 @@ The page then marks a screenshot with the same few marks HTML gets:
 | A new colour, a move | Nothing on the picture. The callout says it |
 
 `marks="none"` leaves the picture clean. A list you wrote yourself has no marks:
-use `box` on it.
+callouts point at its places.
 
 - Use the original files. Squashed copies, such as JPEGs from a chat app, hide
   small changes and make up others. `warnings` in the file says when they look

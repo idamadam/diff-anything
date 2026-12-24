@@ -110,7 +110,7 @@ The skill comes with a page to start from for each of these. Your agent can use 
 | Choose between directions | A version and a view for each, and a table of values |
 | See what a component change broke | A before and after version of every place it's used, with callouts on what broke |
 | Explain a change in writing | Values inside your sentences, and a close-up where words aren't enough |
-| Tell someone who wasn't there | One view with old and new together, or a box round the spot |
+| Tell someone who wasn't there | One view with old and new together, or close in on the spot |
 
 ### Choose between directions
 

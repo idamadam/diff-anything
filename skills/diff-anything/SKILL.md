@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Diff anything
@@ -28,7 +28,7 @@ Use it to:
   two versions as data, with exact values.
 
 - **Tell someone else what changed.** One copy with the old and the new together,
-  or a box round the spot, for a person who has to act on it. Start from
+  or close in on the spot, for a person who has to act on it. Start from
   `cases/tell-someone.html`.
 - **Choose between designs.** Two or more directions beside what there is now.
 - **See where a component change lands.** Change a button or a token, and find
@@ -124,7 +124,7 @@ it means and how the page looks is yours. They are six tags in ordinary HTML:
 | Tag | What it is |
 | --- | --- |
 | `<diff-version>` | The thing at one moment. As many as you like. |
-| `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. `marks="together"` shows old and new on one copy, `box` draws a box round what changed. |
+| `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. `marks="together"` shows old and new on one copy. |
 | `<diff-callouts>` | Everything measured on a view, each joined to its place by a line. |
 | `<diff-callout>` | One of those, with a name and words of your own. |
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
@@ -154,9 +154,8 @@ phone. Then tell the person you are working with what you left out.
 
 - **They have the old one:** `<diff-view of="now" marks="together">` shows one
   copy with the old struck and the new beside it, so they can fix their own.
-- **They have to find it:** `<diff-view of="now" box>` draws a box round
-  everything that changed, `box=".price"` round what you pick. On a picture it
-  is a tint in the shape of the thing.
+- **They have to find it:** show both sides close in on it, `crop=".price" pad="60"`,
+  in the order they will come to it. It works on pictures too.
 - **They need what it means, not the words:** `<diff-value>` in a sentence, or
   your own words.
 

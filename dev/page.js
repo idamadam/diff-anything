@@ -22,7 +22,7 @@
   const tagOf = (node) => "<" + node.tagName.toLowerCase() + [...node.attributes].filter(({ name }) => name !== "style").map(({ name, value }) => " " + name + (value ? '="' + value + '"' : "")).join("") + ">";
   const fail = (node, why) => { wrong.push(tagOf(node) + " " + why); return null; };
   const ALLOWED = {
-    "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame", "box"],
+    "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
     "diff-callouts": ["on", "show", "only", "except", "component", "closeups"], "diff-callout": ["on", "about", "name", "show", "closeup"],
     "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to"],
   };
@@ -270,16 +270,15 @@
     }
     layer.append(make("rect", { x: l - out, y: t - out, width: w + out * 2, height: h + out * 2, rx: radius, fill: tint }));
   };
-  // What there is to draw on one side for one change. `box` asks for every place, also where only a colour changed.
+  // What there is to draw on one side for one change. `all` is for a place no line gets to: it is marked even where only a colour changed.
   const marksFor = (pair, change, side, { words, space, all: every }) => {
     const own = change.marks ? change.marks[side] : [], drawn = own.filter((mark) => (mark.as === "space" ? space : words)); if (drawn.length || !every) return drawn;
     if (own.length) return own; if (change.kind === "new" && side === "before") return []; return [{ as: "thing", at: side === "before" ? change.then : change.now, round: change.round }];
   };
   const markPicture = (view) => {
-    const { pair, side, box, scale } = view, wants = view.node.getAttribute("box"), given = versions.get(pair.after).given; let every = wants !== null ? given : [];
-    if (wants) { const picked = query(view.node, view.frame.contentWindow.document, wants); if (!picked) return; if (!picked.length) { problems.push(tagOf(view.node) + " boxes “" + wants + "”, which matches nothing in " + view.of + "."); return; } every = given.filter((change) => picked.includes(nodeOf(pair, pair.byNumber.get(change.n), side))); }
-    const old = view.shell.querySelector(".marks"); if (old) old.remove(); const layer = make("svg", { class: "marks" + (wants !== null ? " boxes" : ""), "aria-hidden": "true" });
-    for (const change of given) for (const mark of marksFor(pair, change, side, { words: view.marks.includes("words"), space: view.marks.includes("space"), all: every.includes(change) || (view.unreached || []).includes(change.n) })) { const [x, y, w, h] = mark.at; if (x < box.x + box.width && x + w > box.x && y < box.y + box.height && y + h > box.y) paintMark(layer, { pair, side, mark, to: [box.x, box.y, scale] }); }
+    const { pair, side, box, scale } = view, given = versions.get(pair.after).given;
+    const old = view.shell.querySelector(".marks"); if (old) old.remove(); const layer = make("svg", { class: "marks", "aria-hidden": "true" });
+    for (const change of given) for (const mark of marksFor(pair, change, side, { words: view.marks.includes("words"), space: view.marks.includes("space"), all: (view.unreached || []).includes(change.n) })) { const [x, y, w, h] = mark.at; if (x < box.x + box.width && x + w > box.x && y < box.y + box.height && y + h > box.y) paintMark(layer, { pair, side, mark, to: [box.x, box.y, scale] }); }
     if (layer.childNodes.length) view.shell.append(layer);
   };
 
@@ -319,22 +318,6 @@
     if (pair && !pair.given && !together && view.marks.includes("words")) { drawWords(pair, side, scale); for (const change of pair.changes) if (inView(view, change)) for (const detail of change.details) if (detail.property === "Text") tell(pair, change.n, "Text"); for (const change of pair.changes) if ((change.kind === "added" || change.kind === "removed") && inView(view, change)) tell(pair, change.n, true); }
     if (pair && pair.given) { for (const change of versions.get(pair.after).given) { const about = pair.byNumber.get(change.n); if (inView(view, about) && marksFor(pair, change, side, { words: view.marks.includes("words"), space: view.marks.includes("space") }).some((mark) => mark.as !== "space")) tell(pair, change.n, true); } }
     else if (pair && view.marks.includes("space")) markSpace(view);
-  };
-  // A box round the spot, for somebody who has to find it: everything that changed, or what `box` picks out.
-  const markBoxes = (view) => {
-    const wants = view.node.getAttribute("box"), { pair, box, scale } = view; if (!pair) return; if (pair.given) { markPicture(view); return; } if (wants === null) return;
-    const inner = view.frame.contentWindow.document; let picked = [];
-    if (wants) { picked = query(view.node, inner, wants); if (!picked) return; if (!picked.length) { problems.push(tagOf(view.node) + " boxes “" + wants + "”, which matches nothing in " + view.of + "."); return; } }
-    else {
-      const area = (node) => { const at = node.getBoundingClientRect(); return at.width * at.height; };
-      picked = [...new Set(pair.changes.filter((change) => !change.consequence).map((change) => nodeOf(pair, change, view.side)).filter((node) => node && node.isConnected))]; const small = picked.filter((node) => area(node) < box.width * box.height * 0.6); if (small.length) picked = small; picked = picked.filter((node) => !picked.some((other) => other !== node && other.contains(node)));
-    }
-    const old = view.shell.querySelector(".boxes"); if (old) old.remove(); const layer = make("svg", { class: "marks boxes", "aria-hidden": "true" }), [wide, high] = [box.width * scale, box.height * scale];
-    for (const node of picked) {
-      const at = node.getBoundingClientRect(); if (at.right <= box.x || at.left >= box.x + box.width || at.bottom <= box.y || at.top >= box.y + box.height || !(at.width || at.height)) continue;
-      const [l, t] = [Math.max(1.5, (at.left - box.x) * scale - 5), Math.max(1.5, (at.top - box.y) * scale - 5)], [r, b] = [Math.min(wide - 1.5, (at.right - box.x) * scale + 5), Math.min(high - 1.5, (at.bottom - box.y) * scale + 5)]; layer.append(make("rect", { class: "box", x: l, y: t, width: r - l, height: b - t, rx: 6 }));
-    }
-    view.shell.append(layer);
   };
   await Promise.all(all("diff-view").map(drawView)); views.push(...all("diff-view").map((node) => node.view).filter(Boolean));
   // Whether a changed thing can be seen in what is shown of its version.
@@ -582,7 +565,7 @@
   let themed = null; const theme = document.getElementById("diff-anything-theme");
   if (theme && views.length) { themed = await dress(JSON.parse(theme.textContent), views[0].frame.contentWindow); look.textContent += ":root{" + root.style.cssText + "}"; root.removeAttribute("style"); }
   for (const job of besideText) await job();
-  views.forEach(markBoxes);
+  for (const view of views) if (view.pair && view.pair.given) markPicture(view);
   // Close-ups in one column share an edge, as near the words as the longest line lets them be.
   for (const column of all("diff-callouts")) { const texts = all(".note-text", column); if (texts.length > 1) { const wide = Math.max(...texts.map((text) => Math.ceil(text.getBoundingClientRect().width))); for (const text of texts) text.style.minWidth = wide + "px"; } }
 
