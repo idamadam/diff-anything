@@ -4270,7 +4270,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       }).filter(Boolean);
       return { n: index + 1, kind, name: String(change.name || ""), comment: change.comment ? String(change.comment) : details.length || (change.whereBefore && change.whereAfter && !change.marks) ? "" : kind === "new" ? "Added" : kind === "gone" ? "Removed" : "", round: (Number(change.round) || 0) * version.picture.scale, marks: marksIn(change, was, version, (why) => bad(which + why)), then: then || now, now: now || then, details };
     }).filter(Boolean);
-    givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") }); if (version.given.every((change) => change.marks)) foundHere.add(version.id);
+    givenBy.push({ version: version.id, measuredBy: String(list.measuredBy || "") }); if (version.given.every((change) => change.marks) || /^Diff Anything, from the pictures$/.test(String(list.measuredBy || "").trim())) foundHere.add(version.id);
     for (const [one, key] of [[was, "then"], [version, "now"]]) one.html += version.given.map((change) => { const [x, y, w, h] = change[key]; return '<i class="given" id="change-' + version.id + "-" + change.n + '" data-name="' + change.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + 'px"></i>'; }).join("");
   }
   const ids = [...versions.keys()], listed = () => (ids.length ? "The versions are " + ids.join(", ") + "." : "The page has no versions.");
