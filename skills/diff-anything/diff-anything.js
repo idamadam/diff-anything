@@ -1434,6 +1434,10 @@ function ownWords(element) {
 // Words that match by coincidence ("what", "for a") cut a rewrite into confetti. A run of kept
 // words no longer than the change on each side of it is part of the change. This is the semantic
 // cleanup of Fraser, "Diff Strategies" (neil.fraser.name/writing/diff), on words.
+// Two words or more that stayed together, one of them saying something ("The garden", "on the door"), are the same
+// words again and no coincidence.
+const COMMON = new Set("about after also been before from have here into just more only over some than that them then there these they this what when where which will with your".split(" "));
+const stayed = (words) => words.length > 1 && words.some((word) => { const bare = word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); return bare.length > 3 && !COMMON.has(bare); });
 function withoutChaff(a, b, removed, added) {
   const [gone, come] = [new Set(removed), new Set(added)];
   const runs = [];
@@ -1450,7 +1454,7 @@ function withoutChaff(a, b, removed, added) {
   for (let at = 1; at < runs.length - 1; at += 1) {
     if (!runs[at].kept || runs[at - 1].kept || runs[at + 1].kept) continue;
     // Edits grow as they join up, so without this a long passage nobody touched would go too.
-    if (runs[at].a1 - runs[at].a0 > 4) continue;
+    if (runs[at].a1 - runs[at].a0 > 4 || stayed(a.slice(runs[at].a0, runs[at].a1))) continue;
     if (weight(runs[at]) > weight(runs[at - 1]) || weight(runs[at]) > weight(runs[at + 1])) continue;
     runs.splice(at - 1, 3, { kept: false, a0: runs[at - 1].a0, b0: runs[at - 1].b0, a1: runs[at + 1].a1, b1: runs[at + 1].b1 });
     at = 0;
@@ -1530,7 +1534,9 @@ function wordMarks(beforeText, afterText) {
   const kept = a.length - raw.removed.length;
   const share = Number((kept / Math.max(a.length, 1)).toFixed(2));
   // Words added to the end of a short line are not a rewrite: the line is still there.
-  if (longer >= 6 && kept / longer < 0.3 && removed.length && added.length) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
+  // Nor is one that kept a few words together: those stay unmarked, and the rest is.
+  const held = (() => { const gone = new Set(removed); let run = []; for (let at = 0; at <= a.length; at += 1) { if (at < a.length && !gone.has(at)) { run.push(a[at]); continue; } if (stayed(run)) return true; run = []; } return false; })();
+  if (longer >= 6 && kept / longer < 0.3 && removed.length && added.length && !(held && longer <= 16)) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
   return { a, b, removed, added, rewritten: false, kept: share };
 }
 

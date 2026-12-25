@@ -1434,6 +1434,10 @@ function ownWords(element) {
 // Words that match by coincidence ("what", "for a") cut a rewrite into confetti. A run of kept
 // words no longer than the change on each side of it is part of the change. This is the semantic
 // cleanup of Fraser, "Diff Strategies" (neil.fraser.name/writing/diff), on words.
+// Two words or more that stayed together, one of them saying something ("The garden", "on the door"), are the same
+// words again and no coincidence.
+const COMMON = new Set("about after also been before from have here into just more only over some than that them then there these they this what when where which will with your".split(" "));
+const stayed = (words) => words.length > 1 && words.some((word) => { const bare = word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); return bare.length > 3 && !COMMON.has(bare); });
 function withoutChaff(a, b, removed, added) {
   const [gone, come] = [new Set(removed), new Set(added)];
   const runs = [];
@@ -1450,7 +1454,7 @@ function withoutChaff(a, b, removed, added) {
   for (let at = 1; at < runs.length - 1; at += 1) {
     if (!runs[at].kept || runs[at - 1].kept || runs[at + 1].kept) continue;
     // Edits grow as they join up, so without this a long passage nobody touched would go too.
-    if (runs[at].a1 - runs[at].a0 > 4) continue;
+    if (runs[at].a1 - runs[at].a0 > 4 || stayed(a.slice(runs[at].a0, runs[at].a1))) continue;
     if (weight(runs[at]) > weight(runs[at - 1]) || weight(runs[at]) > weight(runs[at + 1])) continue;
     runs.splice(at - 1, 3, { kept: false, a0: runs[at - 1].a0, b0: runs[at - 1].b0, a1: runs[at + 1].a1, b1: runs[at + 1].b1 });
     at = 0;
@@ -1530,7 +1534,9 @@ function wordMarks(beforeText, afterText) {
   const kept = a.length - raw.removed.length;
   const share = Number((kept / Math.max(a.length, 1)).toFixed(2));
   // Words added to the end of a short line are not a rewrite: the line is still there.
-  if (longer >= 6 && kept / longer < 0.3 && removed.length && added.length) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
+  // Nor is one that kept a few words together: those stay unmarked, and the rest is.
+  const held = (() => { const gone = new Set(removed); let run = []; for (let at = 0; at <= a.length; at += 1) { if (at < a.length && !gone.has(at)) { run.push(a[at]); continue; } if (stayed(run)) return true; run = []; } return false; })();
+  if (longer >= 6 && kept / longer < 0.3 && removed.length && added.length && !(held && longer <= 16)) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
   return { a, b, removed, added, rewritten: false, kept: share };
 }
 
@@ -4869,6 +4875,28 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   for (const [what, node] of solid) { const box = node.getBoundingClientRect(); if (box.right > page.width + 1 || box.left < -1) problems.push(what + " runs off the page, which is " + page.width + " wide."); }
   const data = { ...(givenBy.length ? { notMeasuredHere: givenBy } : {}), ...(tooLarge.length ? { closeUpsNotShown: tooLarge.map((name) => ({ name, why: "It is so large that a close-up would show it smaller than the picture does." })) } : {}), comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, what, ...rest }) => (what ? { ...rest, kind: what } : rest)) })),
     sizes: Object.fromEntries([...versions.values()].filter((version) => version.size).map((version) => [version.id, version.size])), ...(broke.length ? { broke } : {}), check, notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
+  // For a page to start from: a line to paste for each thing that changed, pointing at the right place.
+  const asked = document.getElementById("diff-anything-settings"); if (asked && JSON.parse(asked.textContent).start) {
+    const selectorOf = (node) => {
+      const inner = node.ownerDocument, name = (one) => one.tagName.toLowerCase(), only = (selector) => { try { return all(selector, inner).length === 1; } catch (error) { return false; } }, safe = (word) => /^[a-z_][\w-]*$/i.test(word);
+      if (node.id && safe(node.id) && only("#" + node.id)) return "#" + node.id;
+      const classes = [...node.classList].filter(safe); for (const one of ["", ...classes.map((word) => "." + word)]) { if (one && only(one)) return one; if (only(name(node) + one)) return name(node) + one; }
+      const parent = node.parentElement; if (!parent || node === inner.body) return "body"; const twins = [...parent.children].filter((other) => other.tagName === node.tagName); return selectorOf(parent) + " > " + name(node) + (twins.length > 1 ? ":nth-of-type(" + (twins.indexOf(node) + 1) + ")" : "");
+    };
+    const quote = (text) => String(text).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"), lines = [];
+    for (const view of views) if (view.pair && !view.pair.given && view.side === "after") for (const change of view.pair.changes) {
+      const node = nodeOf(view.pair, change, "after"); if (change.consequence || !node || !inView(view, change) || lines.length >= 40) continue; const note = noteOn(view.pair, change), words = change.details.some((detail) => detail.property === "Text");
+      const values = change.details.filter((detail) => detail.before !== undefined && !detail.follows && detail.property !== "Text").map((detail) => detail.property + " " + plainValue(detail.before) + " to " + plainValue(detail.after)), said = words && change.words ? ["words: “" + (change.words.removed || []).join(" … ") + "” to “" + (change.words.added || []).join(" … ") + "”"] : [];
+      const called = (note && note.calm && note.calm.where) || change.label, measured = [...said, ...values].join("; ") || change.label; if (lines.some((line) => line.on === (view.id || view.of) && line.called === called && line.measured === measured)) continue;
+      lines.push({ on: view.id || view.of, called, paste: '<diff-callout about="' + quote(selectorOf(node)) + '" name="' + quote(called) + '"></diff-callout>', measured });
+    }
+    // In a column of what a change broke, only what broke can be named.
+    for (const node of all('diff-callouts[show="broke"]')) {
+      const view = viewFor(node), id = view && (view.id || view.of); if (!view || !view.pair) continue; for (let at = lines.length - 1; at >= 0; at -= 1) if (lines[at].on === id) lines.splice(at, 1);
+      for (const item of callouts.filter((item) => item.column === node)) lines.push({ on: id, paste: '<diff-callout about="' + quote(selectorOf(item.about)) + '" name="' + quote((item.node.querySelector(".note-title") || item.node).textContent.trim()) + '"></diff-callout>', measured: all(".note-row", item.node).map((row) => row.textContent.trim().replace(/\s+/g, " ")).join("; ") });
+    }
+    data.callouts = lines.map(({ called, ...line }) => line); for (const pair of data.comparisons) pair.changes = "Not listed here: compare.sh lists every one.";
+  }
   const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(element("script"), { type: "application/json", id: "diff-anything-result" })); window.diffAnythingResult = data; out.textContent = JSON.stringify(data, null, 2).replace(/<\//g, "<\\/");
   root.dataset.diffAnythingPage = page.width + "x" + page.height; root.dataset.diffAnything = "ready";
   };

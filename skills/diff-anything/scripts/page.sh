@@ -71,7 +71,8 @@ sh "$here/inline.sh" "$page" > "$work/page.html"
 {
   echo '<!doctype html>'
   echo '<html lang="en"><head><meta charset="utf-8">'
-  printf '<script type="application/json" id="diff-anything-settings">\n{\n"width": 700\n}\n</script>\n'
+  printf '<script type="application/json" id="diff-anything-settings">\n{\n"width": 700%s\n}\n</script>\n' "${DIFF_ANYTHING_START:+,
+\"start\": true}"
   if [ -n "$theme" ]; then echo '<script type="application/json" id="diff-anything-theme">'; sed 's|</|<\\/|g' "$theme"; echo '</script>'; fi
   echo '</head><body>'
   while IFS= read -r line || [ -n "$line" ]; do

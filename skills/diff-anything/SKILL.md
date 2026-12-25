@@ -77,7 +77,27 @@ add notes to that picture.
 
 ## Show it
 
-Lay out a page with these tags in it, then draw it:
+**Start from a page that is already marked,** and make it theirs:
+
+```bash
+sh scripts/start.sh before.html after.html --width 400 --out page.html --png page.png
+```
+
+It writes `page.html`: both sides, the changed words marked, and a callout at each
+change it measured. Look at the picture, then edit the page. A blank page, or a
+drawing of your own, loses the marks and the lines, and they are what shows
+somebody where to look.
+
+- **Several screens or places:** give it every pair, or the two folders.
+- **One change that reaches many places,** a text size or a token: add `--broke`, and
+  the callouts say what it did to each: a label cut off, a button that dropped.
+- **Two screenshots:** give it the pictures. It finds the changes and you name them.
+- **Say what each one means.** The data has a line to paste for every change under
+  `callouts`: give it your own name and words. Changed words have a mark but no
+  callout, so add one where they matter: a new date, a price.
+- **Then take away** what they do not need. Leave the marks on.
+
+Draw it again after every edit:
 
 ```bash
 sh scripts/page.sh page.html --png page.png
@@ -92,8 +112,8 @@ sh scripts/page.sh page.html --png page.png
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
 | `<diff-value>` | One measured change inside a sentence or a table: 12 → 17. |
 
-Start from **the whole thing, marked, with what each change means in a callout at
-its place**:
+For somebody who only has to know what is different now, old and new can go on one
+copy, with **what each change means in a callout at its place**:
 
 ```html
 <diff-version id="was" src="before.html" width="380"></diff-version>
@@ -113,7 +133,7 @@ its place**:
 - **Too small to read whole:** `crop=".summary"` to the part that matters. It keeps
   its callouts.
 
-`cases/` has whole pages for other jobs, to start from:
+`cases/` has whole pages for other jobs, to look at or start from:
 
 | File | For |
 | --- | --- |
@@ -148,21 +168,11 @@ its place**:
 
 ## Two pictures
 
-With screenshots, or pictures of anything else, a version is a picture and a file
-says what changed on it:
-
-```bash
-sh scripts/read-pictures.sh before.png after.png --out changes.json
-```
-
-```html
-<diff-version id="was" src="before.png"></diff-version>
-<diff-version id="now" src="after.png" changes="changes.json"></diff-version>
-```
-
-For two screenshots the script finds the changes and measures them. It sees dots,
-not things, so look at both pictures, name each change, put right what it got
-wrong and drop what does not matter. Then all the tags work on them.
+`start.sh` takes two screenshots as they are (`--scale 2` for a phone's or a Mac's).
+It finds and measures the changes and writes them to `changes.json`, which its page
+uses. It sees dots, not things: look at both pictures, name each change in that file,
+join what is one change, drop what does not matter, and draw the page. All the tags
+work on them.
 
 For a 3D part, a map or a recording, measure with a script of your own and write
 the file from it. `references/pictures.md` has the format. Do not read numbers off
