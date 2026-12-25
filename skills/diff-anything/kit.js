@@ -1484,9 +1484,9 @@ function sentencesOf(words) {
 }
 
 // The words that went and came between two runs of them. Commas only count when nothing else changed.
-function runMarks(a, b) {
+function runMarks(a, b, loosely = false) {
   const loose = [a, b].map((words) => words.map(bareWord).join(" "));
-  const raw = loose[0] === loose[1] ? wordChanges(a.join(" "), b.join(" ")) : wordChanges(loose[0], loose[1]);
+  const raw = loose[0] === loose[1] && !loosely ? wordChanges(a.join(" "), b.join(" ")) : wordChanges(loose[0], loose[1]);
   return { raw, marks: a.length > 2000 || b.length > 2000 ? raw : withoutChaff(a, b, raw.removed, raw.added) };
 }
 
@@ -1520,10 +1520,11 @@ function wordMarks(beforeText, afterText) {
   const longer = Math.max(a.length, b.length);
   const pairs = longer > 2000 ? null : pairSentences(a, b);
   let { raw, marks: { removed, added } } = runMarks(a, b);
+  const loosely = a.map(bareWord).join(" ") !== b.map(bareWord).join(" ");
   if (pairs) {
     const [gone, come, rawGone] = [new Set(a.keys()), new Set(b.keys()), new Set(a.keys())];
     for (const [[a0, a1], [b0, b1]] of pairs) {
-      const inside = runMarks(a.slice(a0, a1), b.slice(b0, b1));
+      const inside = runMarks(a.slice(a0, a1), b.slice(b0, b1), loosely);
       const [went, came, rawWent] = [inside.marks.removed, inside.marks.added, inside.raw.removed].map((list) => new Set(list));
       for (let at = a0; at < a1; at += 1) { if (!went.has(at - a0)) gone.delete(at); if (!rawWent.has(at - a0)) rawGone.delete(at); }
       for (let at = b0; at < b1; at += 1) if (!came.has(at - b0)) come.delete(at);
@@ -1537,16 +1538,16 @@ function wordMarks(beforeText, afterText) {
   // Nor is one that kept a few words together: those stay unmarked, and the rest is.
   const held = (() => { const gone = new Set(removed); let run = []; for (let at = 0; at <= a.length; at += 1) { if (at < a.length && !gone.has(at)) { run.push(a[at]); continue; } if (stayed(run)) return true; run = []; } return false; })();
   if (longer >= 6 && kept / longer < 0.3 && removed.length && added.length && !(held && longer <= 16)) return { a, b, removed: a.map((word, index) => index), added: b.map((word, index) => index), rewritten: true, kept: share };
-  return { a, b, removed, added, rewritten: false, kept: share };
+  return { a, b, removed, added, rewritten: false, kept: share, held: held && longer <= 16 };
 }
 
 // The same as one text, in reading order: what stayed, what went, what came.
 function wordRuns(beforeText, afterText) {
-  const { a, b, removed, added } = wordMarks(...[beforeText, afterText].map((text) => text.replace(/\s+/g, " ").trim()));
+  const { a, b, removed, added, held } = wordMarks(...[beforeText, afterText].map((text) => text.replace(/\s+/g, " ").trim()));
   const [gone, come] = [new Set(removed), new Set(added)];
   const runs = [];
   const push = (kind, word) => { const last = runs[runs.length - 1]; if (last && last.kind === kind) last.words.push(word); else runs.push({ kind, words: [word] }); };
-  if (a.length - gone.size < Math.min(a.length, b.length) * 0.4) return [a.length && { kind: "del", words: a }, b.length && { kind: "ins", words: b }].filter(Boolean);
+  if (!held && a.length - gone.size < Math.min(a.length, b.length) * 0.4) return [a.length && { kind: "del", words: a }, b.length && { kind: "ins", words: b }].filter(Boolean);
   const [starts, begins] = [a, b].map((words) => new Set(sentencesOf(words).map(([from]) => from)));
   for (let i = 0, j = 0; i < a.length || j < b.length;) {
     // The end of one sentence comes before the start of the next, whichever of them went.
