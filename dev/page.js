@@ -197,9 +197,11 @@
 
   // Old and new on one copy of the thing: what went is struck where it was, and what came stands right after it. For
   // somebody who has the old one in front of them. The words are put in the page itself, so it makes room for them.
-  const weave = (pair) => {
-    const inner = pair.frames.after.contentWindow.document, view = inner.defaultView, css = inner.createElement("style"), [gone, came] = ["--removed", "--added"].map((name) => getComputedStyle(root).getPropertyValue(name).trim());
+  const weave = (pair, pen) => {
+    const inner = pair.frames.after.contentWindow.document, view = inner.defaultView, css = inner.createElement("style"), [gone, came] = ["--removed", "--added"].map((name) => getComputedStyle(pair.frames.after).getPropertyValue(name).trim());
     css.textContent = ["was", "now"].map((kind) => { const tone = kind === "was" ? gone : came, line = kind === "was" ? "line-through" : "underline"; return "[data-diff-word=" + kind + "]{all:unset;padding:.02em .14em!important;border-radius:.16em!important;color:color-mix(in srgb," + tone + " 84%,#000)!important;background:color-mix(in srgb," + tone + " 15%,transparent)!important;text-decoration:" + line + " max(1.5px,.075em) " + tone + "!important;text-underline-offset:.18em!important;-webkit-box-decoration-break:clone;box-decoration-break:clone}[data-diff-word=" + kind + "][data-dark]{color:" + (kind === "was" ? "rgba(255,255,255,.82)" : "#fff") + "!important;background:" + (kind === "was" ? "rgba(0,0,0,.16)" : "rgba(255,255,255,.2)") + "!important;text-decoration-color:currentcolor!important}"; }).join("");
+    // Written on by hand, as in a family cookbook: one ink, no boxes.
+    if (pen) css.textContent = "[data-diff-word]{all:unset}[data-diff-word=was]{opacity:.62;text-decoration:line-through max(1.5px,.07em) " + came + "!important}[data-diff-word=now]{color:" + came + "!important;font-weight:600!important;font-style:italic!important}[data-diff-word][data-dark]{color:#fff!important;text-decoration-color:currentcolor!important}";
     inner.head.append(css);
     const flat = (text) => text.replace(/\s+/g, " ").trim(), done = new Set(), ground = (node) => { const own = groundOf(node); return own && light(own) <= 0.5; };
     const word = (kind, text, dark) => { const node = inner.createElement("span"); node.dataset.diffWord = kind; if (dark) node.dataset.dark = ""; node.textContent = text; return node; };
@@ -301,13 +303,13 @@
   const drawView = async (node) => {
     const which = pairOf(node); if (!which) return;
     const crop = node.getAttribute("crop"), alone = node.hasAttribute("alone") ? crop : null; if (node.hasAttribute("alone") && !/[a-z.#\[*]/i.test(crop || "")) { fail(node, "needs `crop` with a selector to say what is shown alone."); return; }
-    const marks = (node.getAttribute("marks") || "words").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "together", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, together, space and none.");
+    const marks = (node.getAttribute("marks") || "words").split(",").map((name) => name.trim()); for (const mark of marks) if (!["words", "together", "pen", "space", "none"].includes(mark)) fail(node, "has no mark called " + mark + ". The marks are words, together, pen, space and none.");
     const shell = element("div", "shell"); node.append(shell);
     const own = await open(which.of, shell, alone), frame = own.frame, side = which.of === which.before ? "before" : "after";
     const pair = which.against ? await compare(which, own, side, alone) : null; if (pair) meetPair(pair);
-    const together = marks.includes("together"); if (together && (!pair || side === "before")) { fail(node, "shows old and new together, so it has to be of the later version, with an earlier one to compare it with."); return; }
+    if (marks.includes("pen") && !marks.includes("together")) marks.push("together"); const together = marks.includes("together"); if (together && (!pair || side === "before")) { fail(node, "shows old and new together, so it has to be of the later version, with an earlier one to compare it with."); return; }
     if (together && pair.given) { fail(node, "is a picture, and words can't be put into one. Use `box` to show the spot, and callouts for what it was."); return; }
-    let woven = []; if (together) { woven = weave(pair); frame.style.height = "10px"; frame.fullHeight = heightOf(frame); frame.style.height = (versions.get(which.of).height || frame.fullHeight) + "px"; await DiffAnything.settle(frame.contentWindow); if (!marks.includes("words")) marks.push("words"); }
+    let woven = []; if (together) { woven = weave(pair, marks.includes("pen")); frame.style.height = "10px"; frame.fullHeight = heightOf(frame); frame.style.height = (versions.get(which.of).height || frame.fullHeight) + "px"; await DiffAnything.settle(frame.contentWindow); if (!marks.includes("words")) marks.push("words"); }
     // A part of it: the same size of window on both sides, so the two can be compared, round where the thing is on each.
     const inner = frame.contentWindow.document, frameWidth = frame.offsetWidth, full = Math.min(frame.fullHeight, frame.offsetHeight); let box = { x: 0, y: 0, width: frameWidth, height: full }, scale = (numberOf(node, "width") || frameWidth) / frameWidth;
     // An area as four numbers, in the picture's own pixels, or the page's.

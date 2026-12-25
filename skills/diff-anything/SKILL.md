@@ -26,10 +26,9 @@ things for yourself:
 2. **What is the one thing they should see?** Often it is what the changes have in
    common, or the one that costs them something, or the one nobody meant. Not
    the first on the list, and seldom the largest.
-3. **What shows it best?** Nearly always the whole thing with a callout at each
-   change, so they see what changed and where in one look. Add a close-up only for
-   what is too small to see there, and the old one beside it where a shape or a fit
-   has to be compared.
+3. **What shows it best?** Nearly always both of them whole, the old beside the new,
+   with a callout at each change. They know the old one, and find their way from it.
+   Add a close-up only for what is too small to see there.
 
 Then give the one thing the most room, and make the rest smaller, group it or
 leave it out. A page that marks everything equally makes them do this work
@@ -95,7 +94,11 @@ somebody where to look.
 - **Say what each one means.** The data has a line to paste for every change under
   `callouts`: give it your own name and words. Changed words have a mark but no
   callout, so add one where they matter: a new date, a price.
-- **Then take away** what they do not need. Leave the marks on.
+- **Then take away** what they do not need. Leave the marks on, and the old one: a
+  reader who does not have it in front of them cannot tell what moved.
+- **Something that is gone** gets its callout on the old one, where it was. A line to
+  an empty spot points at nothing.
+- **If you found what to do about it,** a fix you tried, show that next to it too.
 
 Draw it again after every edit:
 
@@ -112,8 +115,8 @@ sh scripts/page.sh page.html --png page.png
 | `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
 | `<diff-value>` | One measured change inside a sentence or a table: 12 → 17. |
 
-For somebody who only has to know what is different now, old and new can go on one
-copy, with **what each change means in a callout at its place**:
+When only words changed and it is read on a phone, old and new can go on one copy,
+with **what each change means in a callout at its place**:
 
 ```html
 <diff-version id="was" src="before.html" width="380"></diff-version>
@@ -161,7 +164,9 @@ copy, with **what each change means in a callout at its place**:
 - **Line up what is being compared.** Three designs are compared at the same spot
   in each, not one after the other.
 - **Group what is one decision,** and leave out what only follows from it.
-- **Take the colours and type from the thing itself,** so it feels like theirs.
+- **Take the colours and type from the thing itself,** so it feels like theirs. For
+  something personal, to keep or to print, `marks="pen"` writes the changes on by
+  hand, in one ink of your choice.
 - **Never type a number the page can measure.** Use `<diff-value>` or `show`, with
   `codes` where they need a colour's hex. One you worked out yourself goes in as
   `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.

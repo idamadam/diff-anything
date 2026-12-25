@@ -51,6 +51,9 @@ Shows a version, compared and marked.
   it was, and what came stands right after it. Things that were removed go back
   in their place, struck. For the later version, of HTML. It shows words, not
   sizes or colours: say those beside it.
+- `marks="pen"` is the same, written on by hand: one ink, `--added`, and no boxes. For
+  something to keep or to print, such as a recipe or a story, where the usual marks
+  would look like software.
 - `width` is how wide it is drawn. It is scaled, not laid out again.
 - `crop=".price"` shows that part, with `pad` pixels round it. Give both sides
   the same crop and they come out the same size. Add `alone` to hide everything
