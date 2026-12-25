@@ -211,6 +211,13 @@ def cases(work, only):
         check("two screenshots: what is new, gone and recoloured is found, with the space that came with it, and nothing else", len(hints) == 3 and hints[0].startswith("new, ") and hints[0].endswith("moved down 52 px") and "new colour" in hints and any(h.startswith("gone") for h in hints), hints or made.stderr)
         colours = [c["measurements"]["Colour"] for c in found["changes"] if "Colour" in c.get("measurements", {})]; check("the colours are the real ones", colours == [{"from": "#1a7f37", "to": "#c62828"}], colours)
         check("nothing is named by a machine, and it says what measured it", all(c["name"] == "" for c in found["changes"]) and found.get("measuredBy"), found)
+        # A redesign: most things are still there, but hardly one is where it was.
+        song = lambda name, by, more: "<div style='display:flex;gap:12px;height:44px'><i style='width:34px;height:34px;background:%s'></i><div style='flex:1'><b>%s</b></div>%s</div>" % (by, name, more)
+        songs = [("Night bus home", "#c65d3b"), ("Tin roof rain", "#3f6c8f"), ("Second summer", "#d9a441"), ("Slow harbour", "#5b7f5a")]
+        shoot("old-list", "<h2 style='margin-bottom:12px'>Library</h2><div style='background:#e4ddd2;height:40px;padding:9px;margin-bottom:14px'>Search your songs</div>" + "".join(song(n, c, "<b>+++</b>") for n, c in songs) + "<p style='margin-top:40px'>Listen here</p>")
+        shoot("new-list", "<h2 style='margin-bottom:22px;margin-left:30px'>Library</h2>" + "".join(song(*songs[at], "") for at in (1, 3, 0, 2)) + "<p style='margin-top:90px'>Listen here</p>")
+        redone = json.loads(read("old-list.png", "new-list.png").stdout or '{"changes":[]}'); said = [c["hint"] for c in redone["changes"]]
+        check("a redesigned screen is matched thing by thing: the rows that changed places, the mark that left every row, the box that went", any("another order" in h for h in said) and any(h.startswith("4 alike, gone") for h in said) and any(h.startswith("gone") for h in said) and any("redesign" in w for w in redone.get("warnings", [])), said)
         check("the same picture twice is no change", json.loads(read("before.png", "before.png").stdout or "{}").get("changes") == [], "")
         made = read("before.png", "other.png"); check("two different screens are not forced to match", made.returncode and "two different things" in made.stderr, made.stdout[:200] + made.stderr)
         shoot("green", "<h1 style='color:#1a7f37'>Paid</h1>"); shoot("red", "<h1 style='color:#c62828'>Paid</h1>"); check("but one thing that only changed colour is not two screens", [c["hint"] for c in json.loads(read("green.png", "red.png").stdout or '{"changes":[]}')["changes"]] == ["new colour"], "")
@@ -308,6 +315,19 @@ def cases(work, only):
 
 def main():
     only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""; work = tempfile.mkdtemp(prefix="diff-anything-page-"); results = cases(work, only); shutil.rmtree(work, ignore_errors=True)
+    check = lambda name, ok, why="": results.append((name, bool(ok), why))
+    # The page to start from.
+    with tempfile.TemporaryDirectory() as work:
+        for side, size in (("was", 15), ("is", 16)):
+            os.makedirs(os.path.join(work, side)); open(os.path.join(work, side, "chips.html"), "w").write("<style>body{margin:0;width:300px;font:%dpx Arial}div{display:flex;flex-wrap:wrap;gap:8px}span{padding:6px 12px;border:1px solid #999}</style><div><span>All 48</span><span>Indoor</span><span>Outdoor</span><span>Sale</span></div>" % size); open(os.path.join(work, side, "note.html"), "w").write("<p>The garden %s</p>" % ("was overgrown and full of weeds" if side == "was" else "had gone on without us,"))
+        start = lambda *more: subprocess.run(["sh", os.path.join(ROOT, "skills/diff-anything/scripts/start.sh"), *more], capture_output=True, text=True, cwd=work)
+        made = start("was", "is", "--width", "300", "--broke", "--png", "p.png"); d = json.loads(made.stdout or "{}"); page = open(os.path.join(work, "page.html")).read() if os.path.exists(os.path.join(work, "page.html")) else ""
+        check("start.sh pairs two folders, and says what broke in each", page.count("<diff-view") == 4 and page.count('show="broke"') == 2 and any("Sale" in c["paste"] for c in d.get("callouts", [])) and not d.get("problems") and os.path.exists(os.path.join(work, "p.png")), made.stderr + str(d)[:400])
+        check("it does not write over a page somebody edited", start("was", "is").returncode and "is there already" in start("was", "is").stderr, "")
+        d = json.loads(start("was/note.html", "is/note.html", "--force").stdout or "{}"); line = (d.get("callouts") or [{}])[0]
+        check("its lines to paste point at the thing, and leave out the words that stayed", 'about="p"' in line.get("paste", "") and "garden" not in line.get("measured", "garden"), line)
+        page = open(os.path.join(work, "page.html")).read(); view = '<diff-view of="now" id="view"'; pasted = page.replace(view, view + ' marks="pen"').replace("  </diff-callouts>", line.get("paste", "").replace("></diff-callout>", ">Rewritten.</diff-callout>") + "\n  </diff-callouts>"); open(os.path.join(work, "mine.html"), "w").write(pasted)
+        d = json.loads(subprocess.run(["sh", os.path.join(ROOT, "skills/diff-anything/scripts/page.sh"), "mine.html", "--json"], capture_output=True, text=True, cwd=work).stdout or "{}"); check("a pasted line draws as it is, with the changes written on by hand", not d.get("error") and d.get("problems") == [] and d.get("drawn", {}).get("lines") == 1, d.get("error") or d.get("problems"))
     for name, ok, why in results: print(("  ok    " if ok else "  MISS  ") + name + ("" if ok else ": " + str(why)[:900]))
     held = sum(ok for _, ok, _ in results); print(f"{held} of {len(results)}"); sys.exit(0 if held == len(results) else 1)
 

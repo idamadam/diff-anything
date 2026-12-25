@@ -74,6 +74,10 @@ Anything wrong in the file stops the page and says which change and what to do.
 
 ## Two screenshots
 
+`start.sh before.png after.png` runs this for you and writes a page round it. On a
+redesign, where little is where it was, things are matched wherever they are now, and
+rows that changed places come out as one change. By itself:
+
 ```bash
 sh scripts/read-pictures.sh before.png after.png --out changes.json
 ```

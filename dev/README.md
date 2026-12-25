@@ -28,6 +28,10 @@ it, run `build-template.mjs`.
 
 ## Checking a change
 
+What the skill is for is a better answer than no skill, so for a change to
+`SKILL.md` give the same few jobs to an agent with the skill and one without it,
+and let somebody who does not know which is which pick.
+
 `python3 dev/evals/run.py` scores the comparison and `python3 dev/evals/page.py`
 checks the parts and the reference cases. See `evals/README.md`.
 

@@ -95,7 +95,11 @@ somebody where to look.
   `callouts`: give it your own name and words. Changed words have a mark but no
   callout, so add one where they matter: a new date, a price.
 - **Then take away** what they do not need. Leave the marks on, and the old one: a
-  reader who does not have it in front of them cannot tell what moved.
+  reader who does not have it in front of them cannot tell what moved. Keep the two
+  next to each other, not one under the other.
+- **When one of them is right,** such as a design somebody has to match, give
+  `start.sh` the wrong one first. Then every arrow reads from what it is to what it
+  should be, and nothing right is struck out.
 - **Something that is gone** gets its callout on the old one, where it was. A line to
   an empty spot points at nothing.
 - **If you found what to do about it,** a fix you tried, show that next to it too.
