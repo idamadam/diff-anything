@@ -73,6 +73,10 @@ at reading size. The only thing that varies is where they go.
 | Purple in a close-up | The space that changed. The left half is before, the right half is after |
 | Number in a close-up | How many pixels that space is on that side |
 | Annotation with a sentence | Written by whoever made the picture |
+| "“Waste” chart · Climbs now, was level" | A chart, called by the words over it. Which way its bars or its line run, how many bars are taller, and the numbers on it where they are written by the bars |
+| "The blue line · Runs a different way" | A line or a shape in a drawing, called by its colour |
+| "24 shapes", "2 squares" and two colours | How many parts of a picture, or squares of a grid, changed from the one colour to the other |
+| "From row 1, column 2 to row 3, column 3" | Something moved on a board, counted from the top left |
 | "Illustration · Redrawn" | The parts of a drawing with no words on it changed. Their values are in the data, not the picture |
 | "Not shown N elements that only moved to make room" under the picture | Elements that only moved or resized because of another change |
 | Green bands inside an element (`--bands`) | Its padding; darker where padding grew, dashed line at the old edge |

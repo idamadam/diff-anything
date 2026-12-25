@@ -67,6 +67,7 @@
   }
   function calm(result, recorded) {
     onlyGained(result, recorded);
+    readDrawings(result, recorded);
     // What a change is about, in the reader's words: the text they can see on it and a plain noun,
     // never the name the code gives it.
     const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).trim() + "…" : flat; };
@@ -141,7 +142,14 @@
       }
       return "";
     };
+    // Something that only holds several alike, a row of cards or a grid of times, is called by what it holds.
+    const holds = (own) => {
+      const kids = [...own.children].filter(seen); if (kids.length < 3 || own.ownerSVGElement || !/^(DIV|SECTION|MAIN)$/.test(own.tagName) || [...own.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())) return "";
+      if (!kids.every((kid) => kid.tagName === kids[0].tagName && firstClass(kid) === firstClass(kids[0]) && kid.textContent.trim())) return "";
+      const noun = nounOf(kids[0], { title: "Box" }); return /^(card|button|link|image|field)$/.test(noun) ? "The " + kids.length + " " + plural(noun, kids.length) : "";
+    };
     const subject = (note, members) => {
+      if (note.named) return note.named;
       const owns = members.map((change) => (change.afterId !== undefined && recorded.after.elements.get(change.afterId)) || recorded.before.elements.get(change.beforeId)).filter(Boolean);
       if (!owns.length) return note.title || "";
       const count = owns.length;
@@ -161,9 +169,13 @@
       // A shape in a drawing holds its label beside it, not inside it: those words are in the record.
       const held = (own) => { const change = members.find((member) => recorded.after.elements.get(member.afterId) === own || recorded.before.elements.get(member.beforeId) === own); const described = change && (change.after || change.before); return own.ownerSVGElement && described ? tidy(described.text) : ""; };
       const texts = owns.map((own) => wordsOn(own) || held(own));
+      const row = count === 1 && !/^(list|table|form|navigation|message|panel)$/.test(noun) ? holds(owns[0]) : ""; if (row) return row;
       if (count === 1 && noun === "around") return texts[0] ? "The area around “" + texts[0] + "”" : "One area";
       const item = count === 1 && noun !== "around" ? itemOf(owns[0], members[0]) : "";
       if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : firstClass(owns[0]).toLowerCase() === "box" ? boxNoun(owns[0]) : SOFT[firstClass(owns[0]).toLowerCase()] || ""; const again = texts[0] && texts[0].toLowerCase().includes(item.toLowerCase()); return part ? "The “" + item + "” " + part : again ? "“" + (texts[0].toLowerCase().startsWith(item.toLowerCase()) ? item : texts[0]) + "”" : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
+      const drawn = count === 1 && !texts[0] && !/^(image|field|button|switch|checkbox|radio)$/.test(noun) ? readDrawings.nameShape(owns[0]) : ""; if (drawn) return drawn;
+      // The part of a bar that is filled, in one that shows how far something has got.
+      if (count === 1 && !texts[0] && owns[0].parentElement && owns[0].parentElement.children.length === 1 && !owns[0].ownerSVGElement && !owns[0].parentElement.textContent.trim() && boxNoun(owns[0].parentElement) === "bar") return "The filled part of the bar";
       if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : below(owns[0]) || "One element";
       const distinct = [...new Set(texts.filter(Boolean))];
       if (distinct.length === 1 && texts.every(Boolean)) return (count === 2 ? "Both “" : "All " + count + " “") + distinct[0] + "” " + plural(noun, count);
@@ -325,7 +337,7 @@
     const bare = (own) => own && !own.textContent.trim() && !/^(INPUT|TEXTAREA|SELECT|IMG)$/i.test(own.tagName);
     const drawings = new Map();
     for (const note of result.notes) {
-      if (note.written || !note.calm) continue;
+      if (note.written || !note.calm || note.named) continue;
       const owns = note.changes.map((n) => byNumber.get(n)).filter(Boolean).map((change) => (change.afterId !== undefined && recorded.after.elements.get(change.afterId)) || recorded.before.elements.get(change.beforeId)).filter(Boolean);
       if (!owns.length || !owns.every(bare)) continue;
       let top = owns[0];

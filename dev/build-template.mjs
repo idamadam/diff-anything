@@ -3,7 +3,7 @@
 //   compare-template.html  the before and after page (compare-page.html)
 //   kit.js                 the same parts as tags, for a page somebody else lays out (page.js, page.css)
 // Both hold the engine (../skills/diff-anything/diff-anything.js) and are drawn with the same shared files: look.css,
-// parts.js and dress.js. Development only. Run after editing any of them.
+// parts.js, effects.js, drawings.js and dress.js. Development only. Run after editing any of them.
 //
 //   node dev/build-template.mjs
 import { readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +29,7 @@ const inside = (css) => {
     return kept.length ? "\n  " + kept.join(", ") + " {" + rules + "}" : "";
   });
 };
-const shared = { "/*DIFF-ANYTHING-PARTS*/\n": read("parts.js"), "/*DIFF-ANYTHING-EFFECTS*/\n": read("effects.js"), "/*DIFF-ANYTHING-DRESS*/\n": read("dress.js") };
+const shared = { "/*DIFF-ANYTHING-PARTS*/\n": read("parts.js"), "/*DIFF-ANYTHING-EFFECTS*/\n": read("effects.js") + read("drawings.js"), "/*DIFF-ANYTHING-DRESS*/\n": read("dress.js") };
 
 write("compare-template.html", fill("compare-page.html", { ...shared, "/*DIFF-ANYTHING-LOOK*/\n": read("look.css"), "<script>/*DIFF-ANYTHING-KIT*/</script>": "<script>" + safe(engine) + "</script>" }));
 write("kit.js", safe(engine + "\n" + fill("page.js", { ...shared, '"/*DIFF-ANYTHING-CSS*/"': JSON.stringify(inside(read("look.css")) + read("page.css")) })));

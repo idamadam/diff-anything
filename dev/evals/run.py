@@ -22,7 +22,7 @@ CALLED = {"font-weight": r"weight", "color": r"colou?r", "background-color": r"b
 # Words an annotation's name may use without their being on the piece: plain nouns and the words that count and join them.
 PLAIN = set("""a all an and area around at badge bar below both button buttons card cell cells chart checkbox chip column drawing each element every field fields
 form heading header hint icon image in input item label line lines link list menu navigation notice of on one page panel part place places radio row rows
-section sidebar table tag text the tile title two three four five six seven eight nine ten under with caption shape group box dot circle
+section sidebar table tag text the tile title two three four five six seven eight nine ten under with caption shape group box dot circle oval drawing filled black white grey red orange brown yellow green teal blue purple pink beige grid by
 illustration message price status switch""".split())
 
 

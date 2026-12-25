@@ -65,6 +65,9 @@ add notes to that picture.
   a "not" that changed inside a sentence, and words that became too faint to read.
 - **Then `broke`:** what the change did to the things around it, such as a label that
   wraps now or a button that dropped to the next line. It is on the picture too.
+- **`charts`** has every bar chart and line chart it could read: its name, the height
+  of each bar or point on both sides, and what that comes to. It says how the
+  drawing changed. What the bars stand for is yours to add.
 - `consequence: true` means it only moved because of something else.
 - **Give it things as they are.** Files a page links to are put in for you. For
   plain text, a message or a table, write both sides as HTML the same way, with
