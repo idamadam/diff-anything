@@ -27,8 +27,7 @@ things for yourself:
    common, or the one that costs them something, or the one nobody meant. Not
    the first on the list, and seldom the largest.
 3. **What shows it best?** Nearly always both of them whole, the old beside the new,
-   with a callout at each change. They know the old one, and find their way from it.
-   Add a close-up only for what is too small to see there.
+   with a callout at each change. A close-up is for what is too small to see there.
 
 Then give the one thing the most room, and make the rest smaller, group it or
 leave it out. A page that marks everything equally makes them do this work
@@ -76,33 +75,20 @@ add notes to that picture.
 
 ## Show it
 
-**Start from a page that is already marked,** and make it theirs:
+**Start from a page that is already marked,** then edit it:
 
 ```bash
 sh scripts/start.sh before.html after.html --width 400 --out page.html --png page.png
 ```
 
-It writes `page.html`: both sides, the changed words marked, and a callout at each
-change it measured. Look at the picture, then edit the page. A blank page, or a
-drawing of your own, loses the marks and the lines, and they are what shows
-somebody where to look.
+It takes two files, two folders or two screenshots, and writes both sides with a
+callout at each change. For one change that reaches many places, add `--broke` to see
+what it did to each.
 
-- **Several screens or places:** give it every pair, or the two folders.
-- **One change that reaches many places,** a text size or a token: add `--broke`, and
-  the callouts say what it did to each: a label cut off, a button that dropped.
-- **Two screenshots:** give it the pictures. It finds the changes and you name them.
-- **Say what each one means.** The data has a line to paste for every change under
-  `callouts`: give it your own name and words. Changed words have a mark but no
-  callout, so add one where they matter: a new date, a price.
-- **Then take away** what they do not need. Leave the marks on, and the old one: a
-  reader who does not have it in front of them cannot tell what moved. Keep the two
-  next to each other, not one under the other.
-- **When one of them is right,** such as a design somebody has to match, give
-  `start.sh` the wrong one first. Then every arrow reads from what it is to what it
-  should be, and nothing right is struck out.
-- **Something that is gone** gets its callout on the old one, where it was. A line to
-  an empty spot points at nothing.
-- **If you found what to do about it,** a fix you tried, show that next to it too.
+- **Say what each change means.** Paste its line from `callouts` in the data and give
+  it your own words. Then take out what they do not need.
+- **Keep the old one beside the new,** and put what is gone on the old one.
+- **When one of them is right,** give the wrong one first, so arrows point to the fix.
 
 Draw it again after every edit:
 
@@ -168,20 +154,17 @@ with **what each change means in a callout at its place**:
 - **Line up what is being compared.** Three designs are compared at the same spot
   in each, not one after the other.
 - **Group what is one decision,** and leave out what only follows from it.
-- **Take the colours and type from the thing itself,** so it feels like theirs. For
-  something personal, to keep or to print, `marks="pen"` writes the changes on by
-  hand, in one ink of your choice.
+- **Take the colours and type from the thing itself,** so it feels like theirs.
+  `marks="pen"` writes changes on by hand, for something personal or printed.
 - **Never type a number the page can measure.** Use `<diff-value>` or `show`, with
   `codes` where they need a colour's hex. One you worked out yourself goes in as
   `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.
 
 ## Two pictures
 
-`start.sh` takes two screenshots as they are (`--scale 2` for a phone's or a Mac's).
-It finds and measures the changes and writes them to `changes.json`, which its page
-uses. It sees dots, not things: look at both pictures, name each change in that file,
-join what is one change, drop what does not matter, and draw the page. All the tags
-work on them.
+Give `start.sh` the pictures (`--scale 2` for a phone's or a Mac's). It writes what it
+found to `changes.json`. It sees dots, not things, so name each change there, join what
+is one change, drop the rest, and draw the page again.
 
 For a 3D part, a map or a recording, measure with a script of your own and write
 the file from it. `references/pictures.md` has the format. Do not read numbers off
