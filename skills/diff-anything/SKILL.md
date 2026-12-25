@@ -63,6 +63,8 @@ add notes to that picture.
 
 - **Read `check` first.** It lists what is most often missed: a number, a time or
   a "not" that changed inside a sentence, and words that became too faint to read.
+- **Then `broke`:** what the change did to the things around it, such as a label that
+  wraps now or a button that dropped to the next line. It is on the picture too.
 - `consequence: true` means it only moved because of something else.
 - **Give it things as they are.** Files a page links to are put in for you. For
   plain text, a message or a table, write both sides as HTML the same way, with

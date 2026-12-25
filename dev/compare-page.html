@@ -53,7 +53,7 @@ PASTE THE AFTER HTML HERE
 (async function () {
   // The page's own measures, in its pixels: the white round the picture, how far under a callout's top its line
   // meets it, the room between two callouts, and how far a line keeps from words and things it does not belong to.
-  const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 160, PANE = 80;
+  const PAD = 32, LEVEL = 9.5, SPACE = 14, CLEAR = 5, WINDOW = 160, PANE = 80, WIDE = 1000, WIDEST = 1240;
 /*DIFF-ANYTHING-PARTS*/
 /*DIFF-ANYTHING-EFFECTS*/
   const settings = {"bands":false,"layout":"auto","fit":900,"fitGiven":false,"margin":268,"gap":20,"closeUps":"auto"};
@@ -133,6 +133,8 @@ PASTE THE AFTER HTML HERE
     for (const frame of Object.values(frames)) { const ground = groundOf(frame.contentWindow.document.body); if (ground) frame.style.background = frame.parentElement.style.background = "rgb(" + ground.slice(0, 3).join(",") + ")"; }
     const recorded = { before: DiffAnything.record(before), after: DiffAnything.record(after) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: after.innerWidth, height: after.innerHeight });
+    // What the change did to the things around it: read now, before anything is drawn over the two.
+    const facts = effects({ frames, recorded, changes: result.changes }, null).filter((fact) => fact.needsALook);
     if (written) result.notes = DiffAnything.notes(result, written, { missing: "report" });
     const grouped = JSON.parse(JSON.stringify(result.notes));
     calm(result, recorded);
@@ -148,6 +150,9 @@ PASTE THE AFTER HTML HERE
     // Green means new and struck red means gone, for a whole added sentence as for an added word.
     quietWhole(result, recorded, frames);
     result.notes = result.gather(result.notes);
+    result.broke = sayBroke(result, facts, recorded, written);
+    for (const note of result.notes) oneColour(note);
+    document.documentElement.dataset.codes = "true";
     // By thing there is room to show the thing: the two sides are drawn larger.
     const gathered = result.notes.some((note) => note.gathered);
     if (gathered) { if (caption) caption.textContent = caption.textContent.replace(/  ·  .*$/, "  ·  " + result.notes.filter((note) => !note.silent).length + " things changed"); if (!settings.fitGiven) settings.fit = Math.max(settings.fit, 1180); }
@@ -159,6 +164,14 @@ PASTE THE AFTER HTML HERE
       // component mostly sit one under another. The picture may be up to 1,100 wide to make room for that.
       const beside = (fit) => (fit - PAD * 2 - settings.gap - room - 40) / (width * 2);
       if (beside(settings.fit) < 0.55 && beside(Math.max(settings.fit, 1100)) >= 0.5) settings.fit = Math.max(settings.fit, 1100);
+    }
+    // A wider piece too, while it stays readable and a line gets to every place straight from the right: a page of
+    // settings, a form. In a calendar or a floor plan things sit side by side, and there the callouts go over and under.
+    let besideWide = false;
+    if (!stack && !settings.fitGiven && settings.layout === "auto" && !gathered && width <= WIDE && (settings.fit - PAD * 2 - settings.gap - room - 40) / (width * 2) < 0.5) {
+      const said = result.notes.filter((note) => !note.silent), size = (WIDEST - PAD * 2 - settings.gap - room - 40) / (width * 2);
+      const reached = (note) => note.changes.map((n) => result.changes.find((change) => change.n === n)).some((change) => change && change.afterRect && [0.5, 0.25, 0.75].some((share) => { const y = change.afterRect.y + change.afterRect.height * share; return clearWay(frames, recorded, "after", change.afterId, size, change.afterRect.x + change.afterRect.width, y, 1e6, y); }));
+      if (said.length && said.length <= 8 && said.every(reached)) { besideWide = true; settings.fit = WIDEST; }
     }
     // Close-ups need a wider column. Where the notes go is decided without them, so like pieces still come out alike.
     if (result.notes.some((note) => !note.silent && wantsCloseUp(note))) { settings.margin += 44; board.querySelector(".margin").style.width = settings.margin + "px"; }
@@ -173,7 +186,7 @@ PASTE THE AFTER HTML HERE
     let pairOnly = false;
     if (stack) scale = Math.max(0.4, Math.min(1, (settings.fit - PAD * 2 - (room ? room + lanes(result.notes.length) : 0)) / width));
     else if (!result.notes.length) scale = alone;
-    else if (settings.layout === "side" || narrow) scale = Math.max(0.3, Math.min(1, besideNotes));
+    else if (settings.layout === "side" || narrow || besideWide) scale = Math.max(0.3, Math.min(1, besideNotes));
     else { pairOnly = true; scale = alone; }
 
     for (const change of result.changes) change.unmarked = true;
@@ -244,6 +257,35 @@ PASTE THE AFTER HTML HERE
   }
 
 /*DIFF-ANYTHING-DRESS*/
+  // What a change broke, each as a callout at its place and first of all: a label that wraps now matters more than
+  // the padding that made it. A label that was given more words is meant to be longer.
+  function sayBroke(result, facts, recorded, written) {
+    const out = [], elements = recorded.after.elements, value = (row, which) => String(row[which]);
+    const says = { wraps: (rows) => "Now wraps to " + value(rows[0], "after") + " lines", drops: () => "Dropped to a line of its own", cut: () => "Its words are cut short now",
+      sideways: (rows) => "Wider than its window: " + value(rows[0], "after") + " in " + value(rows[0], "before"), covers: (rows) => "Now covers " + value(rows[0], "after"),
+      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before") };
+    for (const fact of facts) {
+      const about = fact.about.filter(({ was, now }) => !(fact.kind === "wraps" && was && was.textContent !== now.textContent)); if (!about.length || !says[fact.kind]) continue;
+      const say = says[fact.kind](fact.rows), at = (node) => result.changes.find((change) => change.afterRect && elements.get(change.afterId) === node);
+      const change = about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => result.changes.find((one) => one.afterRect && elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
+      out.push({ kind: fact.kind, what: fact.name.replace(/[“”]/g, ""), says: say, ...(change ? { change: change.n } : {}) });
+      // Somebody's own words about that place already say it, and a callout about that one thing can say this too.
+      if (!change || (written && result.notes.some((note) => note.written && note.changes.includes(change.n)))) continue;
+      const all = [...new Set(about.map(({ now }) => at(now)).filter(Boolean).map((one) => one.n))], many = all.length > 1 ? all : [change.n];
+      const its = result.notes.find((note) => !note.silent && !note.broke && note.calm && note.changes.length === many.length && many.every((n) => note.changes.includes(n)));
+      if (its) { its.rows.push({ property: say }); its.calm.phrases.push(say); continue; }
+      const node = elements.get(change.afterId), noun = node && (node.tagName === "BUTTON" || /(^|[ -])(btn|button)/i.test(String(node.className))) ? " button" : "";
+      result.notes.unshift({ kind: "changed", changes: many, tier: 1, broke: fact.kind, rows: [{ property: say }], calm: { lead: "Changed", where: about.length > 1 ? about.length + (noun ? " buttons" : " places") : noun ? fact.name + noun : /^“/.test(fact.name) ? fact.name : "“" + fact.name + "”", phrases: [say] } });
+    }
+    return out;
+  }
+  // A fill and an edge that went from the same colour to the same colour are one change of colour.
+  function oneColour(note) {
+    if (!note.calm || !note.rows) return;
+    const plain = note.rows.filter((row) => !row.text), of = (name) => plain.find((row) => row.color && !row.side && new RegExp("^" + name + "$", "i").test(row.property || "")), same = (value) => DiffAnything.colourOf(value);
+    const [fill, edge] = [of("background( colou?r)?"), of("border colou?r")]; if (!fill || !edge || fill.beforeGradient || fill.afterGradient || same(fill.before) !== same(edge.before) || same(fill.after) !== same(edge.after)) return;
+    note.calm.phrases[plain.indexOf(fill)] = "Fill and border"; note.calm.phrases.splice(plain.indexOf(edge), 1); note.rows.splice(note.rows.indexOf(edge), 1);
+  }
   // Plain words, most important first.
   // Callouts in a band above and below each side, each over or under its place, joined to it by a line.
   function bandNotes(board, result, frames, scale, sides) {

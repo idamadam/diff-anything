@@ -138,7 +138,7 @@
       const texts = owns.map((own) => wordsOn(own) || held(own));
       if (count === 1 && noun === "around") return texts[0] ? "The area around “" + texts[0] + "”" : "One area";
       const item = count === 1 && noun !== "around" ? itemOf(owns[0], members[0]) : "";
-      if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : SOFT[firstClass(owns[0]).toLowerCase()] || ""; return part ? "The “" + item + "” " + part : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
+      if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : SOFT[firstClass(owns[0]).toLowerCase()] || ""; const again = texts[0] && texts[0].toLowerCase().includes(item.toLowerCase()); return part ? "The “" + item + "” " + part : again ? "“" + (texts[0].toLowerCase().startsWith(item.toLowerCase()) ? item : texts[0]) + "”" : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
       if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : below(owns[0]) || "One element";
       const distinct = [...new Set(texts.filter(Boolean))];
       if (distinct.length === 1 && texts.every(Boolean)) return (count === 2 ? "Both “" : "All " + count + " “") + distinct[0] + "” " + plural(noun, count);
@@ -856,6 +856,14 @@
         const cost = (nearest < 8 / scale ? 25 + (8 / scale - nearest) * scale : 0) + index + (open ? 0 : 60);
         if (!best || cost < best.cost) best = { y, cost, open };
       });
+      // Something beside it is in the way: the line leaves from just under it, or just over it, and runs past.
+      const own = board.recorded && board.recorded[side].elements.get(id), body = own ? own.getBoundingClientRect() : box;
+      if (!best.open && marker.dataset.container !== "true") for (const y of [body.bottom + 5.5 / scale, body.top - 5.5 / scale]) {
+        const x = box.left + box.width / 2; if (used[side].some((other) => Math.abs(other - y) < 8 / scale)) continue;
+        const over = [...marks(side).filter((node) => node !== marker && node.dataset.container !== "true").map((node) => node.getBoundingClientRect()), ...textBoxes(side)].some((other) => other.width > 0 && other.right > x && y > other.top - 2 && y < other.bottom + 2);
+        if (over || !clearWay(frames, board.recorded, side, id, scale, x, y, 1e6, y)) continue;
+        used[side].push(y); return { side, reach: true, open: true, n, x: frame.left + x * scale - 5, y: frame.top + y * scale, edge: frame.right, floor: frame.floor };
+      }
       used[side].push(best.y);
       return { side, reach: true, open: best.open, n, x: frame.left + box.right * scale, y: frame.top + best.y * scale, edge: frame.right, floor: frame.floor };
     };
