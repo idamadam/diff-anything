@@ -100,9 +100,6 @@ somebody where to look.
 - **When one of them is right,** such as a design somebody has to match, give
   `start.sh` the wrong one first. Then every arrow reads from what it is to what it
   should be, and nothing right is struck out.
-- **Something that is somewhere else now** gets a line from its old place to its new
-  one: `was=".old-place"` on its callout, with the two next to each other. This is how
-  to answer "where did it go?", in place of numbers and a key.
 - **Something that is gone** gets its callout on the old one, where it was. A line to
   an empty spot points at nothing.
 - **If you found what to do about it,** a fix you tried, show that next to it too.
@@ -185,8 +182,8 @@ It finds and measures the changes, writes them to `changes.json`, which its page
 and draws them with its own hints for names. It sees dots, not things: name each change
 in that file, drop what does not matter, and draw the page again. **Join what is one
 change:** a tab that went and a button that came may be the same thing. Give it one
-name, with `whereBefore` from the first and `whereAfter` from the second, and a line
-joins the two places. All the tags work on them.
+name, with `whereBefore` from the first and `whereAfter` from the second. All the tags
+work on them.
 
 For a 3D part, a map or a recording, measure with a script of your own and write
 the file from it. `references/pictures.md` has the format. Do not read numbers off

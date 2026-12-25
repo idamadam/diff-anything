@@ -23,7 +23,7 @@
   const fail = (node, why) => { wrong.push(tagOf(node) + " " + why); return null; };
   const ALLOWED = {
     "diff-version": ["id", "src", "from", "width", "height", "changes"], "diff-view": ["id", "of", "against", "marks", "crop", "pad", "alone", "width", "height", "frame"],
-    "diff-callouts": ["on", "show", "only", "except", "component", "closeups", "codes"], "diff-callout": ["on", "about", "was", "name", "show", "closeup", "codes"],
+    "diff-callouts": ["on", "show", "only", "except", "component", "closeups", "codes"], "diff-callout": ["on", "about", "name", "show", "closeup", "codes"],
     "diff-closeup": ["of", "against", "about", "show", "width"], "diff-value": ["of", "against", "about", "show", "from", "to", "codes"],
   };
   const plainAttribute = (name) => /^(class|style|id|title|lang|dir|role|hidden)$|^(data|aria)-/.test(name);
@@ -514,20 +514,6 @@
     const phrased = about.map((note) => { let at = 0; return note.rows.map((row) => ({ row, phrase: row.text ? null : (note.calm && note.calm.phrases[at++]) || row.property })); }).flat();
     return { ...about[0], calm: { ...about[0].calm, lead: "Changed", phrases: phrased.filter(({ row }) => !row.text).map(({ phrase }) => phrase) }, rows: phrased.map(({ row }) => row), changes: [change.n], reworded: about.every((note) => note.reworded), of: about };
   };
-  // Where it was, for something that is now somewhere else: `was` on a callout names the place on the old one. By
-  // itself it is the same thing there. On a picture, what moved far says so itself.
-  const oldOf = (view) => views.find((other) => other !== view && other.side === "before" && other.pair && keyOf(other.pair) === keyOf(view.pair));
-  const cameFrom = (node, view, change) => {
-    const said = node.getAttribute("was"); if (said === "none" || !view.pair || view.side !== "after") return null; const old = oldOf(view), given = change && view.pair.given && change.what === "moved";
-    if (said === null && !(given && old)) return null;
-    if (!old) return fail(node, "says where it was, so the old one has to be on the page too, next to this one.");
-    const spot = said ? (query(node, old.frame.contentWindow.document, said) || [])[0] : change && nodeOf(view.pair, change, "before");
-    if (!spot) return said === null ? null : fail(node, said ? "says it was at “" + said + "”, which matches nothing in " + old.of + "." : "says it was somewhere else, but it is new. Name the place it was with was=\"...\".");
-    if (!overlaps(old, spot)) return said === null ? null : fail(node, "says it was at a place the view of " + old.of + " does not show.");
-    // A few pixels are not a move anybody has to be shown.
-    if (said === null) { const [a, b] = [spot, nodeOf(view.pair, change, "after")].map((one) => one.getBoundingClientRect()); if (Math.hypot(a.left - b.left, a.top - b.top) < Math.max(60, a.height * 1.5)) return null; }
-    return { view: old, node: spot };
-  };
   const byHand = new Map(), onBroke = [];
   for (const node of all("diff-callout")) {
     const view = viewFor(node); if (!view) continue; const column = node.parentElement.closest("diff-callouts"), about = node.getAttribute("about"); if (!about) { fail(node, "needs `about`, a CSS selector for what it points at in " + view.of + "."); continue; }
@@ -547,7 +533,7 @@
     phrases = phrases.filter((phrase, at) => keep(plain[at])); rows = rows.filter(keep); if (none) { rows = []; phrases = []; }
     phrases.push(...given.map((row) => row.property)); rows = [...rows, ...given]; for (const row of given) claimed.push({ about: node.getAttribute("name") || about, value: row.property, from: row.before, to: row.after });
     const target = change && nodeOf(pair, change, view.side) || seen[0] || matched[0], called = node.getAttribute("name"), full = { kind: "changed", calm: { lead: rows.some((row) => !row.text) ? "Changed" : "", where: called !== null ? called : note && note.calm && !none ? note.calm.where : "", phrases }, rows, changes: note ? note.changes : [], reworded: rows.length > 0 && rows.every((row) => row.text) };
-    node.textContent = ""; const made = place(node, view, column, target, full, { from: cameFrom(node, view, change) }); if (!rows.length) all(".note-detail", made).forEach((one) => one.remove()); else if (rows.every((row) => row.text)) all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!full.calm.where) all(".note-title", made).forEach((one) => one.remove());
+    node.textContent = ""; const made = place(node, view, column, target, full); if (!rows.length) all(".note-detail", made).forEach((one) => one.remove()); else if (rows.every((row) => row.text)) all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!full.calm.where) all(".note-title", made).forEach((one) => one.remove());
     if (pair && change) { const line = all(".note-row.copy", made)[0]; if (line) line.replaceChildren(wordsOf(pair, change)); }
     if (words.length) { const say = element("div", "note-say"); say.append(...words); made.append(say); }
     if (pair && pair.given && change) { all(".note-detail > span:not(.note-rows)", made).forEach((one) => one.remove()); if (!words.length && note.say) made.append(element("div", "note-say", note.say)); }
@@ -578,7 +564,7 @@
     });
     for (const note of pair.given || node.getAttribute("closeups") === "all" ? free : pair.result.gather(free, (n, property) => (view.byHand || new Set()).has(n + "|" + tidy(property)))) {
       const seen = note.changes.map((n) => pair.byNumber.get(n)).filter((change) => change && inView(view, change) && allowed(nodeOf(pair, change, view.side))); if (!seen.length) continue;
-      const made = element("diff-callout"); node.append(made); const inside = place(made, view, node, nodeOf(pair, seen[0], view.side), note, { others: seen.map((change) => nodeOf(pair, change, view.side)), from: seen.length === 1 ? cameFrom(made, view, seen[0]) : null }); copyRows(pair, inside, note);
+      const made = element("diff-callout"); node.append(made); const inside = place(made, view, node, nodeOf(pair, seen[0], view.side), note, { others: seen.map((change) => nodeOf(pair, change, view.side)) }); copyRows(pair, inside, note);
       if (pair.given) all(".note-detail > span:not(.note-rows)", inside).forEach((one) => one.remove());
       for (const n of note.changes) { if (note.kind !== "changed" || !note.rows.length) tell(pair, n, true); for (const row of note.rows) tell(pair, n, row.text ? "Text" : row.property); }
       for (const one of note.inner || []) for (const n of one.changes || []) tell(pair, n, true);
@@ -680,7 +666,7 @@
     }
     return ways.sort((one, two) => one.cost - two.cost).slice(0, 10);
   };
-  const svg = make("svg", { class: "page-lines", "aria-hidden": "true" }); document.body.append(svg); let missing = 0, unlined = 0, crowdedMoves = 0;
+  const svg = make("svg", { class: "page-lines", "aria-hidden": "true" }); document.body.append(svg); let missing = 0, unlined = 0;
   const groups = new Map(); for (const item of callouts) { const key = item.column || item.node; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
   for (const items of groups.values()) for (const item of items) {
     const head = (item.node.querySelector(".note-title, .note-say, .note-detail") || item.node).getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(item.node.querySelector(".note-title, .note-say, .note-detail") || item.node); const words = range.getBoundingClientRect(), shell = item.view.shell.getBoundingClientRect(), side = sideOf(head, shell);
@@ -707,33 +693,6 @@
     }
   }
 
-  // ---- from where it was to where it is: a line between the two, down the space between them
-  const moves = callouts.filter((item) => item.from), laid = [];
-  const stretches = (points) => points.slice(1).map((point, at) => [points[at], point]);
-  const meet = ([[a, b], [c, d]], [[e, f], [g, h]]) => {
-    const [l, r, t, u] = [Math.min(a, c), Math.max(a, c), Math.min(b, d), Math.max(b, d)], [m, n, o, p] = [Math.min(e, g), Math.max(e, g), Math.min(f, h), Math.max(f, h)], along = (r - l > u - t) === (n - m > p - o), near = along ? 4 : 0;
-    return r > m - near && l < n + near && u > o - near && t < p + near ? (along ? 40 : 14) : 0;
-  };
-  if (moves.length > 5) crowdedMoves = moves.length;
-  for (const item of moves) {
-    const [was, now] = [item.from.view.shell, item.view.shell].map((shell) => shell.getBoundingClientRect()), sign = now.left >= was.right ? 1 : was.left >= now.right ? -1 : 0, called = "“" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "”";
-    const [low, high] = sign > 0 ? [was.right, now.left] : [now.right, was.left], need = 18 + moves.length * 7;
-    if (!sign) { problems.push("The line from where " + called + " was has no way to get there. Put the old one next to the new one, not over or under it."); continue; }
-    if (high - low < need) { problems.push("The old one and the new one are " + Math.round(high - low) + " apart, too close for the lines between them. Leave " + need + " or more."); break; }
-    const outs = waysOut(item.from.view, item.from.node, sign), ins = waysOut(item.view, item.about, -sign), lanes = Array.from({ length: Math.floor((high - low - 18) / 7) + 1 }, (_, at) => low + 9 + at * 7); let best = null;
-    for (const out of outs) for (const into of ins) for (const lane of lanes) {
-      const base = out.cost + into.cost + Math.abs(lane - (low + high) / 2) / 14; if (best && base >= best.cost) continue;
-      const [y1, y2] = [out.points[out.points.length - 1][1], into.points[into.points.length - 1][1]], points = [...out.points.slice(0, -1), [lane, y1], [lane, y2], ...into.points.slice(0, -1).reverse()], mine = stretches(points), cost = base + laid.reduce((sum, other) => sum + mine.reduce((all, one) => all + other.reduce((more, two) => more + meet(one, two), 0), 0), 0);
-      if (!best || cost < best.cost) best = { cost, points };
-    }
-    if (!best) { problems.push("The line from where " + called + " was could not be drawn: one of its places is at the very edge of what is shown."); continue; }
-    laid.push(stretches(best.points)); item.moved = true;
-    const points = best.points.filter((point, at, all) => !at || Math.hypot(point[0] - all[at - 1][0], point[1] - all[at - 1][1]) > 0.5).map(([x, y]) => [Math.round(x) + 0.5, Math.round(y) + 0.5]);
-    const d = cornered(points);
-    const [ex, ey] = points[points.length - 1], [qx, qy] = points[points.length - 2], turn = Math.atan2(ey - qy, ex - qx), tip = (way, long) => (ex + Math.cos(turn + way) * long) + " " + (ey + Math.sin(turn + way) * long), head = "M" + tip(2.5, 7.5) + "L" + ex + " " + ey + "L" + tip(-2.5, 7.5), group = make("g", { class: "move" });
-    group.append(make("path", { class: "under", d }), make("path", { class: "under", d: head }), make("path", { d }), make("path", { d: head }), make("circle", { cx: points[0][0], cy: points[0][1], r: 3 })); svg.append(group);
-  }
-
   // ---- what a reader should know that the page does not say, and what is wrong with how it came out
   // What is worth a second look before this is sent: a fact in the words that changed, and words that got hard to read.
   const check = [...seenPairs.values()].filter((pair) => !pair.given).flatMap((pair) => secondLook(pair).map((one) => ({ before: pair.before, after: pair.after, ...one })));
@@ -747,7 +706,7 @@
     }
   }
   // Too much for a person to take in. Not a fault in the page, so it is said apart from the problems.
-  const crowded = crowdedMoves ? [crowdedMoves + " lines from old places to new ones. Past about five they are hard to follow. Keep the ones people will look for, and turn the rest off with was=\"none\"."] : [], perView = new Map(); for (const item of callouts) perView.set(item.view, (perView.get(item.view) || 0) + 1);
+  const crowded = [], perView = new Map(); for (const item of callouts) perView.set(item.view, (perView.get(item.view) || 0) + 1);
   const strained = (view) => callouts.filter((item) => item.view === view && item.strain > 70).length, tiny = new Map(); for (const [view, count] of perView) if (count > 14 || (count > 8 && strained(view) > 4)) crowded.push(count + " callouts on the view of " + view.of + ". Past about eight they are hard to follow. Show part of it with `crop`, or make two pages.");
   for (const view of views) {
     // How large the words that changed come out, on the page as it is.
@@ -773,7 +732,7 @@
   const page = { width: Math.ceil(document.body.getBoundingClientRect().right), height: Math.ceil(Math.max(document.body.getBoundingClientRect().bottom, root.getBoundingClientRect().height)) };
   for (const [what, node] of solid) { const box = node.getBoundingClientRect(); if (box.right > page.width + 1 || box.left < -1) problems.push(what + " runs off the page, which is " + page.width + " wide."); }
   const data = { ...(givenBy.length ? { notMeasuredHere: givenBy } : {}), ...(tooLarge.length ? { closeUpsNotShown: tooLarge.map((name) => ({ name, why: "It is so large that a close-up would show it smaller than the picture does." })) } : {}), comparisons: [...seenPairs.values()].map((pair) => ({ before: pair.before, after: pair.after, total: pair.result.total, consequences: pair.result.consequences, changes: pair.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, what, ...rest }) => (what ? { ...rest, kind: what } : rest)) })),
-    sizes: Object.fromEntries([...versions.values()].filter((version) => version.size).map((version) => [version.id, version.size])), ...(broke.length ? { broke } : {}), check, notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, ...(moves.length ? { moved: moves.filter((item) => item.moved).length } : {}), closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
+    sizes: Object.fromEntries([...versions.values()].filter((version) => version.size).map((version) => [version.id, version.size])), ...(broke.length ? { broke } : {}), check, notShown, ...(claimed.length ? { notMeasured: claimed } : {}), problems, crowded, drawn: { views: views.length, callouts: callouts.length, lines: callouts.length - missing - unlined, closeUps: all(".window").length }, ...(themed ? { theme: themed } : {}), page };
   // For a page to start from: a line to paste for each thing that changed, pointing at the right place.
   if (starting) {
     const selectorOf = (node) => {
