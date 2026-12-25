@@ -55,11 +55,15 @@
     const SOFT = { help: "hint", hint: "hint", desc: "hint", caption: "caption", pill: "badge", tag: "tag", chip: "chip", cta: "button", btn: "button", box: "bar", row: "row", tile: "tile", card: "card", badge: "badge", link: "link", line: "line", notice: "notice", section: "section", paragraph: "text", heading: "heading", button: "button", input: "field", label: "label", panel: "panel", message: "message", chart: "chart", sidebar: "sidebar", form: "form", table: "table", list: "list", column: "column", total: "total", price: "price", status: "status", owner: "owner", date: "date", time: "time", bar: "bar", dot: "dot", seat: "seat", desk: "desk", room: "room" };
     const classOf = (own) => String((own.getAttribute && own.getAttribute("class")) || "");
     const isField = (own) => /^(input|textarea|select)$/i.test(own.tagName) || own.getAttribute("role") === "textbox" || /(^|[-_ ])(input|field|textbox)([-_ ]|$)/i.test(classOf(own));
+    // Something the code only calls a box: with words on it a card, or a bar where it is long and thin. A bar in a
+    // chart, or a line of progress, has none.
+    const boxNoun = (own) => { const { width, height } = own.getBoundingClientRect(), says = Boolean(own.textContent.trim()); return !says ? (Math.max(width, height) > Math.min(width, height) * 1.6 ? "bar" : "box") : width > height * 6 ? "bar" : height >= 56 ? "card" : "box"; };
     const nounOf = (own, note) => {
       const tag = own.tagName.toLowerCase();
       // In a drawing only the tag or the class says what a shape is.
       if (own.ownerSVGElement) return NOUNS[tag] || SOFT[firstClass(own).toLowerCase()] || "";
       if (tag === "svg" && own.querySelector("text")) return "drawing";
+      if (tag === "svg" && Math.min(own.getBoundingClientRect().width, own.getBoundingClientRect().height) > 56) return "image";
       if (tag === "input" && /checkbox|radio/.test(own.type)) return own.type;
       if (isField(own) && !own.querySelector("input, textarea, select, label")) return "field";
       if (own.getAttribute("role") === "button") return "button";
@@ -68,6 +72,7 @@
       if (NOUNS[tag] && !(tag === "a" && /btn|button|cta/i.test(classOf(own)))) return NOUNS[tag];
       const named = String(note.title || "").toLowerCase();
       // A name that only the code uses says nothing to the reader: fall back to what it looks like.
+      if (named === "box") return boxNoun(own);
       if (SOFT[named]) return SOFT[named];
       if (tag === "a") return "button";
       if (own.children.length === 1 && own.children[0].textContent.trim() === own.textContent.trim() && own.children[0].children.length === 0) return "around";
@@ -138,7 +143,7 @@
       const texts = owns.map((own) => wordsOn(own) || held(own));
       if (count === 1 && noun === "around") return texts[0] ? "The area around “" + texts[0] + "”" : "One area";
       const item = count === 1 && noun !== "around" ? itemOf(owns[0], members[0]) : "";
-      if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : SOFT[firstClass(owns[0]).toLowerCase()] || ""; const again = texts[0] && texts[0].toLowerCase().includes(item.toLowerCase()); return part ? "The “" + item + "” " + part : again ? "“" + (texts[0].toLowerCase().startsWith(item.toLowerCase()) ? item : texts[0]) + "”" : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
+      if (item) { const part = noun && noun !== "text" && noun !== "section" ? noun : firstClass(owns[0]).toLowerCase() === "box" ? boxNoun(owns[0]) : SOFT[firstClass(owns[0]).toLowerCase()] || ""; const again = texts[0] && texts[0].toLowerCase().includes(item.toLowerCase()); return part ? "The “" + item + "” " + part : again ? "“" + (texts[0].toLowerCase().startsWith(item.toLowerCase()) ? item : texts[0]) + "”" : texts[0] ? "“" + texts[0] + "” in “" + item + "”" : "In “" + item + "”"; }
       if (count === 1) return texts[0] ? (noun && noun !== "text" ? "The “" + texts[0] + "” " + noun : "“" + texts[0] + "”") : noun ? "The " + noun : below(owns[0]) || "One element";
       const distinct = [...new Set(texts.filter(Boolean))];
       if (distinct.length === 1 && texts.every(Boolean)) return (count === 2 ? "Both “" : "All " + count + " “") + distinct[0] + "” " + plural(noun, count);
