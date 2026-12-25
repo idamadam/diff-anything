@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 # Diff anything

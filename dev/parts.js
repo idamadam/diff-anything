@@ -46,8 +46,27 @@
     frame.parentElement.style.width = Math.round(crop.width * scale) + "px";
     frame.parentElement.style.height = Math.round(crop.height * scale) + "px";
   };
-  // What was found, worded for a reader: one note for each thing, called by a name people would use.
+  // Things with no words on them that look alike, the bars of a chart or the empty squares of a board, cannot be told
+  // apart, so which of them is new is a guess. Only as many are said to be new as there are more of now, and none
+  // that is inside something new itself. A new thing with words on it is said on its own, by its name.
+  function onlyGained(result, recorded) {
+    const kindOf = (own) => own.tagName + " " + String(own.getAttribute("class") || "").trim().split(/\s+/)[0], byNumber = new Map(result.changes.map((change) => [change.n, change]));
+    const bare = (own) => !own.textContent.trim() && !own.ownerSVGElement && !own.querySelector("svg, img") && !/^(IMG|INPUT|CANVAS|VIDEO|HR)$/i.test(own.tagName);
+    const bodyOf = (side) => { const one = [...recorded[side].elements.values()][0]; return one && one.ownerDocument.body; };
+    const alike = (side, own) => (bodyOf(side) ? [...bodyOf(side).querySelectorAll(own.tagName)].filter((one) => kindOf(one) === kindOf(own) && bare(one)).length : 0);
+    result.notes = result.notes.flatMap((note) => {
+      const side = note.kind === "added" ? "after" : note.kind === "removed" ? "before" : "", other = side === "after" ? "before" : "after"; if (note.written || !side) return [note];
+      const own = (n) => recorded[side].elements.get((byNumber.get(n) || {})[side + "Id"]), fresh = result.changes.filter((change) => change.kind === note.kind).map((change) => recorded[side].elements.get(change[side + "Id"])).filter(Boolean);
+      // A few alike can be told apart by where they are. Six and more cannot.
+      const blank = note.changes.filter((n) => own(n) && bare(own(n)) && alike(side, own(n)) >= 6), named = note.changes.filter((n) => !blank.includes(n)); if (!blank.length) return [note];
+      const inside = blank.filter((n) => fresh.some((one) => one !== own(n) && one.contains(own(n)))), kept = [];
+      for (const n of blank.filter((one) => !inside.includes(one))) { const like = (m) => kindOf(own(m)) === kindOf(own(n)); if (kept.filter(like).length < alike(side, own(n)) - alike(other, own(n)) - inside.filter(like).length) kept.push(n); }
+      if (kept.length === blank.length && !named.length) return [note];
+      return [...(named.length ? [{ ...note, changes: named }] : []), ...(kept.length ? [{ ...note, changes: kept }] : [])];
+    });
+  }
   function calm(result, recorded) {
+    onlyGained(result, recorded);
     // What a change is about, in the reader's words: the text they can see on it and a plain noun,
     // never the name the code gives it.
     const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).trim() + "…" : flat; };
@@ -57,7 +76,8 @@
     const isField = (own) => /^(input|textarea|select)$/i.test(own.tagName) || own.getAttribute("role") === "textbox" || /(^|[-_ ])(input|field|textbox)([-_ ]|$)/i.test(classOf(own));
     // Something the code only calls a box: with words on it a card, or a bar where it is long and thin. A bar in a
     // chart, or a line of progress, has none.
-    const boxNoun = (own) => { const { width, height } = own.getBoundingClientRect(), says = Boolean(own.textContent.trim()); return !says ? (Math.max(width, height) > Math.min(width, height) * 1.6 ? "bar" : "box") : width > height * 6 ? "bar" : height >= 56 ? "card" : "box"; };
+    const inRow = (own) => { const kin = own.parentElement ? [...own.parentElement.children].filter((other) => other.tagName === own.tagName && !other.textContent.trim()).map((other) => other.getBoundingClientRect()) : []; return kin.length >= 4 && kin.every((box) => Math.abs(box.bottom - kin[0].bottom) < 1.5 && Math.abs(box.width - kin[0].width) < 1.5) && kin.some((box) => Math.abs(box.height - kin[0].height) > 1.5); };
+    const boxNoun = (own) => { const { width, height } = own.getBoundingClientRect(), says = Boolean(own.textContent.trim()); return !says ? (Math.max(width, height) > Math.min(width, height) * 1.6 || inRow(own) ? "bar" : "box") : width > height * 6 ? "bar" : height >= 56 ? "card" : "box"; };
     const nounOf = (own, note) => {
       const tag = own.tagName.toLowerCase();
       // In a drawing only the tag or the class says what a shape is.
