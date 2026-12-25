@@ -52,7 +52,7 @@
     return (pair.pairs = found);
   };
   // `component` is a selector for the thing that was changed on purpose, `changedSomewhere` whether any of them was.
-  function effects(pair, component, changedSomewhere) {
+  function effects(pair, component, changedSomewhere, uneven = Boolean(component)) {
     const pairs = pairUp(pair), was_of = new Map(pairs.map(([was, now]) => [now, was])), wide = pair.frames.after.offsetWidth, noun = component && /(^|[ .-])(btn|button)/i.test(component) ? "button" : "";
     const found = new Map(), add = (kind, now, more = {}) => { if (!found.has(kind)) found.set(kind, []); found.get(kind).push({ now, was: was_of.get(now), ...more }); };
     const doc = pair.frames.after.contentWindow.document, old = pair.frames.before.contentWindow.document;
@@ -83,7 +83,7 @@
     for (const part of parts) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const [oldLeaf, leaf] of leaves) if (!part.contains(leaf) && !leaf.contains(part) && meet(part, leaf) && !meet(was, oldLeaf)) { add("covers", part, { name: words(part), other: words(leaf) }); break; } }
     // A box beside it, a field say, that was as tall as it and no longer is.
     const boxed = (node) => { const style = node.ownerDocument.defaultView.getComputedStyle(node); return parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderBottomWidth) > 0; }, tall = (node) => node.getBoundingClientRect().height;
-    for (const part of component ? parts : []) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const beside of part.parentElement.children) { const old = was_of.get(beside); if (parts.has(beside) || !old || old.parentElement !== was.parentElement || !VISIBLE(beside) || !VISIBLE(old) || !boxed(beside) || !level(was, old) || !level(part, beside) || Math.abs(tall(was) - tall(old)) > 0.6) continue; const by = Math.round(tall(part) - tall(beside)); if (Math.abs(by) >= 2) add("uneven", beside, { name: words(beside), by }); } }
+    for (const part of uneven ? parts : []) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const beside of part.parentElement.children) { const old = was_of.get(beside); if (parts.has(beside) || !old || old.parentElement !== was.parentElement || !VISIBLE(beside) || !VISIBLE(old) || !boxed(beside) || !level(was, old) || !level(part, beside) || Math.abs(tall(was) - tall(old)) > 0.6) continue; const by = Math.round(tall(part) - tall(beside)); if (Math.abs(by) >= 2) add("uneven", beside, { name: words(beside), by }); } }
     // Alike things in a row that grew, and how many of them still show.
     const done = new Map();
     for (const [was, now] of pairs) {

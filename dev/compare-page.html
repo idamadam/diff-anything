@@ -134,7 +134,7 @@ PASTE THE AFTER HTML HERE
     const recorded = { before: DiffAnything.record(before), after: DiffAnything.record(after) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: after.innerWidth, height: after.innerHeight });
     // What the change did to the things around it: read now, before anything is drawn over the two.
-    const facts = effects({ frames, recorded, changes: result.changes }, null).filter((fact) => fact.needsALook);
+    const facts = effects({ frames, recorded, changes: result.changes }, null, false, true).filter((fact) => fact.needsALook);
     if (written) result.notes = DiffAnything.notes(result, written, { missing: "report" });
     const grouped = JSON.parse(JSON.stringify(result.notes));
     calm(result, recorded);
@@ -212,11 +212,15 @@ PASTE THE AFTER HTML HERE
       board.after(list);
     }
 
+    for (const one of result.broke.filter((item) => !item.change)) {
+      const line = element("p", "also"); line.append(element("b", "", (one.what || "Something") + "  "), one.says);
+      (document.querySelector(".plain-list") || board).after(line);
+    }
     if (result.consequences) {
       const also = element("p", "also");
       also.appendChild(element("b", "", "Not shown  "));
       also.appendChild(document.createTextNode(result.consequences + (result.consequences === 1 ? " element that" : " elements that") + " only moved to make room"));
-      (document.querySelector(".plain-list") || board).after(also);
+      const above = [...document.querySelectorAll("p.also")].pop(); (above || document.querySelector(".plain-list") || board).after(also);
     }
     const pushed = result.consequences || 0;
     status.hidden = Boolean(result.total) && !result.truncated && !result.missing;
@@ -260,14 +264,19 @@ PASTE THE AFTER HTML HERE
   // What a change broke, each as a callout at its place and first of all: a label that wraps now matters more than
   // the padding that made it. A label that was given more words is meant to be longer.
   function sayBroke(result, facts, recorded, written) {
+    // What only moved to make room has no callout, so nothing can be said there.
+    const shown = new Set(result.notes.flatMap((note) => note.changes)), changes = result.changes.filter((change) => shown.has(change.n) && change.afterRect);
     const out = [], elements = recorded.after.elements, value = (row, which) => String(row[which]);
     const says = { wraps: (rows) => "Now wraps to " + value(rows[0], "after") + " lines", drops: () => "Dropped to a line of its own", cut: () => "Its words are cut short now",
       sideways: (rows) => "Wider than its window: " + value(rows[0], "after") + " in " + value(rows[0], "before"), covers: (rows) => "Now covers " + value(rows[0], "after"),
-      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before") };
+      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), uneven: (rows) => "Now " + value(rows[0], "after") + " than the one beside it", fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before") };
     for (const fact of facts) {
       const about = fact.about.filter(({ was, now }) => !(fact.kind === "wraps" && was && was.textContent !== now.textContent)); if (!about.length || !says[fact.kind]) continue;
-      const say = says[fact.kind](fact.rows), at = (node) => result.changes.find((change) => change.afterRect && elements.get(change.afterId) === node);
-      const change = about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => result.changes.find((one) => one.afterRect && elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
+      let say = says[fact.kind](fact.rows); const at = (node) => changes.find((change) => elements.get(change.afterId) === node);
+      // The field that was left behind did not change: the one that grew beside it says so.
+      const beside = fact.kind === "uneven" && !at(about[0].now) && [...about[0].now.parentElement.children].map(at).find(Boolean);
+      if (beside) say = "Now " + (/shorter/.test(say) ? say.match(/[0-9]+/)[0] + " taller" : say.match(/[0-9]+/)[0] + " shorter") + " than the box beside it";
+      const change = beside || about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => changes.find((one) => elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
       out.push({ kind: fact.kind, what: fact.name.replace(/[“”]/g, ""), says: say, ...(change ? { change: change.n } : {}) });
       // Somebody's own words about that place already say it, and a callout about that one thing can say this too.
       if (!change || (written && result.notes.some((note) => note.written && note.changes.includes(change.n)))) continue;
@@ -284,7 +293,7 @@ PASTE THE AFTER HTML HERE
     if (!note.calm || !note.rows) return;
     const plain = note.rows.filter((row) => !row.text), of = (name) => plain.find((row) => row.color && !row.side && new RegExp("^" + name + "$", "i").test(row.property || "")), same = (value) => DiffAnything.colourOf(value);
     const [fill, edge] = [of("background( colou?r)?"), of("border colou?r")]; if (!fill || !edge || fill.beforeGradient || fill.afterGradient || same(fill.before) !== same(edge.before) || same(fill.after) !== same(edge.after)) return;
-    note.calm.phrases[plain.indexOf(fill)] = "Fill and border"; note.calm.phrases.splice(plain.indexOf(edge), 1); note.rows.splice(note.rows.indexOf(edge), 1);
+    const at = plain.indexOf(fill), said = note.calm.phrases[at].replace(/background( colou?r)?$/i, "fill and border"); note.calm.phrases[at] = said[0].toUpperCase() + said.slice(1); note.calm.phrases.splice(plain.indexOf(edge), 1); note.rows.splice(note.rows.indexOf(edge), 1);
   }
   // Plain words, most important first.
   // Callouts in a band above and below each side, each over or under its place, joined to it by a line.
@@ -387,6 +396,8 @@ PASTE THE AFTER HTML HERE
           entry.node = noteNode(entry.note);
           entry.node.classList.add("callout");
           entry.node.style.width = width + "px";
+          // Too narrow for two codes on a line: the swatches say it, and the codes are in the data.
+          if (width < 224) entry.node.dataset.tight = "true";
           addUnder(entry.node, entry.note, entry.change.n, width);
           layer.appendChild(entry.node);
         }

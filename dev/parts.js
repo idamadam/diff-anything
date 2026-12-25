@@ -407,6 +407,8 @@
         if (row.before === undefined || row.after === undefined) { rows.appendChild(element("span", "note-row", exact ? note.calm.phrases[plain.indexOf(row)] : row.property)); continue; }
         const line = element("span", "note-row" + (row.text ? " copy" : ""));
         if (!row.text) line.appendChild(element("span", "prop", note.calm.phrases[plain.indexOf(row)]));
+        // With a long name there is no room left for two colour codes on the line.
+        if (row.color && !line.dataset.long && String(note.calm.phrases[plain.indexOf(row)]).length > 20) line.dataset.long = "true";
         const value = (className, raw, gradient) => {
           const cell = element("span", "value " + className);
           if (row.text) cell.textContent = "“" + raw + "”";
@@ -827,6 +829,7 @@
     // An element that several callouts are about has one place its lines leave from.
     const made = new Map();
     const anchorFor = (n) => { if (!made.has(n)) made.set(n, placeFor(n)); return made.get(n); };
+    const reached = (n) => { const change = byNumber.get(n), at = change && change.afterRect; return Boolean(at) && clearWay(frames, board.recorded, "after", change.afterId, scale, at.x + at.width, at.y + at.height / 2, 1e6, at.y + at.height / 2); };
     const placeFor = (n) => {
       const change = byNumber.get(n);
       // A note can name something that is not on this board, such as what was removed.
@@ -864,7 +867,9 @@
         if (over || !clearWay(frames, board.recorded, side, id, scale, x, y, 1e6, y)) continue;
         used[side].push(y); return { side, reach: true, open: true, n, x: frame.left + x * scale - 5, y: frame.top + y * scale, edge: frame.right, floor: frame.floor };
       }
-      used[side].push(best.y);
+      // One of several alike that no line can reach leaves the height free: another of them speaks for it.
+      const spare = !best.open && (result.notes || []).filter((note) => note.changes.includes(n)).every((note) => note.changes.some((m) => m !== n && reached(m)));
+      if (!spare) used[side].push(best.y);
       return { side, reach: true, open: best.open, n, x: frame.left + box.right * scale, y: frame.top + best.y * scale, edge: frame.right, floor: frame.floor };
     };
 

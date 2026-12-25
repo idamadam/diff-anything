@@ -90,7 +90,8 @@ PASTE THE AFTER HTML HERE
   .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }
   .note-row[data-close] .hex { display: inline; }
   /* The picture from compare.sh is for somebody who builds it: there every code is written out. */
-  :root[data-codes] .note-row .hex, :root[data-codes] .note-box.callout .note-row .hex { display: inline; font: inherit; }
+  :root[data-codes] .note-box:not([data-tight]):not(.with-window) .note-row:not([data-long]) .hex, :root[data-codes] .note-box.callout:not([data-tight]) .note-row:not([data-long]) .hex { display: inline; font: inherit; }
+  :root[data-codes] .note-row:not(:has(.value)) { white-space: normal; }
   /* A long value wraps instead of running under the close-up. */
   .with-window .note-row { flex-wrap: wrap; white-space: normal; }
   .with-window .note-row > .prop { flex: 0 1 auto; }
@@ -3294,6 +3295,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         if (row.before === undefined || row.after === undefined) { rows.appendChild(element("span", "note-row", exact ? note.calm.phrases[plain.indexOf(row)] : row.property)); continue; }
         const line = element("span", "note-row" + (row.text ? " copy" : ""));
         if (!row.text) line.appendChild(element("span", "prop", note.calm.phrases[plain.indexOf(row)]));
+        // With a long name there is no room left for two colour codes on the line.
+        if (row.color && !line.dataset.long && String(note.calm.phrases[plain.indexOf(row)]).length > 20) line.dataset.long = "true";
         const value = (className, raw, gradient) => {
           const cell = element("span", "value " + className);
           if (row.text) cell.textContent = "“" + raw + "”";
@@ -3714,6 +3717,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // An element that several callouts are about has one place its lines leave from.
     const made = new Map();
     const anchorFor = (n) => { if (!made.has(n)) made.set(n, placeFor(n)); return made.get(n); };
+    const reached = (n) => { const change = byNumber.get(n), at = change && change.afterRect; return Boolean(at) && clearWay(frames, board.recorded, "after", change.afterId, scale, at.x + at.width, at.y + at.height / 2, 1e6, at.y + at.height / 2); };
     const placeFor = (n) => {
       const change = byNumber.get(n);
       // A note can name something that is not on this board, such as what was removed.
@@ -3751,7 +3755,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         if (over || !clearWay(frames, board.recorded, side, id, scale, x, y, 1e6, y)) continue;
         used[side].push(y); return { side, reach: true, open: true, n, x: frame.left + x * scale - 5, y: frame.top + y * scale, edge: frame.right, floor: frame.floor };
       }
-      used[side].push(best.y);
+      // One of several alike that no line can reach leaves the height free: another of them speaks for it.
+      const spare = !best.open && (result.notes || []).filter((note) => note.changes.includes(n)).every((note) => note.changes.some((m) => m !== n && reached(m)));
+      if (!spare) used[side].push(best.y);
       return { side, reach: true, open: best.open, n, x: frame.left + box.right * scale, y: frame.top + best.y * scale, edge: frame.right, floor: frame.floor };
     };
 
@@ -3933,7 +3939,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     return (pair.pairs = found);
   };
   // `component` is a selector for the thing that was changed on purpose, `changedSomewhere` whether any of them was.
-  function effects(pair, component, changedSomewhere) {
+  function effects(pair, component, changedSomewhere, uneven = Boolean(component)) {
     const pairs = pairUp(pair), was_of = new Map(pairs.map(([was, now]) => [now, was])), wide = pair.frames.after.offsetWidth, noun = component && /(^|[ .-])(btn|button)/i.test(component) ? "button" : "";
     const found = new Map(), add = (kind, now, more = {}) => { if (!found.has(kind)) found.set(kind, []); found.get(kind).push({ now, was: was_of.get(now), ...more }); };
     const doc = pair.frames.after.contentWindow.document, old = pair.frames.before.contentWindow.document;
@@ -3964,7 +3970,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     for (const part of parts) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const [oldLeaf, leaf] of leaves) if (!part.contains(leaf) && !leaf.contains(part) && meet(part, leaf) && !meet(was, oldLeaf)) { add("covers", part, { name: words(part), other: words(leaf) }); break; } }
     // A box beside it, a field say, that was as tall as it and no longer is.
     const boxed = (node) => { const style = node.ownerDocument.defaultView.getComputedStyle(node); return parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderBottomWidth) > 0; }, tall = (node) => node.getBoundingClientRect().height;
-    for (const part of component ? parts : []) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const beside of part.parentElement.children) { const old = was_of.get(beside); if (parts.has(beside) || !old || old.parentElement !== was.parentElement || !VISIBLE(beside) || !VISIBLE(old) || !boxed(beside) || !level(was, old) || !level(part, beside) || Math.abs(tall(was) - tall(old)) > 0.6) continue; const by = Math.round(tall(part) - tall(beside)); if (Math.abs(by) >= 2) add("uneven", beside, { name: words(beside), by }); } }
+    for (const part of uneven ? parts : []) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const beside of part.parentElement.children) { const old = was_of.get(beside); if (parts.has(beside) || !old || old.parentElement !== was.parentElement || !VISIBLE(beside) || !VISIBLE(old) || !boxed(beside) || !level(was, old) || !level(part, beside) || Math.abs(tall(was) - tall(old)) > 0.6) continue; const by = Math.round(tall(part) - tall(beside)); if (Math.abs(by) >= 2) add("uneven", beside, { name: words(beside), by }); } }
     // Alike things in a row that grew, and how many of them still show.
     const done = new Map();
     for (const [was, now] of pairs) {
@@ -4082,7 +4088,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const recorded = { before: DiffAnything.record(before), after: DiffAnything.record(after) };
     const result = DiffAnything.diff(recorded.before, recorded.after, { width: after.innerWidth, height: after.innerHeight });
     // What the change did to the things around it: read now, before anything is drawn over the two.
-    const facts = effects({ frames, recorded, changes: result.changes }, null).filter((fact) => fact.needsALook);
+    const facts = effects({ frames, recorded, changes: result.changes }, null, false, true).filter((fact) => fact.needsALook);
     if (written) result.notes = DiffAnything.notes(result, written, { missing: "report" });
     const grouped = JSON.parse(JSON.stringify(result.notes));
     calm(result, recorded);
@@ -4160,11 +4166,15 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       board.after(list);
     }
 
+    for (const one of result.broke.filter((item) => !item.change)) {
+      const line = element("p", "also"); line.append(element("b", "", (one.what || "Something") + "  "), one.says);
+      (document.querySelector(".plain-list") || board).after(line);
+    }
     if (result.consequences) {
       const also = element("p", "also");
       also.appendChild(element("b", "", "Not shown  "));
       also.appendChild(document.createTextNode(result.consequences + (result.consequences === 1 ? " element that" : " elements that") + " only moved to make room"));
-      (document.querySelector(".plain-list") || board).after(also);
+      const above = [...document.querySelectorAll("p.also")].pop(); (above || document.querySelector(".plain-list") || board).after(also);
     }
     const pushed = result.consequences || 0;
     status.hidden = Boolean(result.total) && !result.truncated && !result.missing;
@@ -4300,14 +4310,19 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   // What a change broke, each as a callout at its place and first of all: a label that wraps now matters more than
   // the padding that made it. A label that was given more words is meant to be longer.
   function sayBroke(result, facts, recorded, written) {
+    // What only moved to make room has no callout, so nothing can be said there.
+    const shown = new Set(result.notes.flatMap((note) => note.changes)), changes = result.changes.filter((change) => shown.has(change.n) && change.afterRect);
     const out = [], elements = recorded.after.elements, value = (row, which) => String(row[which]);
     const says = { wraps: (rows) => "Now wraps to " + value(rows[0], "after") + " lines", drops: () => "Dropped to a line of its own", cut: () => "Its words are cut short now",
       sideways: (rows) => "Wider than its window: " + value(rows[0], "after") + " in " + value(rows[0], "before"), covers: (rows) => "Now covers " + value(rows[0], "after"),
-      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before") };
+      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), uneven: (rows) => "Now " + value(rows[0], "after") + " than the one beside it", fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before") };
     for (const fact of facts) {
       const about = fact.about.filter(({ was, now }) => !(fact.kind === "wraps" && was && was.textContent !== now.textContent)); if (!about.length || !says[fact.kind]) continue;
-      const say = says[fact.kind](fact.rows), at = (node) => result.changes.find((change) => change.afterRect && elements.get(change.afterId) === node);
-      const change = about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => result.changes.find((one) => one.afterRect && elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
+      let say = says[fact.kind](fact.rows); const at = (node) => changes.find((change) => elements.get(change.afterId) === node);
+      // The field that was left behind did not change: the one that grew beside it says so.
+      const beside = fact.kind === "uneven" && !at(about[0].now) && [...about[0].now.parentElement.children].map(at).find(Boolean);
+      if (beside) say = "Now " + (/shorter/.test(say) ? say.match(/[0-9]+/)[0] + " taller" : say.match(/[0-9]+/)[0] + " shorter") + " than the box beside it";
+      const change = beside || about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => changes.find((one) => elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
       out.push({ kind: fact.kind, what: fact.name.replace(/[“”]/g, ""), says: say, ...(change ? { change: change.n } : {}) });
       // Somebody's own words about that place already say it, and a callout about that one thing can say this too.
       if (!change || (written && result.notes.some((note) => note.written && note.changes.includes(change.n)))) continue;
@@ -4324,7 +4339,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     if (!note.calm || !note.rows) return;
     const plain = note.rows.filter((row) => !row.text), of = (name) => plain.find((row) => row.color && !row.side && new RegExp("^" + name + "$", "i").test(row.property || "")), same = (value) => DiffAnything.colourOf(value);
     const [fill, edge] = [of("background( colou?r)?"), of("border colou?r")]; if (!fill || !edge || fill.beforeGradient || fill.afterGradient || same(fill.before) !== same(edge.before) || same(fill.after) !== same(edge.after)) return;
-    note.calm.phrases[plain.indexOf(fill)] = "Fill and border"; note.calm.phrases.splice(plain.indexOf(edge), 1); note.rows.splice(note.rows.indexOf(edge), 1);
+    const at = plain.indexOf(fill), said = note.calm.phrases[at].replace(/background( colou?r)?$/i, "fill and border"); note.calm.phrases[at] = said[0].toUpperCase() + said.slice(1); note.calm.phrases.splice(plain.indexOf(edge), 1); note.rows.splice(note.rows.indexOf(edge), 1);
   }
   // Plain words, most important first.
   // Callouts in a band above and below each side, each over or under its place, joined to it by a line.
@@ -4427,6 +4442,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
           entry.node = noteNode(entry.note);
           entry.node.classList.add("callout");
           entry.node.style.width = width + "px";
+          // Too narrow for two codes on a line: the swatches say it, and the codes are in the data.
+          if (width < 224) entry.node.dataset.tight = "true";
           addUnder(entry.node, entry.note, entry.change.n, width);
           layer.appendChild(entry.node);
         }

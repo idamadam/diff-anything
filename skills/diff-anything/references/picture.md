@@ -39,11 +39,13 @@ at reading size. The only thing that varies is where they go.
   for can be of any change. Something long, like a button, is shown before
   above after. Changed words are struck and underlined in it as in the
   picture. On a wide piece it goes under the words.
-- Colours are shown as swatches with their codes. A fill and a border that
+- Colours are shown as swatches with their codes, or as swatches alone where there
+  is no room: beside a close-up, after a long name, or in a narrow annotation
+  above or below the picture. The exact values are always in the data. A fill and a border that
   changed from the same colour to the same colour are said once.
 - What the change broke has an annotation of its own, or a line in the one
   about that thing: “Now wraps to 2 lines”, “Dropped to a line of its own”,
-  “Its words are cut short now”, “Hard to read: contrast 5.2 → 2.4”. The data
+  “Its words are cut short now”, “Now 4 taller than the box beside it”, “Hard to read: contrast 5.2 → 2.4”. The data
   lists the same under `broke`. The caption's count leaves these out.
 - A note of yours that covers both something removed and something added
   or changed is shown once, beside the after. A note goes on the before side

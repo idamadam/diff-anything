@@ -53,7 +53,8 @@
   .note-row .hex { display: none; font: 400 11.5px/19px var(--mono); }
   .note-row[data-close] .hex { display: inline; }
   /* The picture from compare.sh is for somebody who builds it: there every code is written out. */
-  :root[data-codes] .note-row .hex, :root[data-codes] .note-box.callout .note-row .hex { display: inline; font: inherit; }
+  :root[data-codes] .note-box:not([data-tight]):not(.with-window) .note-row:not([data-long]) .hex, :root[data-codes] .note-box.callout:not([data-tight]) .note-row:not([data-long]) .hex { display: inline; font: inherit; }
+  :root[data-codes] .note-row:not(:has(.value)) { white-space: normal; }
   /* A long value wraps instead of running under the close-up. */
   .with-window .note-row { flex-wrap: wrap; white-space: normal; }
   .with-window .note-row > .prop { flex: 0 1 auto; }
