@@ -1,7 +1,7 @@
   /* One type scale and one ramp of greys. Nothing here reaches into the two renderings. */
   :root { color-scheme: light;
     --ink: #18181b; --ink-2: #3f3f46; --ink-3: #71717a; --ink-4: #a1a1aa; --rule: #e4e4e7;
-    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff; --shape-ink: #4c1d95;
+    --added: #0f766e; --removed: #b91c1c; --leader: #cfcfd6; --dot: #8b8b95; --shape: #7c5cff; --move: #6a4ce0; --shape-ink: #4c1d95;
     --paper: #fff; --edge: #d4d4da; --swatch-edge: rgba(0, 0, 0, .16); --radius: 10px; --line-weight: 1px; --line-dash: none; --title: 600 21px/27px var(--sans);
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }

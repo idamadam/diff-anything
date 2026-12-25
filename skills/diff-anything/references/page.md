@@ -105,6 +105,11 @@ and nothing is said twice:
 - It has to be about something its view shows. `problems` says when it is not.
 - It is set in the page's own type, a little larger for the name. Give the column
   a `font-size` to make all of it larger or smaller.
+- `was=".tab-buy"` says where it was on the old one, and draws a line from there to
+  where it is now. `was` alone means the same thing on the old one. The old view has
+  to stand beside the new one, with 50 pixels or so between. On pictures, a change
+  with two places far apart gets the line by itself, and `was="none"` takes it away.
+  Up to five of them are easy to follow. `--move` is their colour.
 - `closeup` puts a close-up with it.
 - `codes`, on one callout or the whole column, writes each colour's code beside
   its swatch, for somebody who has to copy it.

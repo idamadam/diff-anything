@@ -35,4 +35,7 @@
   .page-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
   .page-lines path { fill: none; stroke: var(--leader); stroke-width: var(--line-weight); stroke-dasharray: var(--line-dash); }
   .page-lines circle { fill: var(--dot); }
+  .page-lines .move path { stroke: var(--move); stroke-width: 1.6; stroke-dasharray: none; stroke-linecap: round; stroke-linejoin: round; }
+  .page-lines .move .under { stroke: #fff; stroke-width: 5; opacity: .85; }
+  .page-lines .move circle { fill: #fff; stroke: var(--move); stroke-width: 1.6; }
   #diff-anything-error { white-space: pre-wrap; color: #b91c1c; font: 500 14px/21px ui-sans-serif, system-ui, sans-serif; max-width: 720px; }

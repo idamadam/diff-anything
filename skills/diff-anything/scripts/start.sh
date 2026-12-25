@@ -55,7 +55,7 @@ folder=$(cd "$(dirname "$out")" && pwd)
 near() { case "$1" in "$folder"/*) printf '%s' "${1#"$folder"/}";; *) printf '%s' "$1";; esac; }
 safe() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/"/\&quot;/g; s/</\&lt;/g'; }
 show=""; [ -z "$broke" ] || show=' show="broke"'
-if [ "$width" -le 480 ]; then drawn=$width; [ "$drawn" -le 330 ] || drawn=330; body=$((drawn * 2 + 510)); else drawn=700; body=1190; fi
+if [ "$width" -le 480 ]; then drawn=$width; [ "$drawn" -le 330 ] || drawn=330; body=$((drawn * 2 + 530)); else drawn=700; body=1190; fi
 
 number=0 unnamed=""
 while IFS= read -r before && IFS= read -r after; do
@@ -64,7 +64,7 @@ while IFS= read -r before && IFS= read -r after; do
   case "$(printf '%s' "$after" | tr 'A-Z' 'a-z')" in *.png|*.jpg|*.jpeg|*.webp|*.gif)
     size=""; changes="$folder/changes$id.json"
     if [ ! -e "$changes" ] || [ -n "$force" ]; then sh "$here/read-pictures.sh" "$before" "$after" --out "$changes" ${scale:+--scale "$scale"} > /dev/null; fi
-    list=" changes=\"changes$id.json\""; unnamed="$unnamed $changes";;
+    list=" changes=\"changes$id.json\""; unnamed="$unnamed $changes"; show="$show closeups=\"none\"";;
   esac
   printf '<diff-version id="was%s" src="%s"%s></diff-version>\n<diff-version id="now%s" from="was%s" src="%s"%s%s></diff-version>\n' "$id" "$(safe "$(near "$before")")" "$size" "$id" "$id" "$(safe "$(near "$after")")" "$size" "$list" >> "$work/versions"
   {
@@ -99,8 +99,8 @@ PAGE
   cat <<PAGE
 <style>
 body { width: ${body}px; box-sizing: border-box; padding: 36px 40px; background: #fff; color: #1b1d22; font: 400 15px/22px system-ui, sans-serif }
-section, .heads { display: grid; grid-template-columns: $columns; column-gap: 24px; row-gap: 12px; align-items: start; margin: 0 0 36px }  .heads { margin: 0 0 10px; color: #656d77 }
-section > diff-callouts { margin-left: 24px }  h2, h3 { grid-column: 1 / -1; margin: 0; font-size: 17px; line-height: 24px }  h3 { font-size: 15px; font-weight: 400; color: #656d77 }
+section, .heads { display: grid; grid-template-columns: $columns; column-gap: 56px; row-gap: 12px; align-items: start; margin: 0 0 36px }  .heads { margin: 0 0 10px; color: #656d77 }
+h2, h3 { grid-column: 1 / -1; margin: 0; font-size: 17px; line-height: 24px }  h3 { font-size: 15px; font-weight: 400; color: #656d77 }
 </style>
 PAGE
   [ -z "$heads" ] || echo "$heads"
@@ -108,9 +108,10 @@ PAGE
 } > "$out"
 
 echo "$out" >&2
+DIFF_ANYTHING_START=1; export DIFF_ANYTHING_START
 if [ -n "$unnamed" ]; then
   echo "Name the changes in$unnamed, looking at the pictures: each has a hint. Drop what does not matter. Then draw it: page.sh $out --png picture.png" >&2
+  if [ -n "$png" ]; then sh "$here/page.sh" "$out" --png "$png" > /dev/null && echo "$png has its hints for names until you name them." >&2 || true; fi
   for list in $unnamed; do cat "$list"; done; exit 0
 fi
-DIFF_ANYTHING_START=1; export DIFF_ANYTHING_START
 if [ -n "$png" ]; then sh "$here/page.sh" "$out" --png "$png"; else sh "$here/page.sh" "$out" --json; fi
