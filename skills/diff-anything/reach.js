@@ -161,7 +161,7 @@ window.diffAnythingReach = (() => {
       const inner = words.map(turned), others = all().filter((line) => line.path !== paths[0]).map((line) => [flip(line[0]), flip(line[1])]);
       let best = null; const wide = box.right - box.left;
       // Onto its near edge, or down beside it to the middle.
-      const lanes = [3.5, 5, 6.5, 8].flatMap((by) => [[box.left - by, true], [box.right + by, true]]).filter(([x]) => x > shown.left + 4 && x < shown.right - 4); for (let x = box.left + Math.min(3, wide / 2); x <= box.right - Math.min(3, wide / 2) + 0.01; x += 1) lanes.push([x, false]);
+      const lanes = [2.5, 3.5, 5, 6.5, 8].flatMap((by) => [[box.left - by, true], [box.right + by, true]]).filter(([x]) => x > shown.left + 4 && x < shown.right - 4); for (let x = box.left + Math.min(3, wide / 2); x <= box.right - Math.min(3, wide / 2) + 0.01; x += 1) lanes.push([x, false]);
       for (const [x, beside] of lanes) {
         const end = [x, beside ? (box.top + box.bottom) / 2 : down ? box.top - BESIDE : box.bottom + BESIDE], edge = down ? shown.top - EDGE : shown.bottom + EDGE, slant = Math.abs(x - from[0]), room = Math.abs(edge - from[1]) - 6; if (room < 4) break;
         // Down from the note, across at a slant if there is height for it, and in.
@@ -170,7 +170,7 @@ window.diffAnythingReach = (() => {
         let cost = (beside ? 30 : 0) + slant * 0.4 + Math.abs(x - (box.left + box.right) / 2) * 0.1;
         for (const word of met) if (!word.solid && x > word.left - 1 && x < word.right + 1) cost += 200 + Math.min(12, x - word.left + 1, word.right + 1 - x) * 70;
         // The dot itself keeps off other words, or it would seem to be about them.
-        if (inner.some((word) => !word.solid && !meets(word, box) && meets(word, { left: x - 5, right: x + 5, top: end[1] - 5, bottom: end[1] + 5 }))) cost += 350;
+        if (inner.some((word) => !word.solid && !meets(word, box) && meets(word, { left: x - 5, right: x + 5, top: end[1] - 5, bottom: end[1] + 5 }))) cost += 700;
         for (const word of met) if (word.solid && word.bottom - word.top > 8 && (Math.abs(x - word.left) < 3 || Math.abs(x - word.right) < 3)) cost += word.bottom - word.top > 40 ? 150 : 25;
         for (const line of others) for (let n = 1; n < way.length; n += 1) { if (crosses([way[n - 1], way[n]], line)) cost += 5000; if (off(line[1], [way[n - 1], way[n]]) < NEAR || off(line[0], [way[n - 1], way[n]]) < NEAR || off(way[n], line) < NEAR) cost += 300; }
         if (!best || cost < best.cost) best = { cost, way };
