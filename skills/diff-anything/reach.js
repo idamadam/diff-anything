@@ -193,7 +193,7 @@ window.diffAnythingReach = (() => {
       const met = (y, x) => words.filter((word) => (far ? word.right > x + 1 && word.left < shown.right : word.left < x - 1 && word.right > shown.left) && y > word.top - 1 && y < word.bottom + 1);
       const spot = (y, x, by) => {
         if (y < shown.top + 4 || y > shown.bottom - 4) return;
-        let cost = by; for (const word of met(y, x)) cost += word.solid ? (word.bottom - word.top > 8 && (y - word.top < 3 || word.bottom - y < 3) ? 40 : 0) : 200 + Math.min(12, y - word.top + 1, word.bottom + 1 - y) * 70;
+        let cost = by + (item.price ? item.price(y, x) : 0); for (const word of met(y, x)) cost += word.solid ? (word.bottom - word.top > 8 && (y - word.top < 3 || word.bottom - y < 3) ? 40 : 0) : 200 + Math.min(12, y - word.top + 1, word.bottom + 1 - y) * 70;
         if (words.some((word) => !word.solid && !meets(word, box) && meets(word, { left: x - 5, right: x + 5, top: y - 5, bottom: y + 5 }))) cost += 700;
         for (const mark of marks) if (!meets(mark, box) && (far ? mark.left > box.right - 1 : mark.right < box.left + 1) && y > mark.top - 2 && y < mark.bottom + 2) cost += 500;
         spots.push({ y, x, cost });
@@ -293,5 +293,5 @@ window.diffAnythingReach = (() => {
       if (short.some(({ dot }) => !dot.dataset.reached)) lane(svg, short, [...textIn(inner.body, "#critter-change-islands, script, style", true).map(place), ...way[0].filter((word) => word.solid)]);
     }
   }
-  return { draw, board };
+  return { draw, board, straight };
 })();

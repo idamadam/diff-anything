@@ -4916,7 +4916,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const start = item.start || startOf(item, side); if (!start) { missing += 1; problems.push("The callout “" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” is about something outside what its view shows. Widen the view's `crop`, or put the callout on a view that shows it."); continue; }
     const through = (x1, y1, x2, y2) => callouts.some((other) => other !== item && [other.node, ...all(".window", other.node)].some((node) => { const box = node.getBoundingClientRect(); for (let step = 0; step <= 40; step += 1) { const [x, y] = [x1 + (x2 - x1) * step / 40, y1 + (y2 - y1) * step / 40]; if (x > box.left - 2 && x < box.right + 2 && y > box.top + 1 && y < box.bottom - 1) return true; } return false; }));
     const put = (cx, cy, d) => {
-      const path = make("path", { d }), dot = make("circle", { cx, cy, r: 2.5 }); svg.append(path, dot);
+      const path = make("path", { d }), dot = make("circle", { cx, cy, r: 2.5 }); svg.append(path, dot); item.line = { dot, path, box: start.at, shown: shell };
       if (!start.open) cutShort.push({ dot, paths: [path], box: start.at, shown: shell, view: item.view, lanes: [-36, -27, -18, -9, 9, 18, 27, 36] });
     };
     if (side === "right" || side === "left") {
@@ -4936,8 +4936,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   // What is worth a second look before this is sent: a fact in the words that changed, and words that got hard to read.
   const check = [...seenPairs.values()].filter((pair) => !pair.given).flatMap((pair) => secondLook(pair).map((one) => ({ before: pair.before, after: pair.after, ...one })));
   // On two pictures that somebody wrote on, lines that stop at the edge go on where the dots leave a clear way.
-  if (words && words.written) for (const view of views) {
-    const short = cutShort.filter((one) => one.view === view), dots = short.length && dotsOf(view.of); if (!short.length) continue;
+  const plainBox = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
+  const roughness = (view, dots) => {
     const shell = view.shell.getBoundingClientRect(), left = shell.left + view.shell.clientLeft - view.box.x * view.scale, top = shell.top + view.shell.clientTop - view.box.y * view.scale;
     // How often the picture changes along a row or a column of its dots, up to each one: read once, and asked thousands of times.
     const kept = new Map(), step = dots ? dots.step : 1, along = (flat, at) => {
@@ -4946,14 +4946,30 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       for (let n = 0; n < long; n += 1) { const dot = flat ? dots.at((n + 0.5) * step, (at + 0.5) * step) : dots.at((at + 0.5) * step, (n + 0.5) * step); own[n] = (n ? own[n - 1] : 0) + (last && Math.max(Math.abs(dot[0] - last[0]), Math.abs(dot[1] - last[1]), Math.abs(dot[2] - last[2])) > 26 ? 1 : 0); last = dot; }
       kept.set(key, own); return own;
     };
-    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], dots ? dots.at(2, 2) : null, (a, b) => {
+    return (a, b) => {
       if (!dots) return 0;
       const flat = Math.abs(b[1] - a[1]) <= Math.abs(b[0] - a[0]), [x, y] = flat ? [0, 1] : [1, 0]; if (Math.abs(b[y] - a[y]) > 4) return 1000;
       const [far, near] = [[left, top][x], [left, top][y]], cell = (value) => Math.max(0, Math.floor(value / view.scale / step)), [from, to] = [cell(Math.min(a[x], b[x]) - far), cell(Math.max(a[x], b[x]) - far)];
       const count = (by) => { const own = along(flat, cell((a[y] + b[y]) / 2 - near + by * view.scale)); return own[Math.min(to, own.length - 1)] - own[Math.min(from, own.length - 1)]; };
       // A little to either side of it too: a line between two lines of words touches neither, and still runs through them.
       return Math.max(count(0), count(-4) - 1, count(4) - 1) * 9;
-    });
+    };
+  };
+  if (words && words.written) for (const view of views) {
+    const dots = view.pair && view.pair.given ? dotsOf(view.of) : null, rough = dots && roughness(view, dots);
+    // Notes in a column to the right are put where their lines run level.
+    if (rough) for (const column of columns) {
+      const own = callouts.filter((item) => item.column === column); if (!own.length || !own.every((item) => item.view === view && item.line && item.line.path.getAttribute("d").match(/^M[-\d.]+/) && item.node.getBoundingClientRect().left >= item.line.shown.right)) continue;
+      const list = own.map((item) => {
+        const { node, line } = item, at = node.getBoundingClientRect(), level = levelOf(node), size = at.bottom - at.top, grips = [level]; for (let y = level + 19; y < size - 6; y += 19) grips.push(y);
+        return { ...line, box: plainBox(line.box), words: [], marks: own.filter((other) => other !== item).map((other) => plainBox(other.line.box)), price: (y, x) => rough([x, y], [line.shown.right, y]) * 4, far: true, size, grips, end: at.left - 8, move: (y) => { node.style.top = parseFloat(node.style.top) + y - at.top + "px"; } };
+      });
+      diffAnythingReach.straight(svg, list, "x", [Math.min(column.getBoundingClientRect().top, list[0].shown.top), 1e6], SPACE);
+      column.style.minHeight = Math.max(...own.map((item) => item.node.getBoundingClientRect().bottom)) - column.getBoundingClientRect().top + "px";
+    }
+    const short = cutShort.filter((one) => one.view === view && !one.dot.dataset.reached); if (!short.length) continue;
+    const at = dotsOf(view.of);
+    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], at ? at.at(2, 2) : null, at ? roughness(view, at) : () => 0);
   }
   const notShown = [], plainValue = (value) => String(value).replace(/([0-9])px\b/g, "$1");
   for (const pair of seenPairs.values()) for (const note of pair.result.notes) {
