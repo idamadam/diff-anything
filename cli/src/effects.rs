@@ -61,6 +61,23 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
     }
 }
 
+/// Moves the dots of a list to where Chrome has them: it goes by how high the typeface is, the engine by the width of a sign.
+pub fn dots(doc: &mut BaseDocument) {
+    use blitz_dom::node::{ListItemLayoutPosition, Marker};
+    let all: Vec<(NodeId, f32)> = doc.tree().iter().filter_map(|(id, n)| {
+        let own = n.element_data()?.list_item_data.as_ref()?;
+        let (Marker::Char('•' | '◦' | '▪'), ListItemLayoutPosition::Outside(sign)) = (&own.marker, &own.position) else { return None };
+        let high = (crate::dom::typeface(doc, id)?.0.round() * 2.0 / 3.0).floor();
+        let wide = ((high + 1.0) / 2.0).floor();
+        let dx = 8.0 * SCALE + sign.full_width() as f64 / 2.0 - (high + 7.0 - wide / 2.0);
+        let left = n.primary_styles()?.slow_clone_direction() == style::computed_values::direction::T::Ltr;
+        Some((id, (if left { dx } else { -dx } / SCALE) as f32))
+    }).collect();
+    for (id, dx) in all {
+        if let Some(own) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.list_item_data.as_mut()) { own.content_box_subpixel_offset.x += dx; }
+    }
+}
+
 /// A line under or through the words of an element goes through the blocks inside it as well, where the engine draws it only
 /// for its own words. What floats, is taken out of the flow or stands in a line as one piece is left out.
 pub fn underline(doc: &mut BaseDocument) {
