@@ -9,6 +9,8 @@ use crate::{Failure, cli, dom, inline, pages, script, shot, words, wrong};
 const READS: &str = include_str!("ideas.js");
 /// Up to here a piece is a phone's screen: everything stands in one row. Wider ones stand two by two.
 const PHONE: u32 = 560;
+/// How much of a long phone's page is shown at least.
+const SCREEN: f64 = 844.0;
 /// What gets read on a picture.
 const TITLE: usize = 8;
 const SAY: usize = 20;
@@ -119,6 +121,11 @@ impl Files {
         serde_json::from_str(&answer).map_err(|e| format!("What is on the page could not be read: {e}").into())
     }
 
+    fn tall(&self) -> Result<f64, Failure> {
+        let page = script::Page::open(dom::Pages::new(&self.html[0], std::sync::Arc::new(shot::Inside), self.width, 900))?;
+        Ok(page.ask("String(document.documentElement.scrollHeight)")?.and_then(|t| t.parse().ok()).unwrap_or(0.0))
+    }
+
     /// What each idea lost, and where its notes point.
     fn read(&self, ideas: &[Option<Idea>]) -> Result<Vec<Value>, Failure> {
         let today = self.ask(0, "today()")?.to_string().replace('\u{2028}', " ").replace('\u{2029}', " ");
@@ -161,7 +168,7 @@ pub fn start(files: &[PathBuf], look: &cli::Look, wide: bool, picture: &Path) ->
     out.push(format!("
 diff-anything annotate {} <<'END'
 # HEADLINE: what gets in the way today, in one line | one short line: what the ideas do about it, and that figures are invented if they are
-0: Today | what it does now, in a few words
+0: Today | what it does now, in 2 to 4 words
 1: the idea in a few words | what the person gets from it
 \"WORDS ON THE IDEA\": short title | one sentence
 \"WORDS\"?: Would you miss ...? | what is gone, or what it could cost
@@ -176,6 +183,20 @@ END
     let mut options = crate::options(look);
     options["width"] = json!(own.width);
     Ok((json!({ crate::MARK: env!("CARGO_PKG_VERSION"), "ideas": files, "options": options }), out.join("\n") + "\n"))
+}
+
+/// Whether something is marked as new that is on today's version just as often.
+fn astray(data: &Value, today: &Value, read: &[Value]) -> bool {
+    let was = |key: &str| today.as_array().into_iter().flatten().filter(|one| one["key"] == key).count() as u64;
+    let pairs = data["comparisons"].as_array().map(Vec::as_slice).unwrap_or_default();
+    pairs.iter().zip(read).any(|(pair, one)| pair["changes"].as_array().into_iter().flatten().filter(|c| c["kind"] == "added").any(|c| {
+        let mut new = format!(" {} ", text(&c["after"]["text"]).split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase());
+        // What stands inside words that are new, "Eating out" in "Cover $38 in Eating out", is not there by itself.
+        let mut fresh: Vec<&String> = one["often"].as_object().into_iter().flatten().map(|(key, _)| key).filter(|key| was(key) == 0).collect();
+        fresh.sort_by_key(|key| std::cmp::Reverse(key.len()));
+        for key in fresh { new = new.replace(&format!(" {key} "), " | "); }
+        one["often"].as_object().into_iter().flatten().any(|(key, now)| new.contains(&format!(" {key} ")) && now.as_u64().is_some_and(|now| was(key) >= now))
+    }))
 }
 
 fn count(text: &str) -> usize { text.split_whitespace().count() }
@@ -205,15 +226,30 @@ pub fn annotate(state: &mut Value, look: &cli::Look, heard: &str, picture: &Path
     }
     if !bad.is_empty() { return Err(wrong(bad.join("\n"))); }
 
-    let html = pages::from_text(&lay_out(&files, own.width, &said, &read), look.theme.as_deref())?;
+    // A long list goes on below what matters, the same in each. Nothing that a note is about is cut.
+    let phone = own.width <= PHONE;
+    let lowest = read.iter().flat_map(|one| one["places"].as_array().into_iter().flatten()).map(|p| { let (top, ends) = (p["down"].as_f64().unwrap_or(0.0), p["ends"].as_f64().unwrap_or(0.0)); ends.min(top + 400.0) }).fold(0.0, f64::max);
+    let most = (lowest + 60.0).max(if phone { SCREEN } else { own.width as f64 * 0.8 });
+    let tallest = read.iter().filter_map(|one| one["tall"].as_f64()).fold(own.tall()?, f64::max);
+    let cut = (tallest > most * 1.25).then_some(most);
+
     let png = picture.to_string_lossy();
-    let result = shot::shot(&html, 700, Some(&png)).map_err(Failure::from)?;
+    let draw = |marks: bool| -> Result<(String, String, Value), Failure> {
+        let html = pages::from_text(&lay_out(&files, own.width, &said, &read, marks, cut), look.theme.as_deref())?;
+        let result = shot::shot(&html, 700, Some(&png)).map_err(Failure::from)?;
+        let data = serde_json::from_str(&result).map_err(|e| format!("The page's result could not be read: {e}"))?;
+        Ok((html, result, data))
+    };
+    let (mut html, mut result, mut data) = draw(true)?;
+    // In a redesign the diff can lose track, and mark as new what is only somewhere else. Then the notes say it alone.
+    let today = own.ask(0, "today()")?;
+    let marked = !astray(&data, &today, &read);
+    if !marked { (html, result, data) = draw(false)?; }
     crate::write(page, &html)?;
     state["said"] = json!({ "headline": said.headline, "summary": said.summary, "ideas": said.ideas.iter().map(|i| i.as_ref().map_or(Value::Null, kept)).collect::<Vec<_>>() });
     crate::keep(picture, state)?;
     if json_out { return Ok(crate::with_places(&result, Some(picture), page)); }
 
-    let data: Value = serde_json::from_str(&result).map_err(|e| format!("The page's result could not be read: {e}"))?;
     let mut fix: Vec<String> = data["problems"].as_array().into_iter().flatten().map(text).collect();
     if said.headline.is_empty() { fix.push("no headline yet: # what gets in the way today, in one line".into()); }
     for (at, one) in read.iter().enumerate() {
@@ -230,6 +266,8 @@ pub fn annotate(state: &mut Value, look: &cli::Look, heard: &str, picture: &Path
         if !lost.is_empty() && !idea.notes.iter().any(|n| n.ask) { fix.push(format!("{n}: asks nothing about what it loses ({}). Fine if nobody would miss it", lost.join("; "))); }
     }
     let mut out = vec![format!("Drawn: {}", picture.display())];
+    if !marked { out.push("  (new words are not marked: so much moved that marks would be wrong. Your notes say what is new)".into()); }
+    if let Some(cut) = cut { out.push(format!("  (long pages are cut at {} pixels, below the last thing you spoke about)", cut.round())); }
     if fix.is_empty() { out.push("Done. Checked: nothing overlaps, and every line goes to what it is about.".into()); }
     else { out.push("Worth fixing. Send only the ideas that change, each with all its lines, once:".into()); out.extend(fix.iter().map(|f| format!("  {f}"))); }
     out.push(format!("To look at it, open {}", shot::small_name(picture).display()));
@@ -237,7 +275,7 @@ pub fn annotate(state: &mut Value, look: &cli::Look, heard: &str, picture: &Path
 }
 
 /// The page: a heading and a line over each, today unmarked, and beside each idea its notes.
-fn lay_out(files: &[PathBuf], width: u32, said: &Said, read: &[Value]) -> String {
+fn lay_out(files: &[PathBuf], width: u32, said: &Said, read: &[Value], marks: bool, cut: Option<f64>) -> String {
     let safe = |words: &str| words.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
     let phone = width <= PHONE;
     let view = if phone { (width as f64 * 0.78).round() as u32 } else { width.min(820) };
@@ -247,6 +285,8 @@ fn lay_out(files: &[PathBuf], width: u32, said: &Said, read: &[Value]) -> String
     let across = if phone { 4 } else { 2 }.min(files.len());
     let columns: Vec<String> = (0..across).map(|at| format!("{}px", if at == 0 && files.len() <= across { view } else { cell })).collect();
     let total = columns.iter().map(|c| c.trim_end_matches("px").parse::<u32>().unwrap_or(0)).sum::<u32>() + 40 * (across as u32 - 1) + 64;
+
+    let more = cut.map_or(String::new(), |c| format!(" height=\"{}\"", (c * view as f64 / width as f64).round())) + if marks { "" } else { " marks=\"none\"" };
 
     let mut out = String::new();
     for (at, file) in files.iter().enumerate() {
@@ -275,8 +315,8 @@ diff-callout.ask .note-title {{ color: #a34700 !important }}  :root[data-dark] d
             out += &format!("<div><h2>{}</h2>{}</div>\n", safe(&title), if line.is_empty() { "<p class=\"sub\"></p>".into() } else { format!("<p class=\"sub\">{}</p>", safe(line)) });
         }
         for &at in row {
-            if at == 0 { out += &format!("<div><diff-view of=\"v0\" width=\"{view}\"></diff-view></div>\n"); continue; }
-            out += &format!("<div class=\"pair\"><diff-view of=\"v{at}\" id=\"p{at}\" width=\"{view}\"></diff-view>");
+            if at == 0 { out += &format!("<div><diff-view of=\"v0\" width=\"{view}\"{more}></diff-view></div>\n"); continue; }
+            out += &format!("<div class=\"pair\"><diff-view of=\"v{at}\" id=\"p{at}\" width=\"{view}\"{more}></diff-view>");
             let notes: Vec<String> = said.ideas[at].iter().flat_map(|i| &i.notes).zip(read[at - 1]["places"].as_array().into_iter().flatten()).map(|(note, place)| {
                 format!("<diff-callout about=\"{}\" name=\"{}\"{}>{}</diff-callout>", safe(&text(&place["path"])), safe(&note.title), if note.ask { " class=\"ask\"" } else { "" }, safe(&note.say))
             }).collect();

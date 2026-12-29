@@ -36,7 +36,7 @@ globalThis.Ideas = (() => {
     const size = new Map(fits.map((node) => [node, clean(textOf(node)).length])), least = Math.min(...size.values()), small = fits.filter((node) => size.get(node) === least);
     return small.find((node) => !small.some((other) => other !== node && node.contains(other)));
   };
-  const today = () => list().map(({ words, press }) => ({ words, press }));
+  const today = () => list().map(({ words, press }) => ({ words, press, key: key(words) }));
   // `was` is what today() said. Each of `wants` is { words } or { selector }.
   const idea = (was, wants) => {
     const now = list(), whole = key(textOf(document.body)) + " \n " + now.map((one) => key(one.words)).join(" \n "), kept = was.map((one) => has(whole, bare(one.words)));
@@ -46,12 +46,16 @@ globalThis.Ideas = (() => {
     const spot = (at) => {
       const near = (step) => { for (let next = at + step; was[next]; next += step) if (kept[next]) { const place = now.findIndex((one) => has(key(one.words), bare(was[next].words))); if (place >= 0) return place; } return step < 0 ? -1 : now.length; };
       const [from, to] = [near(-1), near(1)], own = new Set(was.map((one) => key(one.words))), fresh = now.slice(from + 1, to).find((one) => !own.has(key(one.words)));
-      return (fresh || now[from] || now[to] || {}).node || null;
+      // Things that changed places have no between: then the one that is about as far down as it was.
+      const down = (at / was.length) * now.length, [one, two] = [from, to].filter((place) => now[place]).sort((a, b) => Math.abs(a - down) - Math.abs(b - down));
+      return ((from < to && fresh) || (from < to ? now[from] || now[to] : now[one ?? two]) || {}).node || null;
     };
-    return { gone, still, wide: document.documentElement.scrollWidth, places: wants.map((want) => {
-      if (want.selector) { try { const node = [...document.querySelectorAll(want.selector)].find(visible); return node ? { path: path(node) } : null; } catch (error) { return null; } }
-      const node = find(want.words); if (node) return { path: path(node) };
-      const at = was.findIndex((one) => has(key(one.words), bare(want.words))); if (at < 0) return null; const near = spot(at); return near && { path: path(near), gone: true };
+    const often = {}; for (const one of now) often[key(one.words)] = (often[key(one.words)] || 0) + 1;
+    return { gone, still, often, tall: document.documentElement.scrollHeight, wide: document.documentElement.scrollWidth, places: wants.map((want) => {
+      const spotted = (node) => ({ path: path(node), down: node.getBoundingClientRect().top, ends: node.getBoundingClientRect().bottom });
+      if (want.selector) { try { const node = [...document.querySelectorAll(want.selector)].find(visible); return node ? spotted(node) : null; } catch (error) { return null; } }
+      const node = find(want.words); if (node) return spotted(node);
+      const at = was.findIndex((one) => has(key(one.words), bare(want.words))); if (at < 0) return null; const near = spot(at); return near && { ...spotted(near), gone: true };
     }) };
   };
   return { today, idea };

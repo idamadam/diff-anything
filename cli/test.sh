@@ -210,6 +210,14 @@ say '2: Show the driver | Live\n"stops away": A live count' "ideas, one of them 
 if grep -q "miss the map" ideas.state.json; then no "an idea said again replaces all that was said of it"; else ok; fi
 kept=
 say '1: x\n"Arrives Sunday": T' "words that are nowhere" 1 'line 2: "Arrives Sunday" is not on idea 1, nor on today' -- annotate ideas.png
+# A long list is cut below what is spoken about. Where things only moved, nothing is marked as new.
+rows=$(i=0; while [ $i -lt 60 ]; do echo "<p>Payment number $i</p>"; i=$((i + 1)); done)
+page long "<h2>Payments</h2>$rows"
+page long1 "<h2>Payments</h2><p>2 need you</p>$rows"
+page long2 "<section><h3>Needs you</h3><div><b>Payment number 41</b></div><div><b>Payment number 7</b></div></section>"
+say '# H\n1: A\n"2 need you": T | S\n' "a long list is cut" 0 "long pages are cut at 844 pixels" -- ideas long.html long1.html --out long-a.png --notes -
+if grep -q "are not marked" out; then no "marks that are right stay"; else ok; fi
+say '# H\n1: A\n"Needs you"?: Would you miss the rest? | S\n' "moved is not new" 0 "new words are not marked" -- ideas long.html long2.html --out long-b.png --notes -
 check "ideas are pages" 1 "Ideas are HTML files" -- ideas now.html diff.png
 check "ideas, one file" 1 "Give today's version first" -- ideas now.html
 check "help ideas" 0 "Design the ideas first" -- ideas --help

@@ -33,7 +33,8 @@ diff-anything ideas today.html idea1.html idea2.html idea3.html --width 390 --ou
 ```
 
 It says what each idea no longer has, and how to write the words. One more call
-draws the picture.
+draws the picture: it cuts long pages, and leaves out marks that would be wrong. You need none
+of the skill's other files for this.
 
 Without it, copy `cases/ideas.html` beside your pages. It is the same layout, with
 the notes to fill in:
@@ -42,7 +43,11 @@ the notes to fill in:
 sh scripts/page.sh page.html --png ideas.png
 ```
 
-There you find what is gone yourself: go down today's version line by line and look for
+Is a page much longer than a screen? Give every view the same `height`, below the last thing
+you speak about. Are things marked as new that are on today's version too? Add `marks="none"` to
+the views: the notes say what is new.
+
+What is gone you find yourself: go down today's version line by line and look for
 each thing in each idea. The data has them too, under `comparisons`, as `removed`.
 
 ## 3. The words
