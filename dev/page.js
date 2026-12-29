@@ -634,7 +634,7 @@
   for (const view of views) if (view.pair && view.pair.given) { const lost = callouts.filter((item) => item.view === view && item.start && !item.start.open).map((item) => view.pair.changes.find((change) => nodeOf(view.pair, change, view.side) === item.about)).filter(Boolean); if (lost.length && versions.get(view.pair.after).given.some((one) => one.marks)) { view.unreached = lost.map((change) => change.n); markPicture(view); } }
   // ---- the lines
   const svg = make("svg", { class: "page-lines", "aria-hidden": "true" }); document.body.append(svg); let missing = 0, unlined = 0;
-  const cutShort = [], groups = new Map(); for (const item of callouts) { const key = item.column || item.node; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
+  const groups = new Map(); for (const item of callouts) { const key = item.column || item.node; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
   for (const items of groups.values()) for (const item of items) {
     const head = (item.node.querySelector(".note-title, .note-say, .note-detail") || item.node).getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(item.node.querySelector(".note-title, .note-say, .note-detail") || item.node); const words = range.getBoundingClientRect(), shell = item.view.shell.getBoundingClientRect(), side = sideOf(head, shell);
     if (side === "on") { problems.push("The callout “" + item.node.textContent.trim().slice(0, 40) + "” lies over its view."); missing += 1; continue; }
@@ -643,7 +643,6 @@
     const through = (x1, y1, x2, y2) => callouts.some((other) => other !== item && [other.node, ...all(".window", other.node)].some((node) => { const box = node.getBoundingClientRect(); for (let step = 0; step <= 40; step += 1) { const [x, y] = [x1 + (x2 - x1) * step / 40, y1 + (y2 - y1) * step / 40]; if (x > box.left - 2 && x < box.right + 2 && y > box.top + 1 && y < box.bottom - 1) return true; } return false; }));
     const put = (cx, cy, d) => {
       const path = make("path", { d }), dot = make("circle", { cx, cy, r: 2.5 }); svg.append(path, dot); item.line = { dot, path, box: start.at, shown: shell };
-      if (!start.open) cutShort.push({ dot, paths: [path], box: start.at, shown: shell, view: item.view, lanes: [-36, -27, -18, -9, 9, 18, 27, 36] });
     };
     if (side === "right" || side === "left") {
       if (item.start && item.start.y !== undefined) { const want = head.top + levelOf(item.node); if (Math.abs(want - start.y) < 9 && want > start.at.top + 2 && want < start.at.bottom - 2) start.y = want; }
@@ -690,12 +689,10 @@
         const { node, line } = item, at = node.getBoundingClientRect(), level = levelOf(node), size = at.bottom - at.top, grips = [level]; for (let y = level + 19; y < size - 6; y += 19) grips.push(y);
         return { ...line, box: plainBox(line.box), words: [], marks: own.filter((other) => other !== item).map((other) => plainBox(other.line.box)), price: (y, x) => rough([x, y], [line.shown.right, y]) * 4, far: true, size, grips, end: at.left - 8, move: (y) => { node.style.top = parseFloat(node.style.top) + y - at.top + "px"; } };
       });
-      diffAnythingReach.straight(svg, list, "x", [Math.min(column.getBoundingClientRect().top, list[0].shown.top), 1e6], SPACE);
+      diffAnythingReach.straight(svg, list, "x", [Math.min(column.getBoundingClientRect().top, list[0].shown.top), 1e6], SPACE, (by) => {
+        column.style.left = (parseFloat(column.style.left) || 0) + by + "px"; document.body.style.width = document.body.getBoundingClientRect().width + by + "px"; });
       column.style.minHeight = Math.max(...own.map((item) => item.node.getBoundingClientRect().bottom)) - column.getBoundingClientRect().top + "px";
     }
-    const short = cutShort.filter((one) => one.view === view && !one.dot.dataset.reached); if (!short.length) continue;
-    const at = dotsOf(view.of);
-    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], at ? at.at(2, 2) : null, at ? roughness(view, at) : () => 0);
   }
   const notShown = [], plainValue = (value) => String(value).replace(/([0-9])px\b/g, "$1");
   for (const pair of seenPairs.values()) for (const note of pair.result.notes) {
