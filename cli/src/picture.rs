@@ -95,6 +95,12 @@ pub fn dots(image: &ImageData, ground: [u8; 4]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub fn write(mut to: impl std::io::Write, width: u32, height: u32, pixels: &[u8]) -> Result<(), png::EncodingError> {
-    Ok(to.write_all(&swift::png(width, height, pixels)?)?)
+pub fn write(to: impl std::io::Write, width: u32, height: u32, pixels: &[u8]) -> Result<(), png::EncodingError> {
+    let mut out = png::Encoder::new(to, width, height);
+    out.set_color(png::ColorType::Rgba);
+    out.set_depth(png::BitDepth::Eight);
+    out.set_compression(png::Compression::Fast);
+    let mut out = out.write_header()?;
+    out.write_image_data(pixels)?;
+    out.finish()
 }
