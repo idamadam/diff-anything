@@ -17,7 +17,7 @@ taffy = { version = "0.17", default-features = false }
 # The version blitz-dom uses, to reach the styles it worked out.
 style = { package = "stylo", version = "=0.26.0", default-features = false, features = ["servo"] }
 anyrender = "0.16"
-anyrender_vello_cpu = { version = "0.20", features = ["filters"] }
+anyrender_vello_cpu = { version = "0.20", features = ["filters", "multithreading"] }
 # Without its own search for fonts: the words in a drawing use the layout's.
 anyrender_svg = { version = "0.17", default-features = false }
 skrifa = "0.50"
@@ -84,3 +84,5 @@ incremental = true
 # address runs over the edge here too. Parley has the setting, and blitz-dom has no way to reach it.
 [patch.crates-io]
 parley = { path = "vendor/parley" }
+# 0.20.0 with a choice of one thread or all of them: Vello leaves filters out where it draws on several.
+anyrender_vello_cpu = { path = "vendor/anyrender_vello_cpu" }

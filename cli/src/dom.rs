@@ -852,7 +852,7 @@ todo.push((id, vec![("style", own, style)], mark));
 
     /// Draws the page as it stands. `width` and `height` are in the page's pixels.
     pub fn picture(&mut self, width: u32, height: u32) -> (u32, u32, Vec<u8>) {
-        use anyrender::{ImageRenderer, PaintScene};
+        use anyrender::PaintScene;
         let _span = crate::times::span("picture: get ready");
         self.resize(width, height);
         self.ink();
@@ -882,7 +882,6 @@ todo.push((id, vec![("style", own, style)], mark));
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
         let folds = self.folds(0);
-        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         let ground = Rect::new(0.0, 0.0, w as f64, h as f64);
         let mut all = anyrender::Scene::new();
         all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
@@ -897,7 +896,7 @@ todo.push((id, vec![("style", own, style)], mark));
         effects::thin_out(&mut all);
         effects::shine(&mut all, Rect::new(0.0, 0.0, w as f64, h as f64));
         if changed { all = effects::finish(all, w, h); }
-        renderer.render_to_vec(|scene| scene.append_scene(all, Affine::IDENTITY), &mut pixels);
+        crate::picture::draw(all, w, h, &mut pixels);
         (w, h, pixels)
     }
 }
