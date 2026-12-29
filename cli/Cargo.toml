@@ -65,10 +65,15 @@ strip = true
 lto = true
 codegen-units = 1
 panic = "abort"
-opt-level = "s"
+# How the whole is put together, not only this crate: at "s" the last step (LTO) turns no loop into vector code, in
+# the packages below that ask for 3 either. The packages that are to be small say so themselves.
+opt-level = 3
 
 # Small, but for what most of the time goes on, the script and the drawing: a tenth slower than all of it at 2, and a
 # sixth smaller.
+[profile.release.package."*"]
+opt-level = "s"
+
 [profile.release.package]
 rquickjs-sys.opt-level = 3
 vello_common.opt-level = 3
