@@ -179,6 +179,12 @@ PASTE THE AFTER HTML HERE
       const reached = (note) => note.changes.map((n) => result.changes.find((change) => change.n === n)).some((change) => change && change.afterRect && [0.5, 0.25, 0.75].some((share) => { const y = change.afterRect.y + change.afterRect.height * share; return clearWay(frames, recorded, "after", change.afterId, size, change.afterRect.x + change.afterRect.width, y, 1e6, y); }));
       if (said.length && said.length <= 8 && said.every(reached)) { besideWide = true; settings.fit = WIDEST; }
     }
+    // With somebody's own words on it a whole page has them beside it too, where they read as a list from top to bottom.
+    // The picture gets wider for it, so that the page in it does not get smaller.
+    if (written && window.diffAnythingReach && !stack && !besideWide && !settings.fitGiven && settings.layout === "auto" && !gathered && (settings.fit - PAD * 2 - settings.gap - room - 40) / (width * 2) < 0.5) {
+      const said = result.notes.filter((note) => !note.silent), left = (note) => note.changes.some((n) => { const change = result.changes.find((item) => item.n === n); return change && change.afterRect; });
+      if (said.length <= 12 && said.some(left)) { besideWide = true; settings.fit = Math.min(1800, Math.max(WIDEST, Math.round(width * 0.9 + 450))); }
+    }
     // Close-ups need a wider column. Where the notes go is decided without them, so like pieces still come out alike.
     if (result.notes.some((note) => !note.silent && wantsCloseUp(note))) { settings.margin += 44; board.querySelector(".margin").style.width = settings.margin + "px"; }
     const besideNotes = (settings.fit - PAD * 2 - settings.gap - (settings.margin + settings.gap + 8) - lanes(result.notes.length)) / (width * 2);

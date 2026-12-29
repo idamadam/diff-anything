@@ -84,6 +84,17 @@ def lines(at, ok):
     sh("list.sh", "c1.html", "c2.html", "--width", 1100, "--png", "c.png", cwd=at); code, out, err = sh("annotate.sh", "c.png", said="# Plan 6 costs more\na?: Price up | Was it meant to go up?\n", cwd=at)
     dots = re.findall(r"<circle[^>]*data-side[^>]*>", dump(at / "c.html")); ok("a line in among cards reaches its thing", code == 0 and dots and all('data-reached="true"' in dot for dot in dots), out + err + str(dots))
 
+def straight(at, ok):
+    """On a whole page the notes are to the right of it, and no line slopes. Words that moved into a <strong> keep their type."""
+    row = lambda n, words: f"<section><h3>Plan {n}</h3><ul><li>Five people</li><li>{words}</li></ul><p>For teams of any size</p></section>"
+    page = lambda words, price: "<style>body{margin:0;padding:24px;font:16px sans-serif}main{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}section{border:1px solid #bbb;padding:20px}</style><h1>Plans</h1><main>" + row(1, "5GB") + row(2, words) + row(3, "5GB") + f"</main><p>From {price} a month</p>"
+    (at / "s1.html").write_text(page("5GB storage", "$9")); (at / "s2.html").write_text(page("<strong>50GB storage</strong>", "$12"))
+    code, out, err = sh("list.sh", "s1.html", "s2.html", "--width", 1200, "--png", "s.png", cwd=at); ok("words that went take no type with them", code == 0 and "none" not in out.split("Now say")[0], out + err)
+    letters = [one[0] for one in out.split("\n") if re.match(r"[a-z]  ", one)]; said = "# Plan 2 gets more\n" + "\n".join(f"{one}: Change {one} | What it means for you" for one in letters) + "\n"
+    code, out, err = sh("annotate.sh", "s.png", said=said, cwd=at); page = dump(at / "s.html"); lines = re.findall(r'<path class="reached"[^>]* d="([^"]*)"', page)
+    corners = lambda d: re.findall(r"([-\d.]+) ([-\d.]+)", d); level = lambda d: all(a[0] == b[0] or a[1] == b[1] for a, b in zip(corners(d), corners(d)[1:]))
+    ok("the notes are on the right and their lines run level", code == 0 and lines and all(map(level, lines)) and size(at / "s.png")[0] > 2400 and 'class="notes"' in page, out + err + str(lines))
+
 def paths(at, ok):
     folder = at / "it's a % folder"; folder.mkdir(); pair(folder, "subtle")
     code, out, err = sh("list.sh", "before.html", "after.html", "--width", 380, "--png", "a b.png", cwd=folder); ok("a path with spaces", code == 0 and LIST in out, out + err)
@@ -122,7 +133,7 @@ def run(group):
     return said
 
 if __name__ == "__main__":
-    groups = [one for one in (listing, words, drawn, lines, paths, screens) if only in one.__name__]
+    groups = [one for one in (listing, words, drawn, lines, straight, paths, screens) if only in one.__name__]
     with ThreadPoolExecutor(3) as pool: said = [one for some in pool.map(run, groups) for one in some]
     for name, fine, why in said: print(("  ok    " if fine else "  FAIL  ") + name + ("" if fine else "\n" + str(why)[:1500]))
     good = sum(fine for _, fine, _ in said); print(f"{good} of {len(said)}"); sys.exit(good != len(said))

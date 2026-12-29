@@ -2216,6 +2216,11 @@ function findMoves(before, after, pairs) {
   return moves;
 }
 
+// A thing whose own words went, or that got its first, has no type on one side: "Font size 16 -> none" is no change of
+// type, only the words again. Often they just moved into a <strong>.
+const TYPE = ["Text color", "Font size", "Weight", "Font", "Font family", "Line height", "Letter spacing"];
+function unspoken(detail) { return TYPE.includes(detail.property) && [detail.before, detail.after].some((value) => !value || value === "none"); }
+
 // Compare two recordings. Returns plain data: every change with its kind,
 // exact before and after values, and which element it is on.
 function diff(before, after, viewport) {
@@ -2229,7 +2234,7 @@ function diff(before, after, viewport) {
       n: 0,
       kind: region.kind,
       label: region.label,
-      details: (region.details || []).map(changedPart),
+      details: (region.details || []).filter((detail) => !unspoken(detail)).map(changedPart),
       ...(region.referenceId ? { before: describeElement(before, region.referenceId) } : {}),
       ...(region.candidateId ? { after: describeElement(after, region.candidateId) } : {}),
       beforeId: region.referenceId, afterId: region.candidateId,

@@ -14,6 +14,10 @@ at reading size. The only thing that varies is where they go.
 - A piece up to about 1,000 wide with eight annotations or fewer, where every
   line can run straight out to the right, such as a page of settings:
   annotations beside it too, in a picture up to 1,240 wide.
+- A whole page, or any other wide piece, drawn by `annotate.sh`, with up to 12 notes:
+  annotations beside it too, in a picture up to 1,800 wide. Each line runs
+  level from its note to the thing, or turns one square corner where two
+  things are too close together. What was removed is annotated above or below the before.
 - Any other wide piece, such as a calendar or a floor plan: the pair as large as fits, with annotations in a row above
   and a row below each side, up to three in a row. A change inside something
   that is already annotated joins that annotation. Any that still do not fit
