@@ -4,18 +4,14 @@ use std::path::{Path, PathBuf};
 use crate::{Failure, inline::whole, wrong};
 
 pub const HELP: &str = "\
-diff-anything: draws what changed between two HTML files or two screenshots, with your words on it. Two steps.
+diff-anything: draws what changed between two HTML files or two screenshots, with your words on it. Two steps:
 
-1. diff-anything before.html after.html --out diff.png --width N     N = the piece's own width
-   Or two screenshots: before.png after.png (png, jpg, webp, gif)
-   Lists the differences as a, b, c... and says how to do step 2.
-2. diff-anything annotate diff.png <<'END'
-   # headline
-   a c: title | what it means
-   b?: title | what to check
-   END
+1. diff-anything before.html after.html --out PICTURE.png     (or before.png after.png)
+   Reads both files, draws the picture, and lists every difference as a, b, c... No need to open or diff the files first.
+2. diff-anything annotate PICTURE.png     with your words on stdin
+   Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
-More (JSON notes, layout, themes, your own page): diff-anything --help more
+That is all most pictures need. Only for JSON, another layout, a theme or a page of your own: --help more
 ";
 pub const MORE: &str = include_str!("help/more.txt");
 pub const PAGE: &str = include_str!("help/page.txt");
@@ -49,6 +45,7 @@ pub enum Ask {
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
     Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool },
+    /// `out`: another place for the annotated picture than over the one that was drawn.
     Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
 

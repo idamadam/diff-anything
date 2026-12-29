@@ -125,9 +125,9 @@ mod tests {
         now["said"] = heard("# H\nb: Gap | Made to improve it\nc: Corner | Rounder")["said"].clone();
         let how = json!({ "clash": [], "words": "Made to improve it Rounder Softer The edge is fainter: contrast on white 3.1 → 1.2. Was this intended?" });
         let told = |text: &str| say("drawn", &[&now, &read(text, &now, false, false).unwrap(), &how, &json!("/x.png")]).unwrap();
-        assert_eq!(told("c: Corner | Softer"), "Drawn: /x.png\nWhat it says now:\n  Corner | Softer\n  (as before: the headline, b, a)\n  (values only: d e)\nDone. This is all of the text on the picture.\n");
+        assert_eq!(told("c: Corner | Softer"), "Drawn: /x.png\n  (kept from before: the headline, b, a)\n  (values only: d e)\nDone. Checked: nothing overlaps and all your words are there in full.\n");
         let all = say("drawn", &[&now, &read("", &now, false, true).unwrap(), &how, &json!("/x.png")]).unwrap();
-        assert!(all.contains("  # H\n  Gap | Made to improve it\n  Corner | Rounder\n") && all.contains("Done."), "{all}");
+        assert!(all.contains("added by the tool: ? Thing") && all.contains("Done."), "{all}");
     }
 
     /// The notes that name letters are told apart: they keep the values where another note is about the same element.
@@ -140,11 +140,11 @@ mod tests {
     #[test]
     fn what_is_worth_fixing() {
         for (text, says) in [
-            ("a: Soft | To improve it", "\"To improve\" is a reason"), ("c: Corner | It is sharper", "says \"sharper\", but it was measured going the other way"), ("c: 77 now", "\"77\" is neither measured"), ("a: x | Is it fine?", "make it a check: a?: title | question"),
+            ("a: Soft | To improve it", "\"To improve\" is a reason"), ("c: Corner | It is sharper", "says \"sharper\", but it was measured going the other way"), ("c: 77 now", "\"77\" is neither measured"), ("a: x | Is it fine?", "(a asks something, so it is drawn as a check)"),
             ("b: x", "a: you said nothing about its !"), ("a: x", "no headline yet"), ("a: x | one two three four five six seven eight nine ten one two three four five six seven eight nine ten one two three four five", "25 words"),
         ] { let heard = heard(text); let out = say("drawn", &[&state(), &heard, &json!({ "clash": [], "words": "" }), &json!("/x.png")]).unwrap(); assert!(out.contains(says), "{text}: {out}"); }
         let heard = heard("# Pay 120 now\na?: Edge | Too faint?\nc: Rounder by 4");
         let out = say("drawn", &[&state(), &heard, &json!({ "clash": [], "words": "Too faint?" }), &json!("/x.png")]).unwrap();
-        assert_eq!(out, "Drawn: /x.png\nWhat it says now:\n  # Pay 120 now\n  ? Edge | Too faint?\n  Rounder by 4\n  (values only: b d e)\nDone. This is all of the text on the picture.\n");
+        assert_eq!(out, "Drawn: /x.png\n  (values only: b d e)\nDone. Checked: nothing overlaps and all your words are there in full.\n");
     }
 }

@@ -10,7 +10,9 @@ work=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
 mkdir .git
 cp "$pair/before.html" "$pair/after.html" .
-failed=0 passed=0
+failed=0 passed=0 kept=
+# What the program made of somebody's words is not printed, so it is read from where it is kept.
+understood() { kept=diff.state.json; say "$@"; kept=; }
 ok() { passed=$((passed + 1)); }
 no() { failed=$((failed + 1)); echo "FAILED: $1"; sed 's/^/    /' out err; }
 # check <name> <exit code> <words it must print>...   reads the words given from stdin
@@ -21,20 +23,20 @@ check() {
   "$program" "$@" > out 2> err; got=$?
   [ $got = "$code" ] || { no "$name: exit $got, not $code"; return; }
   printf '%s' "$words" > words
-  while IFS= read -r line; do grep -qF -- "$line" out err || { no "$name: did not say: $line"; return; }; done < words
+  while IFS= read -r line; do grep -qF -- "$line" out err $kept || { no "$name: did not say: $line"; return; }; done < words
   ok
 }
 say() { printf '%b' "$1" > said; shift; check "$@" < said; }
 newer() { [ "$1" -nt "$2" ]; }
 
 # Find and draw.
-check "the list" 0 '6 differences on "Create your account". Picture: ' "diff-anything annotate " "b c: short title | what is different" "a?: short title | what looks like a loss" -- before.html after.html --width 380
+check "the list" 0 '6 differences on "Create your account". Picture, without your words yet: ' "diff-anything annotate " "b c: short title | what is different" "a?: short title | what looks like a loss" -- before.html after.html --width 380
 cat > want <<'END'
 a  Border colour on Input: light grey #d0d5dd -> light grey #e4e7ec (lighter)
      ! the edge is fainter: contrast on white 1.5 -> 1.2 (3 is the minimum for a field or button edge)
 b  Form "Create your account Free...": gap 16px -> 18px
 c  Label x3 ("Full name", "Work email", "Password") (all 3 like it): weight 500 -> 600
-d  Input: "you@example.com" -> "name@company.example.com"
+d  Input, beside "Work email": "you@example.com" -> "name@company.example.com"
 e  Help x2 ("We'll send a confirmation...", "Use a mix of letters...") (all 2 like it): text colour grey #98a2b3 -> grey #858d9d (darker)
 f  Button "Create account": height 40px -> 44px
 END
@@ -48,49 +50,54 @@ check "json with a page" 0 ',"pageFile": "' -- before.html after.html --json --h
 check "the page, through page" 0 '"total": 10' ',"picture": "' -- page page.html --png again.png
 check "the page, through render" 0 '"total": 10' -- render page.html --png again2.png
 if cmp -s again.png j.png && cmp -s again.png again2.png; then ok; else no "a page gives the picture it was made for"; fi
-check "the page as --out" 0 "Picture: $work/old.png" -- before.html after.html --out old.html
+check "the page as --out" 0 "yet: $work/old.png" -- before.html after.html --out old.html
 [ -s old.html ] && ok || no "the page as --out"
-check "every option" 0 "Picture: " -- --side --bands --fit 1200 --close-ups none --labels "Old, New" --theme none before.html after.html --out all.png
+check "every option" 0 "without your words yet: " -- --side --bands --fit 1200 --close-ups none --labels "Old, New" --theme none before.html after.html --out all.png
 for part in "" more page pictures; do check "help $part" 0 "diff-anything" -- --help $part; done
-check "nothing given" 0 "Two steps." --
+check "nothing given" 0 "Two steps:" --
 if "$program" --help more | grep -q "probe\|render\|read-pictures"; then no "what is not for agents is in the help"; else ok; fi
 
 # Say what they mean. Each of these is one annotation with one title and one sentence.
 for form in 'a: Soft | It fades' '[a]: Soft | It fades' 'A: Soft | It fades' '- a: Soft | It fades' '**a**: Soft | It fades' \
   'a: Soft — It fades' '```\na: Soft | It fades\n```' '\n\na : **Soft** | It fades\n\n' 'a: Soft | It\nfades' 'a, b: Soft | It fades' 'a and b: Soft | It fades' 'a - b: Soft | It fades'; do
-  say "clear\n$form" "form: $form" 0 "  Soft | It fades" "(values only: " -- annotate diff.png
+  understood "clear\n$form" "form: $form" 0 '"title":"Soft"' '"say":"It fades"' "(values only: " -- annotate diff.png
 done
-say 'clear\n# Easier to read\nb c f: More room | Bolder labels.\nhide d\n' "together" 0 "  # Easier to read" "  More room | Bolder labels." \
-  "  ? Border colour | The edge is fainter: contrast on white 1.5 -> 1.2 (3 is the minimum for a field or button edge). Was this intended?" "(values only: e)" "(left off: d. Tell the person.)" "a: you said nothing about its !" -- annotate diff.png
-say 'a?: Field borders | Do they still read as fields?' "a fix is one line" 0 "  ? Field borders | Do they still read as fields?" "  (as before: the headline, b c f)" "(left off: d." "Done." -- annotate diff.png
+say 'clear\n# Easier to read\nb c f: More room | Bolder labels.\nhide d\n' "together" 0 \
+  "  added by the tool: ? Border colour | The edge is fainter: contrast on white 1.5 -> 1.2 (3 is the minimum for a field or button edge). Was this intended?" "(values only: e)" "(left off: d. Tell the person.)" "a: you said nothing about its !" -- annotate diff.png
+say 'a?: Field borders | Do they still read as fields?' "a fix is one line" 0 "  (kept from before: the headline, b c f)" "(left off: d." "Done." -- annotate diff.png
 if cmp -s diff.png plain.png; then no "a check is on the picture"; else ok; fi
-say '' "redrawn another way" 0 "  ? Field borders" "Done." -- annotate diff.png --stack
-say 'c: Bolder | Is it?' "worth fixing" 0 "c: this asks inside a statement. Drop the question, or make it a check: c?: title | question" -- annotate diff.png
-say 'clear a c b\nhide a' "clear some" 0 "(as before: the headline, f)" "(left off: d a." -- annotate diff.png
-say '{"notes":[{"changes":["a"],"title":"T","say":"S?","check":true}]}' "json with letters" 0 "  ? T | S?" -- annotate diff.png
-say '{"headline":"H","notes":[{"changes":[3,5],"title":"T","properties":["Border colour"],"say":"S"}],"rest":"hide"}' "a notes file as it always was" 0 "  # H" "  T | S" "(left off: " -- annotate diff.png
-say '4: Name | One element\nzoom f' "by number" 0 "  Name | One element" -- annotate diff.png
-say 'a: T | S' "in one go" 0 "  T | S" -- before.html after.html --width 380 --notes - --out once.png
+say '' "redrawn another way" 0 "Done." -- annotate diff.png --stack
+say 'c: Bolder | Is it?' "a question is a check" 0 "(c asks something, so it is drawn as a check)" -- annotate diff.png
+say 'clear a c b\nhide a' "clear some" 0 "(kept from before: the headline, f)" "(left off: d a." -- annotate diff.png
+understood '{"notes":[{"changes":["a"],"title":"T","say":"S?","check":true}]}' "json with letters" 0 '"say":"S?"' '"check":true'  -- annotate diff.png
+say '{"headline":"H","notes":[{"changes":[3,5],"title":"T","properties":["Border colour"],"say":"S"}],"rest":"hide"}' "a notes file as it always was" 0 "(left off: " -- annotate diff.png
+say '4: Name | One element\nzoom f' "by number" 0 "Drawn: " -- annotate diff.png
+say 'a: T | S' "in one go" 0 "Drawn: " -- before.html after.html --width 380 --notes - --out once.png
 echo 'a: T | S' > notes.txt
-check "said twice" 0 "  (as before: " -- annotate diff.png --notes notes.txt
+check "said twice" 0 "  (kept from before: " -- annotate diff.png --notes notes.txt
 echo 'b: From a file | S' > notes.txt
-check "from a file" 0 "  From a file | S" -- annotate diff.png --notes notes.txt
+kept=diff.state.json; check "from a file" 0 '"title":"From a file"' -- annotate diff.png --notes notes.txt
+kept=
 say 'a: T | S' "json after words" 0 '"written": true' -- annotate diff.png --json
+
+understood 'clear\nc: bolder labels | all three\n?a: Edge | Too faint?' "a check with its mark in front" 0 '"title":"Bolder labels"' '"say":"Too faint?"' -- annotate diff.png
+say '# x\na: Edge' "annotated somewhere else" 0 "Drawn: $work/other.png" "$work/other.small.png" -- annotate diff.png --out other.png
+[ -s other.small.png ] && ok || no "a small copy"
 
 # Annotations that would run into each other get room.
 wide=$here/../dev/bench/pairs/nav-header
-check "a wide piece" 0 "Picture: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out wide.png
+check "a wide piece" 0 "without your words yet: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out wide.png
 if grep -q "run into each other" out; then no "annotations run into each other"; else ok; fi
 say '# Shorter menu\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
 if grep -q "note-rows .note-row > .prop" wide.html; then ok; else no "long values were not given room"; fi
 
 # Only on a picture somebody wrote on does a line go on over it, to what it is about. As data it is as it was.
-check "nobody wrote on it" 0 "Picture: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out bare.png --html bare.html
+check "nobody wrote on it" 0 "without your words yet: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out bare.png --html bare.html
 say '{"notes":[{"changes":[2],"title":"T"}]}' "notes with --json" 0 '"written": true' -- "$wide/before.html" "$wide/after.html" --width 1000 --out data.png --html data.html --notes - --json
 if grep -q "path.reached" wide.html && ! grep -q "path.reached" bare.html data.html; then ok; else no "lines go on only where somebody wrote"; fi
 
 # One element with two notes has its values once: where its letter is.
-say '# T\n3: By number\nc: By letter' "two notes on one element" 0 "  By number" "  By letter" -- annotate wide.png --html twice.html
+say '# T\n3: By number\nc: By letter' "two notes on one element" 0 "Drawn: " -- annotate wide.png --html twice.html
 if grep -q '"once"' twice.html; then ok; else no "values are given once"; fi
 
 # A long page of text: what changed has the words round it and its heading, and the same change is said once.
@@ -114,13 +121,13 @@ say 'a: T | S' "the name that stands for one" 1 "Put the name of the file" -- an
 
 # A short page: a changed word has its sentence, also where the word is in bold.
 for days in 14 30; do echo "<p>You may cancel within <b>$days</b> days of paying.</p><p>Bring it back by $days pm, or pay.</p>" > say-$days.html; done
-check "words round a word" 0 "     now: You may cancel within 30 days of paying." '"Bring it back by 14 pm, or pay." -> "Bring it back by 30 pm, or pay."' -- say-14.html say-30.html --out say.png
+check "words round a word" 0 "You may cancel within [14 -> 30] days of paying." '"Bring it back by 14 pm, or pay." -> "Bring it back by 30 pm, or pay."' -- say-14.html say-30.html --out say.png
 
 
 # Two pictures: where things are, and names from whoever looks.
 check "two pictures" 0 " px from the left and " "give each a title" -- "$here/../dev/pictures/spacing-before.png" "$here/../dev/pictures/spacing-now.png" --out p.png
 check "the same picture" 0 "No visible difference." -- plain.png plain.png --out same.png
-say '# Moved\na?: The form | Is it lower?' "pictures with words" 0 "  ? The form | Is it lower?" -- annotate p.png
+say '# Moved\na?: The form | Is it lower?' "pictures with words" 0 "Drawn: " -- annotate p.png
 say 'a: It is a good deal lower on the page than it was before.' "pictures need titles" 1 "a: needs a title." -- annotate p.png
 
 # What is wrong, and nothing drawn.
