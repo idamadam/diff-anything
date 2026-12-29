@@ -10,6 +10,9 @@ Do not run a comparison, and do not think about what will be marked. Agents who
 start with the diff make small, careful edits. That is right for finishing a
 design and wrong for finding one.
 
+- **Know what they open this screen for.** What do they want to know or do, and what do
+  they do next? If they have not said and nothing in the project does, ask them that in
+  one short question before you design. Code says what a screen does, not what it is for.
 - **Look at the screen running,** as the person who uses it, on an ordinary day and
   on a bad one. Find what most gets in their way. Read the code for what a tap does.
 - **About three ideas, each solving a problem in a different way.** Not three looks,
