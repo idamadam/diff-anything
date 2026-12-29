@@ -14,6 +14,10 @@ at reading size. The only thing that varies is where they go.
 - A piece up to about 1,000 wide with eight annotations or fewer, where every
   line can run straight out to the right, such as a page of settings:
   annotations beside it too, in a picture up to 1,240 wide.
+- A whole page, or any other wide piece, drawn by `annotate.sh`, with up to 12 notes:
+  annotations beside it too, in a picture up to 1,800 wide. Each line runs
+  level from its note to the thing, or takes one 45 degree turn where two
+  things are too close together. What was removed is annotated above or below the before.
 - Any other wide piece, such as a calendar or a floor plan: the pair as large as fits, with annotations in a row above
   and a row below each side, up to three in a row. A change inside something
   that is already annotated joins that annotation. Any that still do not fit
@@ -45,7 +49,9 @@ at reading size. The only thing that varies is where they go.
   changed from the same colour to the same colour are said once.
 - What the change broke has an annotation of its own, or a line in the one
   about that thing: “Now wraps to 2 lines”, “Dropped to a line of its own”,
-  “Its words are cut short now”, “Now 4 taller than the box beside it”, “Hard to read: contrast 5.2 → 2.4”. The data
+  “Its words are cut short now”, “Now 4 taller than the box beside it”, “Hard to read: contrast 5.2 → 2.4”,
+  “Now sticks out of its box, 66 past the right edge”,
+  “No longer visible: same colour as what is behind”. The data
   lists the same under `broke`. The caption's count leaves these out.
 - A note of yours that covers both something removed and something added
   or changed is shown once, beside the after. A note goes on the before side
@@ -67,7 +73,7 @@ at reading size. The only thing that varies is where they go.
 | Teal underlined words, on the after side | Words added. Every word underlined means it was rewritten, or the thing it is on is new |
 | Bold name with grey lines under it, beside the picture | What changed on that thing: one line per property, old → new, or "Added", "Removed", "Moved…" |
 | Dot beside a thing, inside the picture, and a thin line to an annotation | That thing is what the annotation is about |
-| Dot just outside the picture and a thin line to an annotation | Where that thing is: level with the dot (or straight below or above it, on a wide piece). The line could not reach it without crossing something |
+| Dot just outside the picture and a thin line to an annotation | Where that thing is: level with the dot (or straight below or above it, on a wide piece). The line could not reach it without crossing something. On a picture with your notes a line goes on to the thing, between the words, unless several words are in the way |
 | "All 3 labels", "Both hints", "5 places in …" | Several things changed the same way. The line goes to one of them |
 | A name, a colon and values inside another annotation | A change to something inside that thing, joined to it for room |
 | Purple in a close-up | The space that changed. The left half is before, the right half is after |
