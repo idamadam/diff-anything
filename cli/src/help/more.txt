@@ -3,7 +3,7 @@ diff-anything, everything else. See also --help page (lay out your own page) and
 BEFORE YOU WRITE  Who will look at it, and what will they do next? What is the one thing they should see? Say that first.
   Read the ! lines first: a number or a "not" that changed, words that are too faint, a label that wraps now.
   Files a page links to are put in for you. For plain text or a table, write both sides as HTML the same way.
-  To check your own edit: is the list what you meant, and nothing else?
+  To check your own edit: diff-anything check old.html new.html. No picture. It adds what the edit may have left behind.
 
 LOOK      diff-anything before.html after.html --out diff.png --width N
   --width N            near the piece's own width: too wide is empty space. Both sides get the same. Default: the page's own, or 640

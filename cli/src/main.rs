@@ -373,6 +373,13 @@ fn run(args: &[String]) -> Result<String, Failure> {
             let html = std::fs::read_to_string(&page).map_err(|e| wrong(format!("{} could not be read: {e}", page.display())))?;
             Ok(with_places(&draw(&html, png.as_deref())?, png.as_deref(), Some(&page)))
         }
+        cli::Ask::Check { before, after, mut look, wide } => {
+            if is_picture(&before) || is_picture(&after) { return Err(wrong("check takes two HTML files. For two pictures:\n  diff-anything before.png after.png --out diff.png")); }
+            let mut pair = Pair::open(&before, &after, &look)?;
+            if !wide && let Some(own) = words::width(&pair.after) { look.width = own.max(120); pair.look.width = look.width; }
+            let (result, _, seen) = pair.draw(&Value::Null, None, None, true)?;
+            words::say("checked", &[&data(&result)?, &seen])
+        }
         cli::Ask::Compare { before, after, mut look, wide, picture, named, page, notes, json } => {
             shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
             let pictures = match (is_picture(&before), is_picture(&after)) {

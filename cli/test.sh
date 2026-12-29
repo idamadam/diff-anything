@@ -203,6 +203,23 @@ if cmp -s err missing; then ok; else no "links that lead nowhere"; fi
 sed -n '/id="diff-anything-before"/,/^<\/script>$/p' linked.html | sed '1d;$d' > put
 if grep -q 'data:image/svg' put && cmp -s put inlined; then ok; else no "files put in the page"; diff put inlined | head; fi
 
+# What an edit left behind, in words only. A number that is about something else is not one of them.
+cat > was.html <<'END'
+<style>td{padding:4px}.tag{color:#555;background:#eee}.bar{background:#fff}.bar b{color:#6b4a5f}</style><h1>Orders</h1>
+<p>Most people begin on Starter. Refunds were 84 this week.</p><h2>Starter</h2><div class="bar"><b>Main hall</b></div>
+<ul><li><span>Refunds</span> <em>84</em></li><li><span>Street</span> <i>84 Quay Road</i></li></ul>
+<p class="tag">One</p><p class="tag">Two</p><p class="tag">Three</p><p class="tag">Four</p>
+<table><tr><td>Desk</td><td>£100.00</td></tr><tr><td>Lamp</td><td>£20.00</td></tr><tr><td>Total</td><td>£120.00</td></tr></table>
+<dl><dd>Mar 3, 2026</dd><dd>Mar 4, 2026</dd><dd>Mar 5, 2026</dd><dd>Mar 6, 2026</dd><dd>Mar 8, 2026</dd></dl><p id="day">Tuesday 3 March 2026</p>
+END
+sed -e 's|<h2>Starter|<h2>Solo|' -e 's|<em>84|<em>48|' -e 's,<p class="tag">\([OT][a-z]*\),<p class="tag" style="color:#c00">\1,g' -e 's|£20.00|£30.00|' -e 's|class="bar"|class="bar" style="background:#4a1f3d"|' -e 's|<dd>Mar \([0-9]\), 2026|<dd>\1 Mar 2026|g' -e 's|<dd>8 Mar|<dd>18 Mar|' -e 's|Tuesday 3|Thursday 3|' was.html > is.html
+check "what was left behind" 0 '"Starter" still stands "Most people begin on Starter' '"84" still stands "' '1 more looked exactly like these 3 and did not change: "Four"' '£100.00 + £30.00 is not £120.00, as "Total" says' '4 written another way, with the same words and numbers in each: "Mar 3, 2026" -> "3 Mar 2026"' '"Mar 8, 2026" -> "18 Mar 2026"' '"Thursday 3 March 2026", but that date is a Tuesday' '"Main hall": Hard to read' -- check was.html is.html
+if grep -q "Quay" out || [ -e was.png ]; then no "a number about something else, or a picture"; else ok; fi
+sed 's|£20.00|£30.00|; s|£120.00|£130.00|' was.html > right.html
+check "a sum that still holds" 0 "Still adds up: £100.00 + £30.00 = £130.00" "found none" -- check was.html right.html
+check "check, on pictures" 1 "check takes two HTML files" -- check diff.png diff.png
+check "check, nothing changed" 0 "No visible difference." -- check was.html was.html
+
 # A picture that could not be loaded is as big as what its alt says, as in Chrome.
 printf '<!doctype html><style>body{margin:10px;font:16px/1.4 Arial}img{width:120px;height:80px}</style><p><img src="gone.png" alt="Logo"></p><p><img src="gone.png" alt=""></p>' > gone.html
 echo 'JSON.stringify([...document.querySelectorAll("img")].map((one) => one.getBoundingClientRect()).map((box) => [box.width < 80, Math.round(box.height)]))' > gone.js

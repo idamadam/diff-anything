@@ -138,6 +138,159 @@ globalThis.Words = (() => {
     return spans.slice(0, 5).map(([a, b]) => { if (a) a = text.indexOf(" ", a) + 1; if (b < text.length) b = Math.max(a + 1, text.lastIndexOf(" ", b)); const part = text.slice(a, b), long = part.length > 4 * room + 120; return (a ? "..." : "") + (long ? cut(part, 2 * room + 100) : part) + (b < text.length && !long ? "..." : ""); }).join(" / ") + (spans.length > 5 ? " / and " + (spans.length - 5) + " more places in it" : "");
   };
 
+  // ---- what did not change, and may have had to. Agents opened both files to look for this, more than for anything else.
+  // Facts only: words that are still there, things that looked alike and no longer do, sums that held and now don't.
+  // Everything is looked up in lists made in one walk of each page, so a long page with many changes stays quick.
+  const MONEY = /^[-+\u2212]?\s*[£$€¥]?\s*(\d{1,3}(?:[, ]\d{3})+|\d+)(\.\d+)?\s*(?:[£$€%]|[a-z]{1,3})?$/i, amount = (text) => { const m = MONEY.exec(clean(text)); return m ? Number(m[1].replace(/[, ]/g, "") + (m[2] || "")) : null; };
+  const near = (a, b) => Math.abs(a - b) < 0.006, NAMED = ["alt", "title", "aria-label", "placeholder"];
+  const pieces = (root) => {
+    const texts = [], numbers = [], names = [];
+    const walk = (node, path) => {
+      if (LEFT_OUT.test(node.localName)) return; const own = path + ">" + node.localName + (first(node) ? "." + first(node) : "");
+      for (const name of NAMED) if (node.getAttribute(name)) names.push({ node, name, text: clean(node.getAttribute(name)) });
+      const said = clean(bits(node).filter((one) => one.nodeType === 3).map((one) => one.data).join(" ")); if (said) texts.push({ node, text: said });
+      const value = said && !kids(node).length ? amount(said) : null; if (value !== null) numbers.push({ node, value, text: said, path: own + (/^t[dh]$/.test(node.localName) ? "#" + kids(node.parentElement).indexOf(node) : "") });
+      for (const one of kids(node)) walk(one, own);
+    };
+    walk(root, ""); return { texts, numbers, names };
+  };
+  // Sums that a page's own numbers make: a column and its total, a row's product, two that make a third, a share of one.
+  function sums(found) {
+    const out = new Map(), { numbers } = found; if (numbers.length > 600) return out;
+    const called = (one) => { const row = one.node.closest("tr"), before = one.node.previousElementSibling, up = one.node.parentElement; return cut(row ? textOf(kids(row)[0]) : before ? textOf(before) : up && up.previousElementSibling && !clean(textOf(up)).replace(one.text, "").trim() ? textOf(up.previousElementSibling) : up ? textOf(up).replace(one.text, "") : "", 30); };
+    const names = out.names = new Map(numbers.map((one) => [one, called(one)])), coin = (one) => (/[£$€¥%]/.exec(one.text) || [""])[0], sure = (total, parts) => /[£$€¥]|\d[.,]\d/.test(total.text) || total.value >= 200 || parts.length > 4, add = (key, parts, total, holds, says) => { if (sure(total, parts) && parts.every((one) => coin(one) === coin(total) || (one.value === parts[0].value && parts.length === 2 && coin(parts[1]) === coin(total))) && !out.has(key)) out.set(key, { parts, total, holds, says }); };
+    const spelt = (all) => (all.length < 7 ? all.map((one) => one.text).join(" + ") : "the " + all.length + " numbers from " + all[0].text + " down to " + all.at(-1).text);
+    const columns = new Map(); for (const one of numbers) { const table = one.node.closest("table"), key = (table ? "table " : "") + one.path; if (!columns.has(key)) columns.set(key, []); columns.get(key).push(one); }
+    for (const [key, all] of columns) {
+      if (all.length < 2 || all.length > 200) continue; const sum = (list) => list.reduce((total, one) => total + one.value, 0), plain = all.some((one) => one.value > 9);
+      if (!plain) continue;
+      if (all.length > 2) { const last = all.at(-1); add("last " + key, all.slice(0, -1), last, near(sum(all.slice(0, -1)), last.value), () => spelt(all.slice(0, -1))); }
+      const whole = sum(all); for (const total of numbers) if (!all.includes(total) && total.value > 9 && names.get(total)) add("all " + key + "=" + names.get(total) + total.path, all, total, near(whole, total.value), () => spelt(all));
+    }
+    const groups = new Map(); for (const one of numbers) { let up = one.node.closest("tr") || one.node.parentElement; for (const tag = one.node.closest("tr") ? 0 : 1, stop = 0; tag > stop && up.parentElement && numbers.filter((it) => up.contains(it.node)).length < 2 && up.localName !== "body"; ) up = up.parentElement; if (!groups.has(up)) groups.set(up, []); groups.get(up).push(one); }
+    let at = 0; for (const [up, all] of groups) {
+      at++; if (all.length < 3 && !(all.length === 2)) continue; if (all.length > 9) continue; const table = up.localName === "tr", spot = table ? "row " + cut(textOf(kids(up)[0]), 30) : first(up) + names.get(all[0]);
+      for (let c = 0; c < all.length; c++) for (let a = 0; a < c; a++) {
+        for (let b = a + 1; b < c; b++) for (const [sign, value] of [["×", all[a].value * all[b].value], ["+", all[a].value + all[b].value]]) if (all[a].value > 1 && all[b].value > 1 && all[c].value > 9) add([spot, sign, a, b, c].join("|"), [all[a], all[b]], all[c], near(value, all[c].value), () => all[a].text + " " + sign + " " + all[b].text);
+        // VAT at 20%: a share that its own words name.
+        const share = /(\d+(?:\.\d+)?)\s?%/.exec(names.get(all[c]) || ""); if (share && all[a].value > 9) add([spot, "%", a, c].join("|"), [all[a]], all[c], near(all[a].value * share[1] / 100, all[c].value), () => share[0] + " of " + all[a].text);
+      }
+    }
+    return out;
+  }
+  const topics = (text) => new Set((clean(text).toLowerCase().match(/\p{L}{4,}/gu) || []).filter((word) => !/^(with|from|that|this|your|have|will|into|than|then|when|each|page|days?|hours?|column|beside|last|year|month|monthly|yearly|week|quarter|total|trade|price|amount|value|share|growth|paid|same)$/.test(word)).map((word) => word.slice(0, 5)));
+  function behind({ groups, changes, element, nodes_of, old, now, view, spot, all, long }) {
+    const by = new Map(changes.map((change) => [change.n, change])), left = [], held = [], broken = [], tied = [], touched = new Set(changes.flatMap((change) => [element(change, "after")].filter(Boolean))), was = pieces(old), is = pieces(now);
+    const kept = new Map(); for (const one of was.texts) kept.set(one.text, (kept.get(one.text) || 0) + 1);
+    const where = (node) => { const near = spot(node); return near ? "in " + near : null; }, seen = view.shown;
+    const before_of = new Map(changes.map((change) => [element(change, "after"), change.before])), first_text = (node) => clean((before_of.get(node) || {}).text);
+    // What a value is about: the words of its row, or those round it.
+    const subject = (node) => { const row = node.closest("tr"), up = node.parentElement; return row ? textOf(row) + " " + (spot(node) || "") : up && textOf(up).length < 200 ? textOf(up) : ""; };
+    // Words that went in one place and stand in another, where nobody touched them.
+    const gone = new Map();
+    for (const [at, one] of groups.entries()) for (const n of one.n) {
+      const change = by.get(n), words = change && change.words; if (!words || !change.before || !change.after || gone.size > 80) continue;
+      const added = squash((words.added || []).join(" ")); for (const raw of (words.removed || [])) {
+        const run = clean(raw).replace(/^[\s.,:;()"“”]+|[\s.,:;()"“”]+$/g, ""), size = run.split(" ").length, some = [];
+        if (size <= 4 && run.length > 1 && (/\d/.test(run) ? run.replace(/\D/g, "").length > 1 || /[£$€%]/.test(run) : /\p{L}{3}/u.test(run) && (size > 1 || /^\p{Lu}/u.test(run)))) some.push(run);
+        for (const fact of size > 1 ? facts([run]) : []) if (/\d/.test(fact) && (fact.replace(/\D/g, "").length > 1 || /[£$€%]/.test(fact))) some.push(fact);
+        for (const it of some) if (!added.includes(squash(it)) && !gone.has(it.toLowerCase())) gone.set(it.toLowerCase(), { it, one, to: clean((words.added || []).join(" ")), about: () => { const node = element(change, "after"); return topics([change.before.text, node && spot(node), node && label(node), node && subject(node)].join(" ")); } });
+      }
+    }
+    for (const { it, one, to, about } of gone.values()) {
+      const word = re(`(?<![\\p{L}\\p{N}.,])${escaped(it)}(?![\\p{L}\\p{N}]|[.,]\\d)`, "i"); let all = is.texts.filter((at) => word.test(at.text) && (kept.has(at.text) || (touched.has(at.node) && word.test(first_text(at.node)))) && seen(at.node));
+      // A bare 18 in a street's name is another 18, and +6.8% can be two things: it counts where the words round it are
+      // about the same thing. A wrong one ends up as a question on somebody's picture.
+      if (/\d/.test(it) && !/\p{L}{2}/u.test(it) && it.replace(/\D/g, "").length < 4 && all.length) { const own = about(); all = all.filter((at) => [...topics([at.text, label(at.node) || "", spot(at.node) || "", subject(at.node)].join(" "))].some((stem) => own.has(stem))); if (/^\d{1,2}$/.test(it) && all.length > 1) continue; }
+      // Two that changed places are both still there, and a number that is everywhere says nothing.
+      if (all.some((at) => squash(at.text) === squash(it)) && was.texts.some((at) => squash(at.text) === squash(to))) continue; if (all.length > (/\d/.test(it) ? 3 : 8)) continue;
+      if (all.length) left.push(one.id + ": " + quoted(it) + " still stands " + (all.length > 1 ? "in " + all.length + " places: " : "") + all.slice(0, 4).map((at) => { const own = squash(at.text) === squash(it), near = where(at.node), round = around(at.text, [word.exec(at.text)[0]], 45); return own ? near || "beside " + quoted(textOf(at.node.parentElement), 40) : (near ? near + ", " : "") + '"' + round + '"'; }).join("; ") + (all.length > 4 ? "; ..." : ""));
+      const named = is.names.filter((at) => word.test(at.text)).map((at) => at.name + '="' + cut(at.text, 40) + '"'), head = now.ownerDocument.querySelector("head > title"); if (head && word.test(clean(head.textContent)) && !/\d/.test(it)) named.push("the page's title, " + quoted(head.textContent, 50));
+      if (named.length) left.push(one.id + ": " + quoted(it) + " still stands, out of sight, in " + unique(named).slice(0, 3).join("; "));
+    }
+    // Things that looked exactly like those that changed, and still look as they did.
+    const PARTS = ["color", "backgroundColor", "borderTopColor", "borderBottomColor", "borderTopWidth", "borderRadius", "fontSize", "fontWeight", "fill", "paddingTop", "paddingLeft", "boxShadow", "textTransform", "textDecorationLine"];
+    const kinOf = (node) => kin(node); const sketch = (node) => (node.localName === "svg" ? node.outerHTML.replace(/\s+/g, " ") : null), kin = (node) => node.localName + "." + (first(node) || (node.parentElement ? "<" + node.parentElement.localName + "." + first(node.parentElement) : ""));
+    const looks = (node, one) => sketch(node) || (one ? one : "") + PARTS.map((part) => node.ownerDocument.defaultView.getComputedStyle(node)[part]).join("|");
+    const after = new Map(); for (const node of all) { const key = kin(node); if (!after.has(key)) after.set(key, []); after.get(key).push(node); }
+    for (const one of groups) {
+      if (one.kind !== "changed" || one.n.length < 2 || one.rows.every((row) => row.text)) continue;
+      const mine = one.n.map((n) => by.get(n)).map((change) => element(change, "before")).filter(Boolean), kinds = new Map(); for (const node of mine) { const key = kin(node); if (!kinds.has(key)) kinds.set(key, new Set()); kinds.get(key).add(looks(node)); }
+      const same = [...kinds].flatMap(([key, ways]) => (after.get(key) || []).filter((node) => !touched.has(node) && seen(node) && ways.has(looks(node))));
+      if (same.length && same.length <= one.n.length) left.push(one.id + ": " + same.length + " more looked exactly like " + (one.n.length === 2 ? "these two" : "these " + one.n.length) + " and did not change: " + same.slice(0, 4).map((node) => { let up = node; while (up.parentElement && !clean(textOf(up)) && up.localName !== "body") up = up.parentElement; const near = where(node); return quoted(textOf(up), 40) + (near ? " " + near : ""); }).join("; ") + (same.length > 4 ? "; ..." : ""));
+    }
+    // Light words that were left on what went dark, or the other way: the thing changed, and what stands in it did not.
+    for (const one of groups) if (one.kind === "changed" && one.rows.some((row) => row.property === "Background") && one.n.length <= 60) {
+      const said = new Map(); for (const n of one.n) {
+        const change = by.get(n), ground = (change.details || []).find((row) => row.property === "Background"), node = element(change, "after"); if (!ground || !node) continue;
+        const [a, b] = [colour(ground.before)[1], colour(ground.after)[1]]; if (!a || !b || a[3] !== 1 || b[3] !== 1) continue;
+        for (const inside of node.querySelectorAll("*").slice(0, 200)) {
+          if (touched.has(inside) || !seen(inside) || !bits(inside).some((it) => it.nodeType === 3 && clean(it.data))) continue;
+          let up = inside, own = false; while (up && up !== node) { const paint = view.style(up); if (colour(paint.backgroundColor)[1] || (paint.backgroundImage || "none") !== "none") { own = true; break; } up = up.parentElement; } if (own) continue;
+          const ink = colour(view.style(inside).color), ratio = (c) => { const [x, y] = [lit(ink[1]), lit(c)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }; if (!ink[1]) continue; const [was, is] = [ratio(a), ratio(b)];
+          if (is < 4.5 && is < was * 0.8 && !one.warn.some((words) => words.includes("contrast") && words.includes(cut(textOf(inside), 20).replace(/\.\.\.$/, "")))) { const key = ink[0] + ", contrast " + was.toFixed(1) + " -> " + is.toFixed(1); said.set(key, [...(said.get(key) || []), textOf(inside)]); }
+        }
+      }
+      for (const [key, texts] of said) left.push(one.id + ": " + unique(texts).slice(0, 3).map((it) => quoted(it, 30)).join(", ") + (texts.length > 3 ? " and more (" + texts.length + ")" : "") + " in it kept " + (texts.length > 1 ? "their" : "its") + " colour, " + key + " (4.5 is the minimum)");
+    }
+    // Times or numbers in a row that all moved by as much, but for one between them.
+    const steps = new Map(), clock = (text) => { const m = /^(\d{1,2}):(\d\d)$/.exec(clean(text)); return m ? m[1] * 60 + +m[2] : null; };
+    for (const one of groups) for (const n of one.n) { const change = by.get(n); if (!change.before || !change.after) continue; const [a, b] = [change.before.text, change.after.text].map(clock), node = element(change, "after"); if (a === null || b === null || a === b || !node) continue; const key = kinOf(node) + (b - a); if (!steps.has(key)) steps.set(key, []); steps.get(key).push({ one, node, by: b - a }); }
+    for (const set of steps.values()) if (set.length > 2) {
+      const row = all.filter((node) => kinOf(node) === kinOf(set[0].node) && clock(textOf(node)) !== null && seen(node)), at = set.map((it) => row.indexOf(it.node)), missed = row.slice(Math.min(...at), Math.max(...at) + 1).filter((node) => !touched.has(node));
+      if (missed.length && missed.length < set.length) left.push(set[0].one.id + ": " + set.length + " times moved by " + Math.abs(set[0].by) + " min, and " + missed.slice(0, 3).map((node) => quoted(textOf(node)) + (label(node) || where(node) || node.nextElementSibling ? " (" + cut(label(node) || (node.nextElementSibling && textOf(node.nextElementSibling)) || where(node), 40) + ")" : "")).join(", ") + " between them did not");
+    }
+    // A day of the week that is not that date's.
+    const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"], MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    for (const one of groups) for (const n of one.n) { const change = by.get(n); for (const m of clean((change.after || {}).text).matchAll(/\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?,? (?:(\d{1,2})(?:st|nd|rd|th)? ([a-z]{3,9})|([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)?),? (\d{4})\b/gi)) {
+      const month = MONTHS.indexOf((m[3] || m[4]).slice(0, 3).toLowerCase()), day = Number(m[2] || m[5]); if (month < 0) continue; const real = DAYS[new Date(Date.UTC(Number(m[6]), month, day)).getUTCDay()];
+      if (!real.startsWith(m[1].slice(0, 3).toLowerCase())) broken.push(one.id + ": " + quoted(m[0]) + ", but that date is a " + upper(real));
+    } }
+    // Sums: only those that held before, and that something touched.
+    const own = new Map(); for (const one of groups) for (const node of nodes_of(one)) if (node) own.set(node, one);
+    const group_of = (node) => { for (let at = node; at; at = at.parentElement) if (own.has(at)) return own.get(at); return null; };
+    if (changes.some((change) => change.words && /\d/.test((change.words.removed || []).join("") + (change.words.added || []).join(""))) || groups.some((one) => one.kind !== "changed")) {
+      const then = sums(was), there = sums(is), said = new Set();
+      for (const [key, one] of then) if (one.holds) {
+        const next = there.get(key); if (!next) continue; const moved = [...next.parts, next.total].map((it) => group_of(it.node)).filter(Boolean), same = one.total.value === next.total.value && one.parts.length === next.parts.length && one.parts.every((it, at) => it.value === next.parts[at].value); if (same) continue;
+        if (next.holds) { if (!said.has(next.total.node)) held.push(next.says() + " = " + next.total.text); said.add(next.total.node); tied.push(unique(moved)); }
+        else { const about = there.names.get(next.total), line = next.says() + " is not " + next.total.text + (about ? ", as " + quoted(about) + " says" : "") + ". It came out right in the old page"; if (!said.has(next.total.node) && !said.has(next.says())) broken.push(line); said.add(next.says()); said.add(next.total.node); }
+      }
+    }
+    return { left, held: unique(held), broken: unique(broken), tied };
+  }
+  // Many changes of one kind, told in one line for a check: the same parts written another way, or amounts that all went
+  // up by as much. The one that did not go along is what somebody has to see, so it keeps its own line and is named.
+  function forms(groups, changes, nodes_of, spot) {
+    const out = [], single = groups.filter((one) => one.n.length === 1 && one.kind === "changed" && one.rows.length === 1 && one.rows[0].text).map((one) => ({ one, a: clean(changes.get(one.n[0]).before.text), b: clean(changes.get(one.n[0]).after.text), node: nodes_of(one)[0] })).filter((it) => it.a && it.b && it.a.length < 60 && it.b.length < 60);
+    const shape = (text) => text.replace(/\p{L}+/gu, "a").replace(/\d+/g, "9"), parts = (text) => (text.toLowerCase().match(/\p{L}+|\d+/gu) || []).map((part) => part.replace(/^0+(?=\d)/, "")).sort().join(" ");
+    const by = new Map(); for (const it of single) { const key = shape(it.a) + " > " + shape(it.b); if (shape(it.a) !== shape(it.b)) { if (!by.has(key)) by.set(key, []); by.get(key).push(it); } }
+    for (const all of by.values()) {
+      const same = all.filter((it) => parts(it.a) === parts(it.b)), odd = all.filter((it) => !same.includes(it)); if (same.length < 4 || same.length < 4 * odd.length) continue;
+      out.push({ ids: same.map((it) => it.one.id), says: same.length + " written another way, with the same words and numbers in each: " + quoted(same[0].a) + " -> " + quoted(same[0].b), odd: odd.map((it) => it.one.id + ": " + quoted(it.a) + " -> " + quoted(it.b) + ((label(it.node) || "") && ", " + label(it.node)) + ". The " + same.length + " others written this way kept their numbers, and this one did not") });
+    }
+    const taken = new Set(out.flatMap((it) => it.ids)), rows = new Map(); for (const it of single) { if (taken.has(it.one.id) || shape(it.a) !== shape(it.b)) continue; const [a, b] = [amount(it.a), amount(it.b)]; if (!a || !b) continue; const key = (spot(it.node) || "") + (/%/.test(it.a) ? "%" : ""); if (!rows.has(key)) rows.set(key, []); rows.get(key).push({ ...it, by: (b / a - 1) * 100 }); }
+    for (const [key, all] of rows) {
+      if (all.length < 4) continue; const sorted = all.map((it) => it.by).sort((x, y) => x - y), low = sorted[0], high = sorted.at(-1), way = (by) => (by > 0 ? "+" : "") + by.toFixed(1) + "%";
+      if (high - low > Math.max(3, Math.abs(low + high) / 8)) continue; out.push({ ids: all.map((it) => it.one.id), says: all.length + " numbers" + (key ? " in " + key : "") + ", " + (way(low) === way(high) ? "each " + way(low) : "from " + way(low) + " to " + way(high)) + ": " + all.map((it) => { const row = label(it.node); return (row ? row.replace(/^(row|beside|in) /, "") + " " : "") + it.a + " -> " + it.b; }).join("; "), odd: [] });
+    }
+    return out;
+  }
+  // Which groups are one decision, as far as the page shows: the same words, the same things, one new colour, one sum.
+  function together(groups, changes, nodes_of, tied) {
+    const up = new Map(groups.map((one) => [one, one])), root = (one) => { while (up.get(one) !== one) one = up.get(one); return one; }, join = (a, b) => up.set(root(b), root(a));
+    for (const set of tied) for (const one of set) join(set[0], one);
+    const words = new Map(), colours = new Map(), places = new Map();
+    const put = (map, key, one) => { if (map.has(key)) join(map.get(key), one); else map.set(key, one); };
+    for (const one of groups) {
+      const runs = unique(one.n.map((n) => changes.get(n)).filter((change) => change && change.words).map((change) => squash((change.words.removed || []).join(" ")) + ">" + squash((change.words.added || []).join(" ")))).filter((run) => !/^>|>$/.test(run)); if (runs.length === 1) put(words, runs[0], one);
+      for (const row of one.rows) { if (row.color) { const [name, c] = colour(row.after); if (c && !/white|black|grey|none/.test(name)) put(colours, name, one); } if (/^link/i.test(row.property || "")) { const bare = (text) => squash(text).replace(/[^\p{L}\p{N}]/gu, ""); for (const [run, other] of words) { const [a, b] = run.split(">").map(bare); if (a && b && bare(row.before).includes(a) && bare(row.after).includes(b)) join(other, one); } } }
+      if (one.kind === "changed" && one.n.length > 1 && !runs.length) { const spots = nodes_of(one).filter(Boolean); for (const [other, theirs] of places) if (Math.min(spots.length, theirs.length) >= 0.7 * Math.max(spots.length, theirs.length)) { const [few, more] = spots.length < theirs.length ? [spots, theirs] : [theirs, spots]; if (few.every((node) => more.some((it) => it === node || it.contains(node) || node.contains(it)))) join(other, one); } places.set(one, spots); }
+    }
+    const sets = new Map(); for (const one of groups) { const own = root(one); if (!sets.has(own)) sets.set(own, []); sets.get(own).push(one.id); }
+    return [...sets.values()].filter((set) => set.length > 1);
+  }
+
   function look(data) {
     const board = document.getElementById("board"), groups = group(data), by = new Map(data.changes.map((change) => [change.n, change])), known = new Map((board.changes || []).map((change) => [change.n, change]));
     const element = (change, side) => { const own = known.get(change.n); return (own && board.recorded[side].elements.get(own[side + "Id"])) || null; };
@@ -318,7 +471,12 @@ globalThis.Words = (() => {
     if (groups.length > MOST) lines.push("... and " + (groups.length - MOST) + " more, " + groups[MOST].id + " to " + groups.at(-1).id + ". --json lists them all, in this order, under notes");
     if (loose.length > MEMBERS) loose.push("and " + loose.splice(MEMBERS).length + " more like these. --json lists them all, under check and broke");
     const heads = all.filter((node) => /^h[1-3]$/.test(node.localName) && shown(node)), top = heads.find((node) => node.localName === "h1"), title = page.querySelector("head > title");
-    return { lines: [...lines, ...apart.map((words) => "= " + words)], loose, page: text, was: clean(textOf(old)), top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
+    const nodes_of = (one) => one.n.map((n) => nodeOf(by.get(n)));
+    groups.forEach((one, at) => { one.kind = data.notes[at].kind; });
+    const rest = data.changes.length > 1500 ? { left: [], held: [], broken: [], tied: [], skipped: true } : behind({ groups, changes: data.changes, element, nodes_of, old, now: page.body, view: { shown: visible, style: (node) => view.getComputedStyle(node) }, spot: (node) => place(node) || under(node), all });
+    const sets = rest.skipped ? [] : together(groups, by, nodes_of, rest.tied);
+    const many = rest.skipped ? [] : forms(groups, by, nodes_of, (node) => place(node) || under(node)); rest.broken.unshift(...many.flatMap((it) => it.odd));
+    return { rest, sets, many, lines: [...lines, ...apart.map((words) => "= " + words)], loose, page: text, was: clean(textOf(old)), top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
       groups: groups.map(({ id, title, quote, rows, n, pairs, warn, hint, both }) => ({ id, title, quote, rows, n, pairs, warn, hint, ...(both && both.length ? { both } : {}) })) };
   }
 
@@ -335,6 +493,32 @@ globalThis.Words = (() => {
     return { runs, short, clash: groups.filter((one) => clash.includes(one)).map((one) => one.id), words: boxes.map((box) => box.textContent).join("\n") };
   }
 
+  // What nobody changed, in words. Where there is nothing, that is said too: it saves a look through the files.
+  function behind_says({ rest, sets = [] }) {
+    const out = []; if (rest.skipped) return out;
+    if (rest.left.length) out.push("", "Left as it was. Meant?", ...rest.left.slice(0, 8).map((words) => "* " + words), ...(rest.left.length > 8 ? ["* and " + (rest.left.length - 8) + " more like these"] : []));
+    if (rest.broken.length) out.push("", "Does not add up:", ...rest.broken.slice(0, 5).map((words) => "* " + words));
+    if (!rest.left.length) out.push("", "Left behind: looked for old names and numbers that still stand and look-alikes that were missed, and found none.");
+    if (rest.held.length) out.push("Still adds up: " + rest.held.slice(0, 5).join("; "));
+    if (sets.length) out.push("Belong together: " + sets.map((set) => set.join(" ")).join(" | "));
+    return out;
+  }
+  // For an edit of one's own: the list, what was left, and nothing about pictures.
+  function checked(data, seen) {
+    if (!seen.groups.length) return "No visible difference.\n";
+    const told = new Set((seen.many || []).flatMap((it) => it.ids)); let off = false;
+    const kept = seen.lines.filter((line) => { const id = /^([a-z]{1,3}(?: [a-z]{1,3})*)  /.exec(line); if (id) off = id[1].split(" ").every((one) => told.has(one)); else if (!/^ /.test(line)) off = false; return !off || /^\s+! (?!facts changed)/.test(line); });
+    // The places of one change in one line, and no words said a second time.
+    const own = []; for (const line of kept) {
+      const at = /^ +[a-z]{1,3} in (.*?), now: (.*)$/.exec(line), top = own.findLast((one) => !/^ /.test(one)) || "", now = /^ +now: (.*)$/.exec(line);
+      if (now && top.includes('-> "' + now[1] + '"')) continue; if (!at) { own.push(line); continue; }
+      const words = (top.includes('-> "' + at[2] + '"') ? "" : ', "' + at[2] + '"'); if (/^ +in: /.test(own.at(-1))) { if (!own.at(-1).split("; ").some((one) => one.replace(/^ +in: /, "") === at[1] + words)) own.push(own.pop() + "; " + at[1] + words); } else own.push("     in: " + at[1] + words);
+    }
+    const ids = (all) => (all.length > 6 ? all.slice(0, 3).join(" ") + " ... " + all.at(-1) : all.join(" "));
+    const lines = [...(seen.many || []).map((it) => ids(it.ids) + "  " + it.says), ...own, ...seen.loose.map((words) => "! " + words)].filter((words) => !/^\s*! facts changed: /.test(words));
+    return seen.groups.length + " difference" + (seen.groups.length === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + "\n\n" + lines.join("\n") + "\n" + behind_says({ ...seen, sets: [] }).join("\n") + "\n" + (data.consequences ? data.consequences + " more only moved because of these.\n" : "") + (data.truncated ? "The page is too large: some elements were not compared.\n" : "") + "\nThat is every visible difference. What you meant and is not in the list did not happen.\n";
+  }
+
   const shell = (path) => (/^[\p{L}\p{N}\/._+@%,~-]+$/u.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'");
   // What was found, and how to say what it means.
   function found(data, seen, picture, small, named = true) {
@@ -342,18 +526,19 @@ globalThis.Words = (() => {
     const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture, without your words yet: " + (small || picture)];
     if (seen.parts.length) out.push("Parts of the page: " + seen.parts.slice(0, 8).join(", ") + (seen.parts.length > 8 ? ", ..." : ""));
     out.push("", ...seen.lines, ...seen.loose.map((words) => "! " + words));
+    if (seen.rest) out.push(...behind_says(seen));
     if (data.consequences) out.push("", "Not listed: " + data.consequences + " that only moved because of these.");
     if (data.truncated) out.push("", "The page is too large: some elements were not compared.");
     if ((seen.clash || []).length) out.push("", clash(seen.clash, picture));
-    const warned = (seen.groups.find((one) => one.warn.length) || seen.groups.at(-1)).id, free = ids.filter((id) => id !== warned);
+    const about = seen.rest && !seen.rest.skipped && seen.rest.left.length ? seen.rest.left[0].split(":")[0] : null, warned = about || (seen.groups.find((one) => one.warn.length) || seen.groups.at(-1)).id, set = (seen.sets || []).find((one) => !one.includes(warned)), kin = (seen.sets || []).find((one) => one.includes(warned)) || [warned], free = ids.filter((id) => !kin.includes(id)).length ? ids.filter((id) => !kin.includes(id)) : ids.filter((id) => id !== warned);
     return out.join("\n") + `
 
-! = say something about it.  = is worked out for you; rely on it. ${seen.pictures ? "Nothing here can read a picture, or name what is on it: look at both, read what changed, and give each a title." : "The HTML files hold nothing more you need, and the picture shows only this."}
+! = say something about it.  = is worked out for you; rely on it. ${seen.pictures ? "Nothing here can read a picture, or name what is on it: look at both, read what changed, and give each a title." : (seen.rest && seen.rest.left.length ? "* = did not change: if it should have, ask with a ? line under the letter it names. " : "") + "The HTML files hold nothing more you need, and the picture shows only this."}
 
 Now say what it means:
 diff-anything annotate ${shell(picture)}${named ? "" : " --out THE-FILE-YOU-WERE-ASKED-FOR.png"} <<'END'
 # HEADLINE: the whole change in one line, the most important thing first
-${(free.length ? free : ids).slice(0, 2).join(" ")}: short title | what is different for the person using it
+${(set || (free.length ? free : ids).slice(0, 2)).join(" ")}: short title | what is different for the person using it
 ${warned}?: short title | what looks like a loss or a mistake, as a question, and what goes wrong if it is one
 END
 - Always write the # line: it is the title on the picture. If you ask something with ?, the # line says that first.
@@ -556,5 +741,5 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
 
   // The width a page gives itself, where it says one.
   const width = (html) => { const all = [...html.matchAll(/(?:^|[}\s,])(?:html|body)[^{}]*\{[^}]*?(?<![\w-])width\s*:\s*(\d{3,4})px/g)]; return all.length ? Number(all.at(-1)[1]) : null; };
-  return { look, laid, found, read, drawn, width, parse, letter, group };
+  return { look, laid, found, checked, read, drawn, width, parse, letter, group };
 })();

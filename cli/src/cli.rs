@@ -11,8 +11,8 @@ diff-anything: draws what changed between two HTML files or two screenshots, wit
 2. diff-anything annotate PICTURE.png     with your words on stdin
    Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
-To check an edit of your own: keep a copy of the old file, run step 1, and compare the list with what you meant. After a
-fix run step 1 again. Once it is right, do step 2 once.
+To check an edit of your own, with no picture:   diff-anything check old.html new.html
+   Every visible difference, old names and numbers that still stand, look-alikes that were missed, sums that broke.
 
 That is all a picture needs, also with many small changes. Only for JSON, another layout or a theme: --help more
 ";
@@ -48,6 +48,8 @@ pub enum Ask {
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
     Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool },
+    /// What changed and what was left, in words only: for an edit of one's own.
+    Check { before: PathBuf, after: PathBuf, look: Look, wide: bool },
     /// `out`: another place for the annotated picture than over the one that was drawn.
     Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
@@ -109,7 +111,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
         return Ok(Ask::Help(match args.iter().rfind(|a| !a.starts_with('-') && *a != "help").map(String::as_str) { Some("more" | "annotate") => MORE, Some("page" | "start") => PAGE, Some("pictures" | "read-pictures") => PICTURES, _ => HELP }));
     }
     // A file of that name is still a file to compare.
-    let named = ["annotate", "render"].into_iter().find(|c| *c == command);
+    let named = ["annotate", "render", "check"].into_iter().find(|c| *c == command);
     let (mut files, mut out, mut page, mut notes, mut json, mut set) = (vec![], None, None, None, false, Vec::<Set>::new());
     let mut rest = args[named.is_some() as usize..].iter();
     while let Some(arg) = rest.next() {
@@ -146,6 +148,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
     let mut look = Look::default();
     if !set.iter().any(|(name, _)| name == "--theme") { look.theme = nearest_theme(); }
     dress(&mut look, &set)?;
+    if named == Some("check") { return Ok(Ask::Check { before, after, look, wide: set.iter().any(|(name, _)| name == "--width") }); }
     let given = out.is_some() || page.is_some();
     // As with the scripts, --out can name the page: then the picture goes beside it.
     let out = place(out.as_deref().unwrap_or(match &page { Some(p) => p, None => "diff.png" }), &["png", "html", "htm"])?;

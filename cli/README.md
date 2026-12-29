@@ -2,6 +2,8 @@
 
 One program that does what the skill does with Chrome: `diff-anything before.html after.html`, then `diff-anything annotate`. `diff-anything --help` says the rest. The skill's own compare page runs in it unchanged, so what it reports is worked out by the same code.
 
+`diff-anything check old.html new.html` is for an edit of one's own: the list in words, with many changes of one kind in one line, and no picture. It also says what did not change and may have had to: an old name or number that still stands, one of several alike things that was missed, a sum that held and no longer does, a weekday that is not that date's, words that are too faint on their new background. These are facts of the two pages. It cannot know which were meant. The list that comes with a picture says them too; its data and pictures are the same as without.
+
 Build it with `cargo build --release`. Test it with `cargo test`, `sh test.sh` and `sh test-scripts.sh`.
 
 ## How it differs from the Chrome version
