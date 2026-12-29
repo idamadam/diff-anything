@@ -581,8 +581,8 @@ window.diffAnythingWords = (() => {
   .note-box.callout .note-rows .note-row > .note-pair { flex: 0 1 auto; }`;
   // A check is a note like the others, with a question mark in a colour of its own: enough to find it, not to shout.
   const CHECKS = `
-  :root { --check: #b45309; --check-paper: #fff; }
-  :root[data-dark] { --check: #fbbf24; --check-paper: #1c1500; }
+  :root { --check: #6e56cf; --check-paper: #fff; }
+  :root[data-dark] { --check: #a893ff; --check-paper: #17122b; }
   .note-box[data-check] .note-title::before { content: "?"; display: inline-block; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; background: var(--check); color: var(--check-paper); font: 700 11.5px/16px var(--sans); text-align: center; vertical-align: top; margin-top: 1.5px; }`;
   const REACHED = `
   path.reached { stroke: var(--dot) !important; } circle.reached { stroke: var(--paper); stroke-width: 1.5px; }`;
