@@ -115,6 +115,7 @@ PASTE THE AFTER HTML HERE
       }
     };
     await Promise.all([DiffAnything.settle(before), DiffAnything.settle(after)]);
+    if (words) await words.still([before, after]);
     // A piece wider than the frame would be cut off in a picture, so both
     // frames grow to the wider side's content. They stay the same width.
     const widest = Math.max(...Object.values(frames).map((frame) => frame.contentWindow.document.documentElement.scrollWidth));

@@ -640,6 +640,14 @@ window.diffAnythingWords = (() => {
     if (written.once) alike(out);
     return out.concat(written.rest === "hide" ? [] : measured.filter((group, at) => !taken.has(at)));
   };
+  // The page is read more than once, and has to be the same each time. What changes over time is taken to its end, and
+  // what scripts still do gets the time to come to rest: as long as something changes, up to two seconds.
+  const still = async (views) => {
+    for (const view of views) (view.document.head || view.document.documentElement).append(Object.assign(view.document.createElement("style"), { textContent: "*, *::before, *::after { transition: none !important; }" }));
+    const wait = (time) => new Promise((done) => setTimeout(done, time)), seen = () => views.map((view) => [...view.document.querySelectorAll("*")].map((node) => { const box = node.getBoundingClientRect(); return [box.x, box.y, box.width, box.height].map(Math.round).join(); }).join("|")).join("\n");
+    await wait(300); let last = seen(), calm = 0; for (let n = 0; n < 17 && calm < 2; n += 1) { await wait(100); const now = seen(); calm = now === last ? calm + 1 : 0; last = now; }
+  };
+
   // A page that moves by itself can come out a little otherwise the second time. Then each group is looked for by what
   // it is, and by its place in the list only where that says the same.
   const print = (notes) => notes.map((note) => [note.title, note.kind, note.quote || "", note.changes, note.rows.map((row) => row.property || row.after)]);
@@ -714,5 +722,5 @@ window.diffAnythingWords = (() => {
   // Two alike have nothing for a page of parts to draw.
   if (pictures && !pictures.changes.length) { stopped = true; write(Words.found({}, { groups: [] })); root.dataset.diffAnythingPage = "1x1"; root.dataset.diffAnything = "ready"; }
 
-  return { stopped, notes, same, finish, written: heard && heard.notes, checks: pictures ? pictures.checks : [], loose: () => { stopped = true; write("The page came out otherwise than when it was listed, so the letters may mean something else now. Something on it moves or changes by itself. Run list.sh again, and annotate that."); root.dataset.diffAnything = "unheard"; } };
+  return { stopped, notes, same, still, finish, written: heard && heard.notes, checks: pictures ? pictures.checks : [], loose: () => { stopped = true; write("The page came out otherwise than when it was listed, so the letters may mean something else now. Something on it moves or changes by itself. Run list.sh again, and annotate that."); root.dataset.diffAnything = "unheard"; } };
 })();
