@@ -555,6 +555,7 @@ dependencies = [
  "stylo",
  "stylo_static_prefs",
  "svgtypes",
+ "swift",
  "taffy",
  "ureq",
  "url",
@@ -2394,6 +2395,13 @@ checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
 dependencies = [
  "kurbo",
  "siphasher",
+]
+
+[[package]]
+name = "swift"
+version = "0.1.0"
+dependencies = [
+ "png",
 ]
 
 [[package]]
