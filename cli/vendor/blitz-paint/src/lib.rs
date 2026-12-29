@@ -13,7 +13,7 @@ mod layers;
 mod render;
 mod sizing;
 mod text;
-pub use text::INSTALLED;
+pub use text::{INSTALLED, THIN, letters_of};
 mod text_decorations;
 
 use std::collections::HashMap;

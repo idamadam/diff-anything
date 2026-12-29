@@ -930,8 +930,8 @@ todo.push((id, vec![("style", own, style)], mark));
         })); }
         let mut changed = false;
         for page in 0..=self.frames.len() { changed |= self.with(page, effects::prepare) == Some(true); }
-        let mut thin = Default::default();
-        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| { effects::dots(doc); effects::underline(doc); effects::set_right(doc, &mut fonts, &mut thin); frame_words(doc) }); }
+        if let Ok(mut all) = blitz_paint::THIN.write() { all.clear(); }
+        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| { effects::dots(doc); effects::underline(doc); effects::set_right(doc, &mut fonts); frame_words(doc) }); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         // Asked for as zeros, so that the cores that draw also take the memory, and not one of them all of it first.
@@ -942,7 +942,6 @@ todo.push((id, vec![("style", own, style)], mark));
         all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
         let scene = crate::times::span("picture: scene");
         crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
-        if !thin.is_empty() { effects::embolden(&mut all, &thin); }
         drop(scene);
         let letters = crate::times::span("picture: letters");
         crate::picture::like_chrome(&mut all);

@@ -15,29 +15,65 @@ pub(crate) fn whole(length: f32) -> f32 {
     if (parts - near).abs() < 0.01 { near / 128.0 } else { parts as i32 as f32 / 128.0 }
 }
 
-/// diff-anything: a percentage of a length, by the same steps and with the same precision as in Chrome: from the number
-/// that was written, which is kept here as a hundredth of it, in device pixels, and cut to whole 64ths.
-pub(crate) fn share(length: f32, part: f32) -> f32 {
+/// The numbers before a % sign that can't be told from the hundredth, by the bits of that.
+static SAID: std::sync::RwLock<std::collections::BTreeMap<u32, f32>> = std::sync::RwLock::new(std::collections::BTreeMap::new());
+static ANY_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// diff-anything: looks up the percentages in a style, as 58.33333% and 58.33333333% are the same hundredth but not the
+/// same number, and give other widths in Chromium.
+pub fn note_written(css: &str) {
+    let all = css.as_bytes();
+    for (at, _) in all.iter().enumerate().filter(|(_, sign)| **sign == b'%') {
+        let from = all[..at].iter().rposition(|c| !c.is_ascii_digit() && *c != b'.').map_or(0, |i| i + 1);
+        // One of a few digits is found without this.
+        if at - from < 7 {
+            continue;
+        }
+        let Ok(own) = css[from..at].parse::<f64>() else { continue };
+        let (own, part) = (own as f32, (own / 100.0) as f32);
+        if guessed(part) != own {
+            if let Ok(mut said) = SAID.write() {
+                said.insert(part.to_bits(), own);
+                ANY_SAID.store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
+    }
+}
+
+/// diff-anything: the number that was written before the % sign, which is kept here as a hundredth of it.
+pub fn written(part: f32) -> f32 {
+    if ANY_SAID.load(std::sync::atomic::Ordering::Acquire) {
+        if let Some(own) = SAID.read().ok().and_then(|said| said.get(&part.abs().to_bits()).copied()) {
+            return if part < 0.0 { -own } else { own };
+        }
+    }
+    guessed(part)
+}
+
+/// The number that was written before the % sign, as far as its hundredth tells.
+fn guessed(part: f32) -> f32 {
     let hundred = part * 100.0;
-    let written = if hundred == (hundred as i32) as f32 {
-        hundred
-    } else {
-        // Thirds and the like first, which are written with as many figures as somebody liked.
-        let part = part as f64;
-        let third = (3..=12).map(|n| n as f64).find_map(|n| {
-            let own = ((part * n + if part < 0.0 { -0.5 } else { 0.5 }) as i64) as f64 / n;
-            (own as f32 == part as f32).then_some(own)
-        });
-        let short = || {
-            [1e3, 1e4, 1e5, 1e6, 1e7, 1e8].into_iter().find_map(|n| {
-                let own = ((part * n + if part < 0.0 { -0.5 } else { 0.5 }) as i64) as f64 / n;
-                (own as f32 == part as f32).then_some(own)
-            })
-        };
-        (third.or_else(short).unwrap_or(part) * 100.0) as f32
+    if hundred == (hundred as i32) as f32 {
+        return hundred;
+    }
+    let part = part as f64;
+    let near = |n: f64| {
+        let own = ((part * n + if part < 0.0 { -0.5 } else { 0.5 }) as i64) as f64 / n;
+        (own as f32 == part as f32).then_some(own)
     };
-    let own = length * 2.0 * written / 100.0;
-    if own.abs() > 1e7 { return own / 2.0; }
+    // Thirds and the like first, which are written with as many figures as somebody liked.
+    let third = (3..=12).find_map(|n| near(n as f64));
+    let short = || [1e3, 1e4, 1e5, 1e6, 1e7, 1e8].into_iter().find_map(near);
+    (third.or_else(short).unwrap_or(part) * 100.0) as f32
+}
+
+/// diff-anything: a percentage of a length, by the same steps and with the same precision as in Chrome: from the number
+/// that was written, in device pixels, and cut to whole 64ths.
+pub(crate) fn share(length: f32, part: f32) -> f32 {
+    let own = length * 2.0 * written(part) / 100.0;
+    if own.abs() > 1e7 {
+        return own / 2.0;
+    }
     (own * 64.0) as i32 as f32 / 128.0
 }
 

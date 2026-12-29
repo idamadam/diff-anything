@@ -26,17 +26,14 @@ pub fn restyle(doc: &mut BaseDocument, id: NodeId, act: impl FnOnce(&mut Compute
     if let Some(own) = data.styles.primary.as_mut() { act(style::servo_arc::Arc::make_mut(own)); }
 }
 
-/// The runs of letters of a typeface that has no bold one and should be bold: its data, their size, the first of them and
-/// how many there are. The engine draws them as thin as they are.
-pub type Thin = std::collections::HashSet<(u64, u32, u32, u32, usize)>;
-
 /// Sets every text where a browser does, and finds what has to be made bold. A browser on Linux rounds how far the letters
 /// go up and down to whole dots, and takes one from above for below where what is below was rounded down. That is, with the machine's own typefaces.
-pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thin: &mut Thin) {
+pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext) {
     use skrifa::MetadataProvider;
     // Whether a typeface is a bold one, or can be made one by itself.
     let (mut theirs, mut bold) = (std::collections::HashMap::new(), std::collections::HashMap::new());
     let mut faces = None;
+    let mut thin = std::collections::BTreeSet::new();
     let mut installed = std::collections::BTreeSet::new();
     let all: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some())).map(|(id, _)| id).collect();
     for id in all {
@@ -49,12 +46,13 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
                 let font = own.font();
                 if cfg!(target_os = "linux") && *theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, font)) { installed.insert(font.data.id()); }
                 let heavy = doc.get_node(run.style().brush.id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_weight.value() >= 600.0)).unwrap_or(false);
-                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && (*theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, font)) || !brings_bold(doc, run.style().brush.id, faces.get_or_insert_with(|| bold_faces(doc)))) && let Some(first) = run.positioned_glyphs().next() {
-                    thin.insert((own.font().data.id(), own.font().index, own.font_size().to_bits(), first.id, run.positioned_glyphs().count()));
+                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")) && parley::HELD_WEIGHTS.read().map_or(true, |all| all.get(&font.data.id()).is_none_or(|held| held.1 >= 600.0)))) && (*theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, font)) || !brings_bold(doc, run.style().brush.id, faces.get_or_insert_with(|| bold_faces(doc)))) {
+                    thin.insert(blitz_paint::letters_of(&run));
                 }
             }
         }
     }
+    if let Ok(mut all) = blitz_paint::THIN.write() { all.append(&mut thin); }
     if let Ok(mut all) = blitz_paint::INSTALLED.write() { all.append(&mut installed); }
 }
 
@@ -120,17 +118,6 @@ fn bold_faces(doc: &BaseDocument) -> Vec<String> {
 
 fn brings_bold(doc: &BaseDocument, id: NodeId, faces: &[String]) -> bool {
     !faces.is_empty() && doc.get_node(id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_family.families.iter().any(|f| matches!(f, style::values::computed::font::SingleFontFamily::FamilyName(f) if faces.contains(&f.name.to_lowercase()))))).unwrap_or(false)
-}
-
-/// Makes them bold as Chrome's renderer does: by a line round each letter, thinner for bigger letters.
-pub fn embolden(scene: &mut Scene, thin: &Thin) {
-    for c in &mut scene.commands {
-        let RenderCommand::GlyphRun(run) = c else { continue };
-        let Some(first) = run.glyphs.first() else { continue };
-        if !thin.contains(&(run.font_data.data.id(), run.font_data.index, run.font_size.to_bits(), first.id, run.glyphs.len())) { continue }
-        let share = 1.0 / 24.0 + (1.0 / 32.0 - 1.0 / 24.0) * ((run.font_size as f64 - 9.0) / 27.0).clamp(0.0, 1.0);
-        run.embolden = Vec2::splat(run.font_size as f64 * share / 2.0);
-    }
 }
 
 /// Leaves out the part of a shadow that is under its own box, where nobody sees it: every dot of it is worked out one by one.

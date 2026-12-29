@@ -280,11 +280,12 @@ if [ -s ends.png ] && cmp -s ends.png plainly.png; then ok; else no "the end of 
 # Lengths come out as in Chrome to the last fraction: shares of a width, spacing, table columns and padding in percent in a cell.
 cat > parts.html <<'PAGE'
 <!doctype html><style>*{box-sizing:border-box}body{margin:0;width:1200px}table{border-spacing:0;width:500px}i{display:inline-block;height:9px}</style>
+<div style="display:flex;width:1116px"><b id=f style="flex:0 0 58.33333%"></b></div>
 <div id=a style="width:37.1289%"><p id=b style="width:41.66666667%;padding:1px 46.24px"></p></div>
 <table><tr><td style="padding:1.5%" id=c><i style="width:31px"></i><td style="padding:0" id=d><i style="width:47.3px"></i><td style="padding:0;width:20%" id=e><i style="width:11px"></i></table>
 PAGE
-printf '%s' "[...'abcde'].map(n=>document.getElementById(n).getBoundingClientRect().width*128).join()+' '+getComputedStyle(b).paddingLeft+' '+getComputedStyle(c).paddingLeft" > parts.js
-if [ "$("$program" probe parts.html parts.js 1200)" = '57029,23762,20271,30929,12800 46.24px 7.5px' ]; then ok; else no "fractions of a pixel as in Chrome"; fi
+printf '%s' "[...'abcdef'].map(n=>document.getElementById(n).getBoundingClientRect().width*128).join()+' '+getComputedStyle(b).paddingLeft+' '+getComputedStyle(c).paddingLeft" > parts.js
+if [ "$("$program" probe parts.html parts.js 1200)" = '57029,23762,20271,30929,12800,83327 46.24px 7.5px' ]; then ok; else no "fractions of a pixel as in Chrome"; fi
 
 # Script that cuts words in the middle of an emoji leaves half a letter.
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js

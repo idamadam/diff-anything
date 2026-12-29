@@ -103,6 +103,15 @@ pub(crate) struct TextPaintOptions {
     pub rises: bool,
 }
 
+/// diff-anything: the letters that are to be bold and have no bold typeface, by [`letters_of`].
+pub static THIN: std::sync::RwLock<std::collections::BTreeSet<(usize, u64)>> =
+    std::sync::RwLock::new(std::collections::BTreeSet::new());
+
+/// diff-anything: which letters these are: whose text, in which typeface, and by which element.
+pub fn letters_of(run: &GlyphRun<'_, TextBrush>) -> (usize, u64) {
+    (std::ptr::from_ref(run.run().font()) as usize, run.style().brush.id.as_u64())
+}
+
 /// diff-anything: the typefaces of the machine itself, by the ids of their data. On Linux, Chrome takes a dot from the
 /// height of their letters where part of what hangs below the line was rounded away, and draws them that much higher.
 pub static INSTALLED: std::sync::RwLock<std::collections::BTreeSet<u64>> =
@@ -377,6 +386,14 @@ pub(crate) fn draw_glyph_run(
         font_embolden(font_size as f64, color, transform)
     } else {
         kurbo::Vec2::default()
+    };
+    // As Chromium's renderer does it: by a line round each letter, thinner for bigger letters.
+    let embolden = if THIN.read().is_ok_and(|all| all.contains(&letters_of(glyph_run))) {
+        let share = 1.0 / 24.0
+            + (1.0 / 32.0 - 1.0 / 24.0) * ((font_size as f64 - 9.0) / 27.0).clamp(0.0, 1.0);
+        kurbo::Vec2::splat(font_size as f64 * share / 2.0)
+    } else {
+        embolden
     };
 
     let pixel_snap = if !hint {

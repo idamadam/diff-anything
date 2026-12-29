@@ -83,8 +83,19 @@ fn tag_intrinsic_sizes(
 
 pub(crate) fn resolve_calc_value(calc: CalcHandle, parent_size: f32) -> f32 {
     let calc = unsafe { &*(calc.ptr() as *const CalcLengthPercentage) };
-    let result = calc.resolve(CSSPixelLength::new(parent_size));
-    result.px()
+    let own = calc.resolve(CSSPixelLength::new(parent_size)).px();
+    // diff-anything: Chromium first makes the percentage a fraction, then takes that of the length, and rounds each to a
+    // float. In something endless only the percentage counts, which says what it is.
+    const ENDLESS: f32 = (1u64 << 40) as f32;
+    let part = calc.resolve(CSSPixelLength::new(ENDLESS)).px() / ENDLESS;
+    if part == 0.0 || own == 0.0 || own.abs() > 1e6 {
+        return own;
+    }
+    let length = own as f64 - (parent_size * part) as f64;
+    let said = (length * 1000.0).round() / 1000.0;
+    let length = if (length - said).abs() < 2e-4 { said } else { length };
+    let own = length as f32 + taffy::written(part) / 100.0 * parent_size;
+    (own * 128.0).trunc() / 128.0
 }
 
 /// Per-pass layout state: wraps the document for the duration of a layout pass and carries

@@ -1650,6 +1650,7 @@ impl BaseDocument {
     }
 
     pub fn make_stylesheet(&self, css: impl AsRef<str>, origin: Origin) -> DocumentStyleSheet {
+        taffy::note_written(css.as_ref());
         let data = Stylesheet::from_str(
             css.as_ref(),
             self.url.url_extra_data(),
@@ -1806,7 +1807,19 @@ impl BaseDocument {
                 self.apply_iframe_html(node_id, res.request_id, res.resolved_url, &html);
             }
             Resource::Font(bytes, overrides) => {
-                let font = Blob::new(Arc::new(bytes));
+                let font: Blob<u8> = Blob::new(Arc::new(bytes));
+                // diff-anything: a typeface of any weight goes no further than its rule says.
+                if let Some((low, high)) = overrides.descriptors.weight
+                    && let Ok(face) = skrifa::FontRef::from_index(font.as_ref(), 0)
+                {
+                    use skrifa::MetadataProvider as _;
+                    if face.axes().iter().any(|axis| axis.tag() == skrifa::Tag::new(b"wght"))
+                        && let Ok(mut held) = parley::HELD_WEIGHTS.write()
+                    {
+                        let (low, high) = (low.value(), high.value());
+                        held.insert(font.id(), (low.min(high), high.max(low)));
+                    }
+                }
 
                 // Build a `FontInfoOverride` from the `@font-face` descriptors
                 // captured during stylesheet parsing. Without this, parley

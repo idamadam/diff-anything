@@ -25,6 +25,7 @@ Not drawn as Chrome draws it:
 
 Not laid out as Chrome lays it out:
 
+- `font-kerning: none`. Kerned words in a variable font, in another weight than its first, can be 1/30 of a pixel wider or narrower.
 - A table cell narrower than its own padding, where that is in percent.
 - Columns in columns, tables and grids split between columns, named lines in subgrids, subgrids in subgrids.
 - Lengths in `vw` and `vh` can be up to 1/60 of a pixel short. On one page of 65 that made a line of a heading a pixel taller.

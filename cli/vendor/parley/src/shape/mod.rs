@@ -236,6 +236,10 @@ fn whole(size: f32) -> f32 {
 pub static NOT_NAMED: std::sync::RwLock<Vec<[fontique::FamilyId; 3]>> =
     std::sync::RwLock::new(Vec::new());
 
+/// diff-anything: from which weight to which a typeface with an axis for it may go, as its rule says, by its data.
+pub static HELD_WEIGHTS: std::sync::RwLock<std::collections::BTreeMap<u64, (f32, f32)>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+
 struct FontSelector<'a, 'b, B: Brush> {
     query: &'b mut Query<'a>,
     fonts_id: Option<usize>,
@@ -249,6 +253,9 @@ struct FontSelector<'a, 'b, B: Brush> {
 
     /// The font to use if [`Self::query`] doesn't return any font.
     last_resort_font: LastResortFont,
+
+    /// diff-anything: what is asked of the typeface, where its rule holds its weight.
+    held: fontique::Synthesis,
 }
 
 impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
@@ -272,6 +279,7 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
             attrs,
             query_yields_font: None,
             last_resort_font: LastResortFont::Unresolved,
+            held: fontique::Synthesis::default(),
         }
     }
 }
@@ -420,10 +428,22 @@ impl<'a, 'b, B: Brush> parley_engine::FontSelector for FontSelector<'a, 'b, B> {
             }
         });
 
-        selected_font.map(|font| FontInstanceRef {
-            data: &font.blob,
-            index: font.index,
-            synthesis: &font.synthesis,
+        let selected_font = selected_font?;
+        let held = HELD_WEIGHTS
+            .read()
+            .ok()
+            .and_then(|all| all.get(&selected_font.blob.id()).copied());
+        let synthesis = if let Some((low, high)) = held {
+            let weight = self.attrs.weight.value().clamp(low, high);
+            self.held = selected_font.synthesis.with_weight(weight);
+            &self.held
+        } else {
+            &selected_font.synthesis
+        };
+        Some(FontInstanceRef {
+            data: &selected_font.blob,
+            index: selected_font.index,
+            synthesis,
         })
     }
 }

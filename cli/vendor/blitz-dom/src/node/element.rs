@@ -774,6 +774,7 @@ impl ElementData {
             .iter()
             .find(|attr| attr.name.expanded() == nsname!("style"));
         self.style_attribute = style.map(|attr| {
+            taffy::note_written(&attr.value);
             ServoArc::new(guard.wrap(parse_style_attribute(
                 &attr.value,
                 url_extra_data,
