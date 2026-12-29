@@ -10,6 +10,7 @@ mod fonts;
 mod grids;
 mod guest;
 mod inline;
+mod ink;
 mod letters;
 mod pages;
 mod picture;

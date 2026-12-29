@@ -799,6 +799,7 @@ todo.push((id, vec![("style", own, style)], mark));
         all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
         crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
         if !thin.is_empty() { effects::embolden(&mut all, &thin); }
+        crate::picture::like_chrome(&mut all);
         effects::thin_out(&mut all);
         effects::shine(&mut all, Rect::new(0.0, 0.0, w as f64, h as f64));
         if changed { all = effects::finish(all, w, h); }

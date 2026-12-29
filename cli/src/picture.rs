@@ -4,6 +4,18 @@ use blitz_dom::node::ImageData;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
+/// Draws the letters as Chrome does. At two dots to a pixel it does not bend letters to the dots. Where they stand is seen
+/// to by `effects::set_right`.
+pub fn like_chrome(scene: &mut anyrender::Scene) {
+    let mut letters = crate::ink::Letters::default();
+    for command in &mut scene.commands {
+        let anyrender::recording::RenderCommand::GlyphRun(run) = command else { continue };
+        if run.pixel_snap.hints() { run.pixel_snap = anyrender::GlyphPixelSnap::Baseline; }
+        if !cfg!(target_os = "linux") { continue; }
+        if let Some(drawn) = letters.drawn(run) { *command = drawn; }
+    }
+}
+
 /// The same picture the right way up and in the colours of the web. A photo says which way up it is, and a Mac writes
 /// the colours of its own screen into a screenshot. One that says neither comes back as it is.
 pub fn plain(bytes: Vec<u8>) -> Vec<u8> {
