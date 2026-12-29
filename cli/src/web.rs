@@ -168,11 +168,13 @@ fn fetch(url: &str) -> Result<(Vec<u8>, String), (String, bool)> {
     use ureq::ResponseExt;
     let mut answer = AGENT.get(url).call().map_err(|e| match e { ureq::Error::StatusCode(code) => (format!("the answer was {code}"), false), e => (e.to_string(), true) })?;
     let kind = answer.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-    if kind.starts_with("text/html") { return Err(("it is a page".into(), false)) }
     let from = answer.get_uri().to_string();
     let mut bytes = vec![];
     answer.body_mut().as_reader().take(MOST + 1).read_to_end(&mut bytes).map_err(|e| (e.to_string(), false))?;
     if bytes.len() as u64 > MOST { return Err(("it is too big".into(), false)) }
+    // Google calls some of its fonts a page, so what is in it says what it is.
+    let font = bytes.starts_with(b"wOF") || bytes.starts_with(&[0, 1, 0, 0]) || bytes.starts_with(b"OTTO") || bytes.starts_with(b"true");
+    if kind.starts_with("text/html") && !font { return Err(("it is a page".into(), false)) }
     Ok((bytes, from))
 }
 

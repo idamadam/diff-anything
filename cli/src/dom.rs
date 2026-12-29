@@ -642,7 +642,9 @@ todo.push((id, vec![("style", own, style)], mark));
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
                 // How far the page goes is cut to whole dots, where everything else is rounded.
-                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64);
+                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64)
+                    // The layer that the page's script lays over it takes the padding that a page gives to every `div`.
+                    .max(node.layout_children.borrow().iter().flatten().filter_map(|id| doc.get_node(*id)).filter(|n| n.is_element()).map(|n| { let l = n.unrounded_layout(); (l.location.y + l.size.height) as f64 }).fold(0.0, f64::max));
                 let far = (node.unrounded_layout().size.width as f64).max(node.scroll_width() as f64);
                 out[6] = width as f64;
                 out[7] = height as f64;
