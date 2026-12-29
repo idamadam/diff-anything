@@ -67,9 +67,10 @@ globalThis.Words = (() => {
 
   // ---- the page as it is laid out: places, look-alikes and the words that remain
   const LEFT_OUT = /^(script|style|title|template|noscript)$/i, ours = (node) => node.id === "critter-change-islands";
-  const kids = (node) => node.children.filter((one) => !ours(one));
+  // Asked of the same thing for every change: each answer is kept for as long as its page is as it is. See dom.js.
+  const kids = (node) => G$kept(node, "said kids", () => node.children.filter((one) => !ours(one)));
   const bits = (node) => node.childNodes.filter((one) => one.nodeType === 3 || (one.nodeType === 1 && !ours(one)));
-  const textOf = (node) => (LEFT_OUT.test(node.localName) ? "" : bits(node).map((one) => (one.nodeType === 3 ? one.data : textOf(one))).join(" "));
+  const textOf = (node) => G$kept(node, "said text", () => (LEFT_OUT.test(node.localName) ? "" : bits(node).map((one) => (one.nodeType === 3 ? one.data : textOf(one))).join(" ")));
   const ownText = (node) => clean(bits(node).filter((one) => one.nodeType === 3).map((one) => one.data).join(" ")) || clean(textOf(node));
   const upFrom = (node) => { const out = []; for (let at = node.parentElement; at; at = at.parentElement) out.push(at); return out; };
   const first = (node) => (node.getAttribute("class") || "").split(/\s+/).filter(Boolean)[0] || "";
@@ -87,12 +88,13 @@ globalThis.Words = (() => {
       if (/^h[1-6]$/.test(tag)) return "the heading " + quoted(ownText(up));
       if (tag === "nav") return "the navigation"; if (tag === "aside") return "the sidebar"; if (tag === "footer") return "the footer"; if (tag === "body" || tag === "html") return null;
       // Only a heading that sits directly in this one, or alone in its top strip, names it.
-      const all = kids(up), heads = [];
-      for (const one of all.slice(0, all.findIndex((kid) => path.includes(kid)))) {
-        if (/^h[2-6]$/.test(one.localName)) heads.push(one);
-        else if (/^(header|div)$/.test(one.localName) && kids(one).length && /^h[2-6]$/.test(kids(one)[0].localName) && kids(one).length < 3 && one.querySelectorAll("*").length < 5) heads.push(kids(one)[0]);
-      }
-      if (heads.length) return quoted(ownText(heads.at(-1)));
+      const heads = G$kept(up, "said heads", () => kids(up).flatMap((one, at) => {
+        if (/^h[2-6]$/.test(one.localName)) return [[at, one]];
+        return /^(header|div)$/.test(one.localName) && kids(one).length && /^h[2-6]$/.test(kids(one)[0].localName) && kids(one).length < 3 && one.querySelectorAll("*").length < 5 ? [[at, kids(one)[0]]] : [];
+      }));
+      if (!heads.length) continue;
+      const at = kids(up).indexOf(path[path.indexOf(up) - 1]), over = heads.findLast(([one]) => one < (at < 0 ? kids(up).length - 1 : at));
+      if (over) return quoted(ownText(over[1]));
     }
     return null;
   };
@@ -148,7 +150,8 @@ globalThis.Words = (() => {
     const whole_page = (node, spot) => over && !place(node) && new Set(over.values()).size === 1 && under(node) === spot;
     const under = (node) => { const head = over && node && over.get(node); return head ? quoted(ownText(head)) : null; };
     // Where the one thing with these words is, on either page: null when there is none, or more than one.
-    const alone = (words, root) => { const all = root.querySelectorAll("*").filter((node) => !kids(node).length && squash(textOf(node)) === squash(words)); return all.length === 1 ? all[0] : null; };
+    const leaves = (root) => G$kept(root, "said leaves", () => { const by = new Map(); for (const node of root.querySelectorAll("*")) if (!kids(node).length) { const own = squash(textOf(node)); by.set(own, by.has(own) ? null : node); } return by; });
+    const alone = (words, root) => leaves(root).get(squash(words)) || null;
     const spotOf = (node) => { const near = place(node) || under(node), own = label(node); return near ? "in " + near : own && !own.startsWith("beside") ? own : null; };
     const nodeOf = (change) => element(change, change.after ? "after" : "before");
     const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
@@ -221,7 +224,7 @@ globalThis.Words = (() => {
         const [a, b] = [facts(removed), facts(added)], low = (list) => list.map((word) => word.toLowerCase()), minus = unique(a.filter((word) => !low(b).includes(word.toLowerCase()))), plus = unique(b.filter((word) => !low(a).includes(word.toLowerCase())));
         // Two times in one row that were in order, and are not now: it arrives before it leaves.
         const row_of = (node) => node && (node.closest("tr") || node.parentElement), clocks = (node) => { const all = node ? kids(node).map((one) => /^(\d{1,2}):(\d\d)$/.exec(clean(textOf(one)))).filter(Boolean).map((m) => [m[0], m[1] * 60 + +m[2]]) : []; return all; };
-        const [first_two, now_two] = ["before", "after"].map((side) => clocks(row_of(element(change, side)))); if (many === 1 && first_two.length === now_two.length) for (let i = 1; i < now_two.length; i++) if ([now_two[i][0], now_two[i - 1][0]].includes(clean(change.after.text)) && now_two[i][1] < now_two[i - 1][1] && first_two[i][1] >= first_two[i - 1][1]) one.warn.push(now_two[i][0] + " now comes before the " + now_two[i - 1][0] + " to its left. In order until now, so it looks like a mistake");
+        const timed = many === 1 && /^\d{1,2}:\d\d$/.test(clean(change.after.text)), [first_two, now_two] = ["before", "after"].map((side) => (timed ? clocks(row_of(element(change, side))) : [])); if (many === 1 && first_two.length === now_two.length) for (let i = 1; i < now_two.length; i++) if ([now_two[i][0], now_two[i - 1][0]].includes(clean(change.after.text)) && now_two[i][1] < now_two[i - 1][1] && first_two[i][1] >= first_two[i - 1][1]) one.warn.push(now_two[i][0] + " now comes before the " + now_two[i - 1][0] + " to its left. In order until now, so it looks like a mistake");
         const said_in = (runs) => runs.join(" ").toLowerCase().match(/\p{L}{2,}/gu) || [], other_words = said_in(added);
         // "Up 1 point" -> "2 more than last week" is not 1 -> 2.
         if (minus.length && plus.length && squash(removed.join("")) === squash(change.before.text || "") && said_in(removed).length && other_words.length && !said_in(removed).some((word) => other_words.includes(word))) one.warn.push("another statement now, not the old one with a new number");

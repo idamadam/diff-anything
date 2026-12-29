@@ -73,6 +73,10 @@ globalThis.$quick = (() => {
     // The squares of a board, once for all that stand on it.
     [/ const kin = \[\.\.\.cell\.parentElement\.children\]; if \(kin\.length < 9\) continue; (const boxes = .*?> 2\)) return null; const box = cell\.getBoundingClientRect\(\);/,
       (_, find) => " const $grid = G$kept(cell.parentElement, 'grid', (up) => { const kin = [...up.children]; if (kin.length < 9) return 0; " + find + " return 1; return { across, down }; }); if ($grid === 0) continue; if ($grid === 1) return null; const { across, down } = $grid, box = cell.getBoundingClientRect();"],
+    // What is inside each, when one that is gone is looked for among those that came.
+    ["const inside = (element) => element.innerHTML", "const inside = (element) => G$kept(element, 'inside', $inside), $inside = (element) => element.innerHTML"],
+    // Words are tried against a part only where the two are near.
+    ["for (const [oldLeaf, leaf] of leaves) if (!part.contains(leaf)", "for (const [oldLeaf, leaf] of G$over(leaves, part)) if (!part.contains(leaf)"],
     // Whether something is in the way is seen from where it is before asking what it is in.
     ["return !painted(frames, side).some((", "return !G$near(painted(frames, side), run).some(("]];
   // The same two lists are paired up by everyone who needs to know.
@@ -87,6 +91,7 @@ globalThis.$quick = (() => {
     all.$held ??= boxes.hold(all.flatMap(({ box }) => [box.left, box.top, box.right, box.bottom]));
     return boxes.find(all.$held, run.left, run.top, run.right, run.bottom).map((at) => all[at]);
   };
+  globalThis.G$over = (leaves, part) => { leaves.$near ??= leaves.map((leaf) => ({ leaf, box: leaf[1].getBoundingClientRect() })); return G$near(leaves.$near, part.getBoundingClientRect()).map(({ leaf }) => leaf); };
   const quick = (script) => keeps.reduce((text, [from, to]) => text.replace(from, typeof to === "string" ? () => to : to), script);
   return (script) => swaps.every(([from]) => script.includes(from)) ? swaps.reduce((text, [from, to]) => text.replace(from, () => to), quick(script)) : quick(script);
 })();

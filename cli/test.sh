@@ -203,5 +203,11 @@ if [ "$("$program" probe gone.html gone.js 640)" = '[[true,22],[false,80]]' ]; t
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
 if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi
 
+# A long list where everything changed. It takes some 8 seconds, and took 45 when each thing was held against all the others.
+long() { awk -v by="$1" 'BEGIN { print "<style>.row{display:flex;gap:8px;padding:" by "px}</style><div class=list>"; for (i = 1; i <= 700; i++) printf "<div class=row><b>Person %d</b><span>%d points</span><i>Team %d</i></div>\n", i, i * by, i % 7; print "</div>" }'; }
+long 4 > long-before.html; long 5 > long-after.html; from=$(date +%s)
+check "a long list" 0 "532 differences" -- long-before.html long-after.html --out long.png < /dev/null
+took=$(($(date +%s) - from)); if [ $took -le 35 ]; then ok; else no "a long list took $took seconds"; fi
+
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]
