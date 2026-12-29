@@ -5,19 +5,17 @@ use serde_json::{Value, json};
 
 use crate::{Failure, wrong};
 
-pub const WORDS: &str = include_str!("words.js");
-
 /// What to ask a finished page: `asks` is an expression, and its answer comes back as JSON.
-pub fn asking(asks: &str) -> String { format!("{WORDS}\nJSON.stringify({asks})") }
+pub fn asking(asks: &str) -> String { format!("JSON.stringify({asks})") }
 
 /// Runs one function of words.js. What is wrong with the input is thrown there as { stop: "..." }.
 pub fn call(name: &str, args: &[&Value]) -> Result<Value, Failure> {
     let args: Vec<String> = args.iter().map(|a| a.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")).collect();
-    let script = format!("{WORDS}\n(() => {{ try {{ return JSON.stringify({{ ok: Words.{name}({}) ?? null }}); }} catch (error) {{ if (error && error.stop) return JSON.stringify(error); throw error; }} }})()", args.join(", "));
+    let script = format!("(() => {{ try {{ return JSON.stringify({{ ok: Words.{name}({}) ?? null }}); }} catch (error) {{ if (error && error.stop) return JSON.stringify(error); throw error; }} }})()", args.join(", "));
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_max_stack_size(16 << 20);
     let context = Context::full(&runtime).map_err(|e| e.to_string())?;
-    let out = context.with(|c| c.eval::<String, _>(script).catch(&c).map_err(|e| format!("words: {e}")))?;
+    let out = context.with(|c| crate::ready::run::<()>(&c, crate::ready::WORDS).and_then(|()| c.eval::<String, _>(script)).catch(&c).map_err(|e| format!("words: {e}")))?;
     let mut out: Value = serde_json::from_str(&out).map_err(|e| format!("words: {e}"))?;
     if let Some(says) = out["stop"].as_str() { return Err(wrong(says)); }
     Ok(out["ok"].take())

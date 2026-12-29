@@ -81,7 +81,7 @@
     if (node.$page === page) return node;
     const copy = node.nodeType === 3 ? page.document.createTextNode(node.data) : page.document.createElementNS(node.namespaceURI, node.localName);
     if (node.nodeType === 1) { for (const { name, value } of node.attributes) copy.setAttribute(name, value); for (const child of [...node.childNodes]) copy.appendChild(bring(page, child)); }
-    node.remove(); node.$known = undefined; node.$page = page; node.$id = copy.$id; page.nodes.set(copy.$id, node);
+    node.remove(); node.$known = node.$computed = undefined; node.$page = page; node.$id = copy.$id; page.nodes.set(copy.$id, node);
     return node;
   };
   const flatten = (page, items) => items.flatMap((item) => (item instanceof DocumentFragment ? [...item.childNodes] : [item instanceof Node ? item : page.document.createTextNode(text(item))]));
@@ -144,7 +144,7 @@
       if (name === "cssText") return $.declarations(own());
       if (name === "setProperty") return (key, value, rank) => { element.setAttribute("style", $.declare(own(), key, value === null ? "" : String(value) + (rank ? " !" + rank : ""))); };
       if (name === "removeProperty") return (key) => { const was = $.declared(own(), key); element.setAttribute("style", $.declare(own(), key, "")); return was; };
-      if (name === "getPropertyValue") return (key) => $.declared(own(), key);
+      if (name === "getPropertyValue") { const said = own(); return said ? (key) => $.declared(own(), key) : () => ""; }
       if (name === "length") return own() ? $.declarations(own()).split(";").filter((one) => one.trim()).length : 0;
       return $.declared(own(), name === "cssFloat" ? "float" : name.startsWith("--") ? name : kebab(name));
     },
@@ -374,7 +374,15 @@
     td: HTMLTableCellElement, th: HTMLTableCellElement, tr: HTMLTableRowElement, table: HTMLTableElement, details: HTMLDetailsElement, dialog: HTMLDetailsElement, video: HTMLMediaElement, audio: HTMLMediaElement, canvas: HTMLCanvasElement, iframe: HTMLIFrameElement, meter: HTMLMeterElement, progress: HTMLMeterElement };
 
   // ---- style sheets ----
-  const declared = (page, node, path) => new Proxy({}, { get: (_, name) => (typeof name !== "string" ? undefined : name === "getPropertyValue" ? (key) => $.ruleValue(page.at, node, path, key) : name === "cssText" ? $.ruleText(page.at, node, path) : $.ruleValue(page.at, node, path, name.startsWith("--") ? name : kebab(name))) });
+  const declared = (page, node, path) => {
+    let now, all = null;
+    const read = (key) => {
+      if (!page.mark) return $.ruleValue(page.at, node, path, key);
+      if (now !== marks[page.mark]) { now = marks[page.mark]; all = new Map(); }
+      let value = all.get(key); if (value === undefined) all.set(key, value = $.ruleValue(page.at, node, path, key)); return value;
+    };
+    return new Proxy({}, { get: (_, name) => (typeof name !== "string" ? undefined : name === "getPropertyValue" ? read : name === "cssText" ? $.ruleText(page.at, node, path) : read(name.startsWith("--") ? name : kebab(name))) });
+  };
   const rules = (page, node, path) => {
     const out = [];
     for (let at = 0; ; at += 1) {
@@ -423,16 +431,36 @@
     if (value === undefined) all.set(key, value = $.style(element.$page.at, element.$id, name, which));
     return value;
   };
+  // Every style that the page asks for of an element in a frame, by a number that each property gets when it is first asked for.
+  // A getter is a good deal quicker than a proxy, and there are thousands of these.
+  let slots = 0;
+  class Computed {
+    constructor(element) { this.$of = element; this.$mark = element.$page.mark; this.$now = -1; this.$all = null; }
+    getPropertyValue(key) { return look(this.$of, key, ""); }
+    get length() { return 0; }
+  }
+  const renew = (own) => { const now = laid(own.$of).now; if (own.$now !== now) { own.$now = now; own.$all = []; } };
+  Object.setPrototypeOf(Computed.prototype, new Proxy({}, { get(_, name, from) {
+    if (typeof name !== "string") return undefined;
+    const at = slots++, key = name === "cssFloat" ? "float" : name.startsWith("--") ? name : kebab(name);
+    Object.defineProperty(Computed.prototype, name, { configurable: true, get() {
+      if (marks[0] || marks[this.$mark] !== this.$now) renew(this);
+      const all = this.$all, value = all[at]; if (value !== undefined) return value;
+      while (all.length <= at) all.push(undefined);
+      return (all[at] = look(this.$of, key, ""));
+    } });
+    return from[name];
+  } }));
   const computed = (page, element, pseudo) => {
-    const which = pseudo ? pseudo.replace(/^:+/, "") : "", read = (name) => look(element, name, which), made = which ? null : element.$computed; if (made) return made;
-    const all = new Proxy({}, { get(_, name) {
+    const which = pseudo ? pseudo.replace(/^:+/, "") : "";
+    if (!which && element.$page.mark) return (element.$computed ||= new Computed(element));
+    const read = (name) => look(element, name, which);
+    return new Proxy({}, { get(_, name) {
       if (typeof name !== "string") return undefined;
       if (name === "getPropertyValue") return (key) => read(key);
       if (name === "length") return 0;
       return read(name === "cssFloat" ? "float" : name.startsWith("--") ? name : kebab(name));
     } });
-    if (!which && element.$page.mark) element.$computed = all;
-    return all;
   };
 
   class Document extends Node {
@@ -503,6 +531,6 @@
   // What has an id can be called by it.
   const named = () => { for (const one of G.document.querySelectorAll("[id]")) if (!(one.id in G)) Object.defineProperty(G, one.id, { get: () => G.document.getElementById(one.id), set(value) { Object.defineProperty(G, one.id, { value, writable: true, configurable: true }); }, configurable: true }); };
   // The page's own scripts, in order. The two things compared are text in it: theirs are run by guest.js.
-  G.$scripts = () => (named(), G.document).querySelectorAll("script").filter((one) => /^(|text\/javascript|module|application\/javascript)$/.test(one.getAttribute("type") || "")).map((one) => $quick(one.textContent));
+  G.$scripts = () => (named(), G.document).querySelectorAll("script").filter((one) => /^(|text\/javascript|module|application\/javascript)$/.test(one.getAttribute("type") || "")).map((one) => one.textContent);
   G.$loaded = () => { for (const frame of G.document.querySelectorAll("iframe[srcdoc]")) arrived(frame); G.document.dispatchEvent(new Event("DOMContentLoaded")); G.dispatchEvent(new Event("load")); };
 })($);

@@ -98,9 +98,8 @@ pub fn html_name(name: &str) -> QualName {
 impl Pages {
     pub fn new(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32) -> Self {
         fit::allow();
-        crate::web::prepare(html);
-        let look = crate::times::span("fonts");
-        let fonts = crate::fonts::context(html);
+        let look = crate::times::span("fonts, and what is on the web");
+        let fonts = std::thread::scope(|s| { s.spawn(|| crate::web::prepare(html)); crate::fonts::context(html) });
         drop(look);
         let _span = crate::times::span("read the html");
         let main = HtmlDocument::from_html(

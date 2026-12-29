@@ -1,6 +1,7 @@
 //! What a compared page links to on the web: style sheets, fonts and pictures, as Chrome loads them. Only links that stand
 //! in the page as it was written, or in a style sheet it links to, are ever asked for. A script in it can't make up another,
 //! so it has no way to send anything out.
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::{Arc, LazyLock, Mutex, atomic::{AtomicU64, Ordering::Relaxed}};
@@ -33,8 +34,9 @@ pub fn is_web(url: &str) -> bool { url.get(..7).is_some_and(|s| s.eq_ignore_asci
 /// Loads all of a page's links at once, before the page is laid out.
 pub fn prepare(html: &str) {
     if !html.contains("http:") && !html.contains("https:") && !html.contains("HTTP") { return }
-    if LAST.swap(crate::guest::print(html), Relaxed) == crate::guest::print(html) { return }
-    let used = letters(html);
+    let own = crate::guest::print(html);
+    if LAST.swap(own, Relaxed) == own { return }
+    let used = LazyCell::new(|| letters(html));
     let (mut todo, mut lazy) = (vec![], vec![]);
     links(html, &mut todo, &mut lazy);
     styles(html, None, &used, &mut todo, &mut lazy, true);
@@ -184,7 +186,7 @@ fn attributes(tag: &str) -> Vec<(String, &str)> {
 }
 
 /// What style sheets link to. A font is only for the letters that it says it has.
-fn styles(css: &str, base: Option<&Url>, used: &HashSet<u32>, todo: &mut Vec<String>, lazy: &mut Vec<String>, page: bool) {
+fn styles(css: &str, base: Option<&Url>, used: &LazyCell<HashSet<u32>, impl FnOnce() -> HashSet<u32>>, todo: &mut Vec<String>, lazy: &mut Vec<String>, page: bool) {
     let text = if page { css.replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") } else { crate::controls::without_comments(css) };
     let mut fonts = vec![];
     for (at, _) in text.match_indices("@font-face") {
@@ -234,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_font_is_for_its_letters() {
-        let used = letters("Hi &rarr; <i>\\2713</i> &#233;");
+        let used = LazyCell::new(|| letters("Hi &rarr; <i>\\2713</i> &#233;"));
         for c in ['H', '→', '✓', 'é'] { assert!(used.contains(&(c as u32)), "{c}"); }
         let (mut todo, mut lazy) = (vec![], vec![]);
         styles("@import 'more.css?a;b'; @font-face{src:url(a.woff2);unicode-range:U+0-FF, U+131}@font-face{src:url('b.woff2');unicode-range:U+4??}.x{background:url(c.png)}", Url::parse("https://a.test/s/x.css").ok().as_ref(), &used, &mut todo, &mut lazy, false);

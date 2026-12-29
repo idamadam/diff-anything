@@ -12,6 +12,7 @@ mod guest;
 mod inline;
 mod ink;
 mod letters;
+mod marked;
 mod marks;
 mod pages;
 mod picture;
@@ -19,6 +20,7 @@ mod pictures;
 mod rank;
 mod reader;
 mod reads;
+mod ready;
 mod ruby;
 mod script;
 mod shadow;
@@ -94,7 +96,9 @@ impl Pair {
             None => Value::Null,
             Some(file) => std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).map_err(|e| wrong(format!("{} is not a theme: {e}. --theme none leaves it out.", file.display())))?,
         };
-        Ok(Pair { before: read(before)?, after: read(after)?, look: look.clone(), theme })
+        let (before, after) = (read(before)?, read(after)?);
+        fonts::begin();
+        Ok(Pair { before, after, look: look.clone(), theme })
     }
 
     /// Tells the same inputs from changed ones. FNV-1a, so that it is the same in every build.
@@ -130,7 +134,7 @@ impl Pair {
                 // The page's own script comes next, with the engine loaded before it.
                 "<script>" if checks || notes["once"].is_array() || all.iter().any(|n| n["groups"].is_array()) => { out += NOTES; out += "<script>\n"; }
                 _ => {
-                    match MARKED.iter().find(|(own, _)| line.contains(own)) { Some((own, ours)) => out += &line.replace(own, ours), None => out += line }
+                    match marked::MARKED.iter().find(|(own, _)| line.contains(own)) { Some((own, ours)) => out += &line.replace(own, ours), None => out += line }
                     out.push('\n');
                 }
             }
@@ -176,17 +180,6 @@ const WIDE: u32 = 1000;
 const WIDEST: u32 = 1240;
 
 fn data(result: &str) -> Result<Value, Failure> { serde_json::from_str(result).map_err(|e| format!("The page's result could not be read: {e}").into()) }
-
-/// The places where the page draws a callout and its line, and the same with what is ours to know: which changes it is
-/// about, and that it is a check. Nothing here is drawn by itself.
-const MARKED: &[(&str, &str)] = &[
-    ("if (note.written) node.dataset.written = \"true\";", "if (note.written) node.dataset.written = \"true\"; node.dataset.about = note.changes.join(\" \"); if (note.check) node.dataset.check = \"true\";"),
-    ("\"data-n\": n, \"data-side\": side", "\"data-n\": n, ...(item.note.check ? { \"data-check\": \"true\" } : {}), \"data-side\": side"),
-    ("\"data-n\": entry.change.n, \"data-side\": side", "\"data-n\": entry.change.n, ...(entry.note.check ? { \"data-check\": \"true\" } : {}), \"data-side\": side"),
-    ("await fillWindows(board.windows, renderings);", "if (window.diffAnythingReach) diffAnythingReach.board(board, result.changes, frames, scale); await fillWindows(board.windows, renderings);"),
-    // One thing inside another gives up its callout where there are many. Not one that somebody wrote.
-    ("inner = own(child);", "inner = child.note.written ? null : own(child);"),
-];
 
 /// A check stands out before anything is read: a tint of its own round it, a question mark, and its line in the same colour.
 const CHECKS: &str = r#"<style>
@@ -416,7 +409,7 @@ mod tests {
     /// The page is the skill's own and can change: then what is put into it has to follow.
     #[test]
     fn what_is_put_in_the_page_has_its_place() {
-        for (own, _) in super::MARKED { assert!(super::TEMPLATE.contains(own), "{own}"); }
+        for (own, _) in super::marked::MARKED { assert!(super::TEMPLATE.contains(own), "{own}"); }
         assert!(include_str!("../../skills/diff-anything/kit.js").contains(super::pictures::MARKED.0));
         for (own, _) in super::pictures::LINES { assert!(include_str!("../../skills/diff-anything/kit.js").contains(own), "{own}"); }
         for line in ["</head>", "<script>"] { assert_eq!(super::TEMPLATE.lines().filter(|l| *l == line).count(), 1, "{line}"); }

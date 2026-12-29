@@ -1,6 +1,6 @@
 //! Which installed font a page's font names come to. A browser looks past the names of the fonts there are: it takes
 //! Liberation Sans for Arial if the system says so, and falls back to Times, not to the system's own idea of a serif.
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use blitz_dom::{Document, DocumentConfig, DocumentMutator, FontContext, HtmlParserProvider, NodeId, UserAgentStylesheet};
@@ -29,7 +29,7 @@ impl HtmlParserProvider for Provider {
 }
 
 /// The engine's own style sheet, and what a browser has in its own for drawings.
-static OURS: std::sync::LazyLock<UserAgentStylesheet> = std::sync::LazyLock::new(|| UserAgentStylesheet::parse(&crate::boxes::sheet()));
+static OURS: LazyLock<UserAgentStylesheet> = LazyLock::new(|| UserAgentStylesheet::parse(&crate::boxes::sheet()));
 
 pub fn sheets() -> Vec<UserAgentStylesheet> {
     vec![OURS.clone(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
@@ -39,7 +39,7 @@ pub fn sheets() -> Vec<UserAgentStylesheet> {
 static NONE: AtomicBool = AtomicBool::new(false);
 
 /// What fontconfig said about a name: it takes a millisecond to say it.
-static SAID: std::sync::Mutex<Vec<(String, Vec<String>)>> = std::sync::Mutex::new(vec![]);
+static SAID: Mutex<Vec<(String, Vec<String>)>> = Mutex::new(vec![]);
 
 /// Asks about several names at once.
 fn ask(names: &[String]) {
@@ -61,8 +61,39 @@ pub fn missing() -> Result<(), String> {
     if NONE.load(Relaxed) { Err(format!("There are no fonts on this machine, so text cannot be drawn. {where_to}")) } else { Ok(()) }
 }
 
-pub fn context(html: &str) -> FontContext {
-    let one = crate::times::span("fonts: collection");
+/// The machine's fonts, before anything of a page is known: the same for every page, so they are looked for once.
+struct Base { fonts: FontContext, system: Option<FamilyId> }
+static BASE: LazyLock<Mutex<Base>> = LazyLock::new(|| Mutex::new(base()));
+/// What fontconfig puts forward for a page in English, or in no language it names.
+#[cfg(target_os = "linux")]
+static ENGLISH: LazyLock<Vec<String>> = LazyLock::new(|| in_order("en"));
+
+/// Starts to look for fonts, while everything else is made ready.
+pub fn begin() {
+    static BEGUN: std::sync::Once = std::sync::Once::new();
+    BEGUN.call_once(|| {
+    let start = |act: fn()| { let _ = std::thread::Builder::new().spawn(act); };
+    start(|| { LazyLock::force(&BASE); });
+    #[cfg(target_os = "linux")]
+    start(|| { LazyLock::force(&ENGLISH); });
+    #[cfg(target_os = "linux")]
+    start(|| ask(&names(crate::TEMPLATE)));
+    });
+}
+
+/// What a page gets for the names that name no font.
+fn defaults() -> [(GenericFamily, &'static str); 5] {
+    let mac = cfg!(target_os = "macos");
+    [
+        (GenericFamily::Serif, if mac { "Times" } else { "Times New Roman" }),
+        (GenericFamily::SansSerif, if mac { "Helvetica" } else { "Arial" }),
+        (GenericFamily::Monospace, if mac { "Menlo" } else { "Monospace" }),
+        (GenericFamily::Cursive, if mac { "Apple Chancery" } else { "Comic Sans MS" }),
+        (GenericFamily::Fantasy, if mac { "Papyrus" } else { "Impact" }),
+    ]
+}
+
+fn base() -> Base {
     let mut fonts = FontContext { source_cache: SourceCache::new_shared(), collection: Collection::new(CollectionOptions { shared: false, system_fonts: true }) };
     #[cfg(target_os = "linux")]
     if fontconfig_sys::statics::LIB_RESULT.is_err() {
@@ -70,18 +101,9 @@ pub fn context(html: &str) -> FontContext {
     }
     NONE.store(fonts.collection.family_names().next().is_none(), Relaxed);
     fonts.collection.register_fonts(Blob::new(Arc::new(blitz_dom::BULLET_FONT) as _), None);
-    let mac = cfg!(target_os = "macos");
-    let defaults = [
-        (GenericFamily::Serif, if mac { "Times" } else { "Times New Roman" }),
-        (GenericFamily::SansSerif, if mac { "Helvetica" } else { "Arial" }),
-        (GenericFamily::Monospace, if mac { "Menlo" } else { "Monospace" }),
-        (GenericFamily::Cursive, if mac { "Apple Chancery" } else { "Comic Sans MS" }),
-        (GenericFamily::Fantasy, if mac { "Papyrus" } else { "Impact" }),
-    ];
     // `system-ui` first, as it is read off the system before anything is changed.
-    drop(one);
-    let two = crate::times::span("fonts: defaults");
-    let system: Vec<FamilyId> = fonts.collection.generic_families(GenericFamily::SystemUi).collect();
+    let system = fonts.collection.generic_families(GenericFamily::SystemUi).next();
+    let defaults = defaults();
     let plain = stands_for(&mut fonts, defaults[0].1);
     for (generic, name) in defaults {
         let spare = matches!(generic, GenericFamily::Cursive | GenericFamily::Fantasy).then_some(plain).flatten();
@@ -89,7 +111,14 @@ pub fn context(html: &str) -> FontContext {
             fonts.collection.set_generic_families(generic, [family].into_iter());
         }
     }
-    drop(two);
+    Base { fonts, system }
+}
+
+pub fn context(html: &str) -> FontContext {
+    let one = crate::times::span("fonts: the machine's");
+    let mac = cfg!(target_os = "macos");
+    let (mut fonts, system) = { let base = BASE.lock().unwrap_or_else(|broken| broken.into_inner()); (base.fonts.clone(), base.system) };
+    drop(one);
     let three = crate::times::span("fonts: fall back");
     #[cfg(target_os = "linux")]
     fall_back(&mut fonts, html);
@@ -102,8 +131,8 @@ pub fn context(html: &str) -> FontContext {
             continue;
         }
         let family = match name.as_str() {
-            "system-ui" => system.first().copied(),
-            "-apple-system" | "BlinkMacSystemFont" if mac => system.first().copied(),
+            "system-ui" => system,
+            "-apple-system" | "BlinkMacSystemFont" if mac => system,
             _ => stands_for(&mut fonts, &name),
         };
         let Some(family) = family.and_then(|id| fonts.collection.family(id)) else { continue };
@@ -242,7 +271,8 @@ fn fall_back(fonts: &mut FontContext, html: &str) {
     use parley::fontique::{FallbackKey, Language, Script, ScriptExt};
     // Which of the fonts for Chinese characters comes first goes by the language of the page.
     let lang = ["ja", "ko", "zh", "zh-CN", "zh-TW", "zh-HK", "zh-Hans", "zh-Hant"].into_iter().find(|lang| html.contains(&format!("lang=\"{lang}\""))).unwrap_or("en");
-    let plain: Vec<FamilyId> = in_order(lang).iter().filter_map(|name| fonts.collection.family_by_name(name).map(|f| f.id())).collect();
+    let order = if lang == "en" { &*ENGLISH } else { &in_order(lang) };
+    let plain: Vec<FamilyId> = order.iter().filter_map(|name| fonts.collection.family_id(name)).collect();
     if plain.is_empty() { return }
     let emoji = emoji(fonts, html);
     // The engine looks at everything fontconfig has for "serif" before it looks here, so this comes first there too.

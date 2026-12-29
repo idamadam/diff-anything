@@ -371,10 +371,10 @@ impl Guests {
             more(&c, &offered, pages).map_err(|e| e.to_string())?;
             // Neither is a name that script can reach: they are only handed to each other.
             c.globals().set("$", offered.clone()).map_err(|e| e.to_string())?;
-            c.eval::<(), _>(include_str!("sort.js")).catch(&c).map_err(failed)?;
-            let inside: Object = c.eval(include_str!("dom.js")).catch(&c).map_err(failed)?;
+            crate::ready::run::<()>(&c, crate::ready::SORT).catch(&c).map_err(failed)?;
+            let inside: Object = crate::ready::run(&c, crate::ready::DOM).catch(&c).map_err(failed)?;
             c.globals().remove("$").map_err(|e| e.to_string())?;
-            let ours: Function = c.eval(include_str!("guest.js")).catch(&c).map_err(failed)?;
+            let ours: Function = crate::ready::run(&c, crate::ready::GUEST).catch(&c).map_err(failed)?;
             let step: Function = ours.call((offered, inside, page as f64)).catch(&c).map_err(failed)?;
             Ok(Persistent::save(&c, step))
         }))?;
@@ -514,7 +514,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     fn node(id: f64) -> NodeId { NodeId::from_u64(id as u64) }
     let found = |id: Option<NodeId>| Found(id.map_or(-1.0, |id| id.as_u64() as f64));
     out.set("part", Function::new(c.clone(), |c: Ctx<'js>, name: String| -> rquickjs::Result<Value<'js>> {
-        c.eval(if name == "canvas" { include_str!("canvas.js") } else { include_str!("intl.js") })
+        crate::ready::run(&c, if name == "canvas" { crate::ready::CANVAS } else { crate::ready::INTL })
     })?)?;
     give!("selector", |p, selector: String| { let at = p.held.as_ref().map_or(p.looking, |hold| hold.page); p.with(at, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false) });
     give!("byId", |p, at: At, name: String| p.with(at, |d| found(d.get_element_by_id(&name))).unwrap_or_default());

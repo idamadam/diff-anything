@@ -2,7 +2,7 @@
 // this engine that is most of the time a long page takes, so rank.rs does the same sums. Only these very lines are
 // replaced: in a page where they read otherwise, the page's own run.
 globalThis.$quick = (() => {
-  const best = $.rank, FEW = 12;
+  const best = $.rank, FEW = 3;
   const rank = (left, right, how, siblings) => {
     if (left.length < 2 || left.length * right.length < FEW * FEW) return null;
     const ids = new Map(), words = new Map(), id = (value) => { let at = ids.get(value); if (!at) ids.set(value, at = value ? ids.size + 1 : -ids.size - 1); return at; };

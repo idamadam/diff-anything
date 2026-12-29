@@ -62,13 +62,17 @@ pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String>
 
 /// The same, and what the finished page answers to a question of ours.
 pub fn look(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
+    fonts::begin();
     let (html, png, asks) = (html.to_string(), png.map(str::to_string), asks.map(str::to_string));
     crate::guest::watched(move || take(&html, width, png.as_deref(), asks.as_deref()))?
 }
 
 fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
-    let (mut page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
+    // Never cleaned up, as the program ends soon after: that would take as long as a small layout.
+    let (page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
+    let mut page = std::mem::ManuallyDrop::new(page);
     let asking = crate::times::span("script: words");
+    if asks.is_some() { page.read_words()?; }
     let answer = asks.map(|asks| page.ask(asks)).transpose()?.flatten().unwrap_or_default();
     drop(asking);
     if let Some(path) = png {
@@ -79,7 +83,7 @@ fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result
         let after = page.ask(PLACES)?;
         #[cfg(feature = "times")]
         if after != before { let (a, b) = (before.clone().unwrap_or_default(), after.clone().unwrap_or_default()); let all: Vec<_> = a.split(';').zip(b.split(';')).enumerate().filter(|(_, (a, b))| a != b).collect(); eprintln!("moved: {} of {}, {:?}, window {width} -> {w}x{h}", all.len(), a.split(';').count(), &all[..all.len().min(5)]); }
-        if after != before { page = read(html, w, h)?.0; }
+        if after != before { page = std::mem::ManuallyDrop::new(read(html, w, h)?.0); }
         drop(places);
         let picture = page.pages.borrow_mut().picture(w, h);
         save(path, picture)?;

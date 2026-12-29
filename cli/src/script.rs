@@ -249,12 +249,13 @@ impl Page {
             })).map_err(|e| e.to_string())?;
             c.globals().set("$", offered).map_err(|e| e.to_string())?;
             crate::reader::offer(&c).map_err(|e| e.to_string())?;
-            c.eval::<(), _>(include_str!("sort.js")).catch(&c).map_err(|e| failed(&c, "sort", e))?;
-            c.eval::<(), _>(include_str!("rank.js")).catch(&c).map_err(|e| failed(&c, "rank", e))?;
-            c.eval::<(), _>(include_str!("dom.js")).catch(&c).map_err(|e| failed(&c, "dom", e))?;
+            crate::ready::run::<()>(&c, crate::ready::SORT).catch(&c).map_err(|e| failed(&c, "sort", e))?;
+            crate::ready::run::<()>(&c, crate::ready::RANK).catch(&c).map_err(|e| failed(&c, "rank", e))?;
+            crate::ready::run::<()>(&c, crate::ready::DOM).catch(&c).map_err(|e| failed(&c, "dom", e))?;
             let scripts: Vec<String> = c.eval("$scripts()").catch(&c).map_err(|e| failed(&c, "scripts", e))?;
             for script in scripts {
-                if let Err(e) = c.eval::<(), _>(script).catch(&c) { let e = failed(&c, "script", e); if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{e}"); } own.fault.borrow_mut().get_or_insert(e); }
+                let ran = match crate::ready::of(&script) { Some(code) => crate::ready::run::<()>(&c, code), None => c.globals().get::<_, Function>("$quick").and_then(|quick| quick.call::<_, String>((script,))).and_then(|quick| c.eval::<(), _>(quick)) };
+                if let Err(e) = ran.catch(&c) { let e = failed(&c, "script", e); if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{e}"); } own.fault.borrow_mut().get_or_insert(e); }
             }
             c.eval::<(), _>("$loaded()").catch(&c).map_err(|e| failed(&c, "load", e))
         })?;
@@ -280,6 +281,9 @@ impl Page {
             }
         }
     }
+
+    /// Puts `Words` in the page, to ask things of.
+    pub fn read_words(&self) -> Result<(), String> { self.context.with(|c| crate::ready::run::<()>(&c, crate::ready::WORDS).catch(&c).map_err(|e| failed(&c, "words", e))) }
 
     pub fn ask(&self, script: &str) -> Result<Option<String>, String> {
         self.context.with(|c| c.eval::<Option<String>, _>(script).catch(&c).map_err(|e| failed(&c, "script", e)))
