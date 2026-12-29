@@ -224,7 +224,8 @@ pub fn compute_replaced_layout(
     // Percentages are only resolved against zero in the inline axis.
     // See https://www.w3.org/TR/css-sizing-3/#replaced-percentage-min-contribution
     let basis_for_max_and_preferred = Size {
-        width: if available_space.width == AvailableSpace::MinContent {
+        // diff-anything: but not where a line of boxes asks how narrow one may get.
+        width: if available_space.width == AvailableSpace::MinContent && sizing_mode == SizingMode::InherentSize {
             Some(0.0)
         } else {
             parent_size.width

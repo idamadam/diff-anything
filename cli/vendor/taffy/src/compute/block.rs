@@ -161,6 +161,11 @@ impl BlockContext<'_> {
         self.content_box_insets = self.insets + content_box_x_insets;
     }
 
+    /// diff-anything: the top of the lowest float so far, which no later one may be above.
+    pub fn lowest_float_top(&self) -> Option<f32> {
+        self.bfc.float_context.float_ceiling().map(|y| y - self.y_offset)
+    }
+
     /// Whether the float context contains any floats
     #[inline(always)]
     pub fn has_floats(&self) -> bool {
@@ -1111,7 +1116,12 @@ fn determine_content_based_container_width(
             .margin
             .resolve_or_zero(available_space.width.into_option(), |val, basis| tree.calc(val, basis))
             .horizontal_axis_sum();
-        let width = known_dimensions.width.unwrap_or_else(|| {
+        // diff-anything: a picture with a width of its own is capped by a greatest width that is a share, too.
+        let known_width = known_dimensions.width.map(|width| match (item.min_content_width_cap, available_width) {
+            (Some(cap), AvailableSpace::MinContent) => width.min(cap).maybe_max(item.min_size.width),
+            _ => width,
+        });
+        let width = known_width.unwrap_or_else(|| {
             let item_available_width =
                 match resolve_sizing_keyword(item.size_style.width, None, None, |val, basis| tree.calc(val, basis)) {
                     Some(SizingKeywordResolution::Measure(available_width)) => available_width,

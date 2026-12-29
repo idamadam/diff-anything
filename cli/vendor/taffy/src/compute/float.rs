@@ -294,6 +294,11 @@ impl FloatContext {
         Default::default()
     }
 
+    /// diff-anything: the topmost place for the next float.
+    pub fn float_ceiling(&self) -> Option<f32> {
+        self.float_ceiling
+    }
+
     /// Whether the float context contains any floats
     #[inline(always)]
     pub fn has_floats(&self) -> bool {

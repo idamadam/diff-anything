@@ -17,8 +17,8 @@ input,select,textarea,button{font-weight:400;font-style:normal;font-variant:norm
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
-input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:13px;margin:3px 3px 3px 4px;padding:0}input[type=radio]{margin:3px 3px 0 5px}\
-input[type=range]{width:129px;margin:2px}input[type=file],input[type=color]{width:auto;padding:0}";
+input[type=checkbox],input[type=radio]{box-sizing:border-box;width:auto;height:auto;margin:3px 3px 3px 4px;padding:0}input[type=radio]{margin:3px 3px 0 5px}\
+input[type=range]{width:auto;height:auto;margin:2px}textarea{overflow:auto}input[type=file],input[type=color]{width:auto;padding:0}";
 
 /// How the room round words that flow starts.
 pub const ROOM: &str = "content:\"\\a0\";";
@@ -286,6 +286,13 @@ fn add(out: &mut HashMap<NodeId, Fix>, id: NodeId, fix: Fix) {
     }
 }
 
+/// What is shown as a table but is none. This comes first, as the engine leaves out what is in it.
+pub fn tables(doc: &BaseDocument, work: &Work) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for id in elements(doc, &work.within) { if let Some(node) = doc.get_node(id) { tabled(doc, node, &mut out); } }
+    out
+}
+
 /// The fixes that follow from what the style sheets say.
 pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
@@ -319,7 +326,6 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
             share(doc, node, &mut out);
         }
         if name == "body" { windowed(doc, node, &mut out); }
-        tabled(doc, node, &mut out);
         marked(doc, node, &mut out);
         clamp(doc, node, &mut out);
     }

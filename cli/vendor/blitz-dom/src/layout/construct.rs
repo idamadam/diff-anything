@@ -603,6 +603,19 @@ fn collect_layout_children_with_wrap(
         // layout children (text nodes carry no style and cannot be laid out
         // as block/flex/grid items).
         _ => {
+            // diff-anything: what was laid out as a table before is one no more.
+            if let Some(element) = doc.nodes[container_node_id].data.downcast_element_mut()
+                && matches!(element.special_data, SpecialElementData::TableRoot(_))
+            {
+                element.special_data = SpecialElementData::None;
+                doc.nodes[container_node_id].flags.remove(NodeFlags::IS_TABLE_ROOT);
+                // Nothing in it that was no cell has been put together yet.
+                let mut left = doc.nodes[container_node_id].children.to_vec();
+                while let Some(id) = left.pop() {
+                    doc.nodes[id].insert_damage(ALL_DAMAGE);
+                    left.extend(doc.nodes[id].children.iter().copied());
+                }
+            }
             let mut classification = FlowClassification::default();
             classify_flow_children(doc, container_node_id, &mut classification);
 

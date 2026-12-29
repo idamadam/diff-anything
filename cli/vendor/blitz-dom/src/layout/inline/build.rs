@@ -200,7 +200,7 @@ pub(crate) fn build_inline_layout_into(
                             // Those of elements come as text of ours: see `room_of`.
                             let sides = if made(nodes, node) && !node.children.iter().any(|c| nodes[*c].text_data().is_some_and(|t| t.content == "\u{a0}")) { rooms(node) } else { (0.0, 0.0) };
                             let room = |builder: &mut Builder, wide: f32, after: bool| if wide != 0.0 {
-                                builder.push_modified_span([parley::StyleProperty::FontSize(0.0), parley::StyleProperty::LineHeight(parley::LineHeight::Absolute(0.0)), parley::StyleProperty::LetterSpacing(wide)], CaseTransform::NONE);
+                                builder.push_modified_span([parley::StyleProperty::FontSize(0.0), parley::StyleProperty::LineHeight(parley::LineHeight::Absolute(0.0)), parley::StyleProperty::LetterSpacing(wide), holds(after)], CaseTransform::NONE);
                                 builder.push_room(node_id.as_u64(), "\u{a0}", after);
                                 builder.pop_span();
                             };
@@ -257,7 +257,11 @@ pub(crate) fn build_inline_layout_into(
                 };
             }
             NodeData::Text(data) => match room_of(nodes, node, &data.content) {
-                Some(after) => builder.push_room(node_id.as_u64(), &data.content, after),
+                Some(after) => {
+                    builder.push_modified_span([holds(after)], CaseTransform::NONE);
+                    builder.push_room(node_id.as_u64(), &data.content, after);
+                    builder.pop_span();
+                }
                 None => builder.push_text(node_id.as_u64(), &data.content),
             },
             NodeData::Comment { .. } => {
@@ -279,6 +283,11 @@ fn room_of(nodes: &crate::NodeTree, node: &crate::Node, text: &str) -> Option<bo
     (after || of.before() == Some(made.id)).then_some(after && !bare).filter(|_| {
         made.primary_styles().is_some_and(|s| s.slow_clone_font_size().used_size().px() == 0.0)
     })
+}
+
+/// diff-anything: tells the room at the end of a span, which no line starts with, from that at its start.
+fn holds(after: bool) -> parley::StyleProperty<'static, crate::node::TextBrush> {
+    parley::StyleProperty::OverflowWrap(if after { parley::OverflowWrap::Anywhere } else { parley::OverflowWrap::Normal })
 }
 
 /// diff-anything: whether this is what CSS puts before or after an element.

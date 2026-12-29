@@ -65,6 +65,8 @@ struct FlexItem {
     /// The minimum size of the item. This differs from min_size above because it also
     /// takes into account content based automatic minimum sizes
     resolved_minimum_main_size: f32,
+    /// diff-anything: a picture whose width or greatest width is a share of the row, which asks for no room in it.
+    squeezes: bool,
 
     /// The `position: relative` offset of this item, resolved to (width, height) in the
     /// container's coordinate space (zero for non-relative items)
@@ -337,7 +339,25 @@ pub fn compute_flexbox_layout(
         && style.flex_direction().is_column()
         && !(run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal)
         && run_mode != RunMode::PerformHiddenLayout;
+    // diff-anything: and a row that does not wrap is never less wide than the least its items can be, also where that
+    // is more than the room there is.
+    let least = styled_based_known_dimensions.width.is_none()
+        && style.flex_direction().is_row()
+        && style.flex_wrap() == crate::style::FlexWrap::NoWrap
+        && inputs.available_space.width.is_definite()
+        && run_mode != RunMode::PerformHiddenLayout;
     drop(style);
+    let mut inputs = inputs;
+    if least {
+        let first = LayoutInput {
+            run_mode: RunMode::ComputeSize,
+            axis: RequestedAxis::Horizontal,
+            available_space: inputs.available_space.with_main(FlexDirection::Row, AvailableSpace::MinContent),
+            ..inputs
+        };
+        let width = compute_flexbox_layout(tree, node, first).size.width;
+        inputs.available_space.width = inputs.available_space.width.map_definite_value(|room| f32_max(room, width));
+    }
     if settles {
         let shares = tree.child_ids(node).any(|child| {
             let own = tree.get_flexbox_child_style(child);
@@ -930,6 +950,13 @@ fn generate_anonymous_flex_items(
                 frozen: false,
 
                 resolved_minimum_main_size: 0.0,
+                squeezes: constants.is_row && child_style.is_compressible_replaced() && {
+                    let share = |of: Dimension| {
+                        let at = |basis: Option<f32>| of.maybe_resolve(basis, |val, basis| tree.calc(val, basis));
+                        at(None).is_none() && at(Some(100.0)).is_some()
+                    };
+                    share(child_style.size().width) || share(child_style.max_size().width.into())
+                },
                 hypothetical_inner_size: Size::zero(),
                 hypothetical_outer_size: Size::zero(),
                 target_size: Size::zero(),
@@ -1624,7 +1651,12 @@ fn determine_container_main_size(
                         let max_main_size =
                             style_max.maybe_min(flex_basis_max).or(flex_basis_max).unwrap_or(f32::INFINITY);
 
+                        let squeezes = item.squeezes && available_space.main(dir) == AvailableSpace::MinContent;
+                        if squeezes {
+                            item.resolved_minimum_main_size = 0.0;
+                        }
                         let content_contribution = match (min_main_size, style_preferred, max_main_size) {
+                            _ if squeezes => (item.padding + item.border).main_axis_sum(dir) + margin_sum,
                             // If the clamping values are such that max <= min, then we can avoid the expensive step of computing the content size
                             // as we know that the clamping values will override it anyway
                             (min, Some(pref), max) if max <= min || max <= pref => pref.min(max).max(min) + margin_sum,

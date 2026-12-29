@@ -305,6 +305,23 @@ impl LayoutPassState<'_> {
 
         drop(style);
 
+        // diff-anything: a box as wide as what is in it settles its width first, with the shares of it that its fields and
+        // pictures ask for left out. Only then are those known.
+        let mut styled_based_known_dimensions = styled_based_known_dimensions;
+        if styled_based_known_dimensions.width.is_none()
+            && let AvailableSpace::Definite(room) = inputs.available_space.width
+            && self.has_shares(node_id)
+        {
+            let most = LayoutInput {
+                run_mode: RunMode::ComputeSize,
+                axis: RequestedAxis::Horizontal,
+                available_space: Size { width: AvailableSpace::MaxContent, ..inputs.available_space },
+                ..inputs
+            };
+            let most = self.compute_inline_layout(node_id, most, None).size.width;
+            styled_based_known_dimensions.width = Some(most.min(room).max(padding_border_size.width));
+        }
+
         // Unwrap the block formatting context if one was passed, or else create a new one
         match block_ctx {
             Some(inherited_bfc) if !is_scroll_container => self.compute_inline_layout_inner(
@@ -328,6 +345,15 @@ impl LayoutPassState<'_> {
                 )
             }
         }
+    }
+
+    /// diff-anything: whether a box among the words is to be as wide as a share of the room.
+    fn has_shares(&self, node_id: NodeId) -> bool {
+        let Some(text) = self.nodes[node_id].element_data().and_then(|e| e.inline_layout_data.as_ref()) else { return false };
+        text.layout.inline_boxes().any(|own| {
+            let width = self.child_layout_style(&self.nodes[NodeId::from_u64(own.id)]).size().width;
+            width.maybe_resolve(None, resolve_calc_value).is_none() && width.maybe_resolve(Some(100.0), resolve_calc_value).is_some()
+        })
     }
 
     /// The out-of-flow positions for which an inline span between the inline box `box_id` and its
@@ -990,7 +1016,10 @@ impl LayoutPassState<'_> {
                         // A float that doesn't fit beside the content already on the line is
                         // placed below the line (CSS 2.1 §9.5.1), as are any floats after it
                         // (a float may not be higher than an earlier float).
-                        let fits_on_line = pending_floats.is_empty()
+                        // diff-anything: and one that may not start as high as the line, as an earlier float starts lower.
+                        let lower = box_break_data.advance > 0.0
+                            && block_ctx.lowest_float_top().is_some_and(|top| top > state.line_y() as f32 / scale + FIT_TOLERANCE);
+                        let fits_on_line = !lower && pending_floats.is_empty()
                             && (box_break_data.advance <= 0.0
                                 || box_break_data.advance + float_width * scale
                                     <= state.line_max_advance() + FIT_TOLERANCE * scale);

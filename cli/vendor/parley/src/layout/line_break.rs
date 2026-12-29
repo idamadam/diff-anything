@@ -1469,12 +1469,22 @@ impl<'a, B: Brush> BreakLines<'a, B> {
                     {
                         // We don't record boundaries when the advance is 0. As we do not want overflowing content to cause extra consecutive
                         // line breaks. We should accept the overflowing fragment in that scenario.
-                        if self.state.line.x != 0.0 {
+                        // diff-anything: nor is there one after nothing but the room at the start of spans, which is
+                        // text of ours: no-break spaces without a size.
+                        let data = &self.layout.data;
+                        let line_start = characters[self.state.line.chars.start as usize].text_byte_start as usize;
+                        let only_room = run_idx > 0
+                            && Run::new(self.layout, 0, 0, run_idx - 1, None).font_size() == 0.0
+                            && data.text.get(line_start..first_character.text_byte_start as usize).is_some_and(|text| text.chars().all(|c| c == '\u{a0}'));
+                        // Nor before the room at the end of one.
+                        let end_room = run.font_size() == 0.0 && style.overflow_wrap == OverflowWrap::Anywhere;
+                        if self.state.line.x != 0.0 && !only_room && !end_room {
                             self.state.mark_line_break_opportunity();
                         }
                     } else if
                     // This text can contribute "emergency" line breaks.
                     style.overflow_wrap != OverflowWrap::Normal
+                        && run.font_size() != 0.0
                         && text_wrap_mode == TextWrapMode::Wrap
                         // If we're at the start of the line, this particular atom will never fit, so it's not a valid emergency break opportunity.
                         && self.state.line.x != 0.0

@@ -295,6 +295,33 @@ impl LayoutPassState<'_> {
             (font_size, line_height)
         });
         let font_size = font_styles.map(|s| s.0);
+
+        // diff-anything: a picture or a field that is to be a share of the room it gets can be as narrow as need be.
+        if inputs.run_mode == RunMode::ComputeSize
+            && inputs.axis == taffy::RequestedAxis::Horizontal
+            && inputs.available_space.width == AvailableSpace::MinContent
+            && inputs.known_dimensions.width.is_none()
+            && let Some(name) = node.data.downcast_element().map(|e| &*e.name.local)
+        {
+            let kind = node.data.downcast_element().and_then(|e| e.kind());
+            let field = matches!(name, "input" | "select" | "textarea" | "progress" | "meter")
+                && !matches!(kind.as_deref(), Some("submit" | "reset" | "button" | "date" | "time" | "month" | "week" | "datetime-local"));
+            if field || matches!(name, "img" | "video" | "canvas" | "iframe" | "embed" | "object" | "svg") {
+                let style = node.layout_style();
+                use taffy::MaybeResolve as _;
+                let share = |of: taffy::Dimension| {
+                    of.maybe_resolve(None::<f32>, resolve_calc_value).is_none()
+                        && of.maybe_resolve(Some(100.0), resolve_calc_value).is_some()
+                };
+                if share(style.size().width)
+                    || (inputs.sizing_mode == taffy::SizingMode::InherentSize && share(style.max_size().width.into())) {
+                    let edge = (style.padding().resolve_or_zero(None, resolve_calc_value)
+                        + style.border().resolve_or_zero(None, resolve_calc_value))
+                    .horizontal_axis_sum();
+                    return taffy::LayoutOutput::from_outer_size(taffy::Size { width: edge, height: 0.0 });
+                }
+            }
+        }
         let resolved_line_height = font_styles.map(|s| s.1);
 
         match &mut node.data {
@@ -423,7 +450,7 @@ impl LayoutPassState<'_> {
                                 |_known_size, _available_space| taffy::Size {
                                     width: match inputs.available_space.width {
                                         AvailableSpace::Definite(limit) => limit.min(field_width),
-                                        AvailableSpace::MinContent => 0.0,
+                                        AvailableSpace::MinContent => field_width,
                                         AvailableSpace::MaxContent => field_width,
                                     },
                                     height: resolved_line_height.unwrap_or(16.0),

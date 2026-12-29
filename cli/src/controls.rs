@@ -17,7 +17,7 @@ textarea{border:1px solid rgb(118,118,118);padding:2px;font-size:13.3333px;font-
 input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]{font-family:monospace;padding:0 0 0 1px}\
 \
 input[type=checkbox],input[type=radio],input[type=range],input[type=file],input[type=image]{border:0;background-color:transparent}input[type=radio]{border-radius:50%}\
-input[type=range]{background-color:rgb(255,255,255);color:rgb(157,150,142);box-sizing:border-box;width:129px;height:16px;padding:0}\
+input[type=range]{background-color:rgb(255,255,255);color:rgb(157,150,142);box-sizing:border-box;padding:0}\
 input[type=file]{padding:0;white-space:pre}\
 input[type=color]{box-sizing:border-box;width:50px;height:27px;padding:1px 2px;border:1px solid rgb(0,0,0);background-color:rgb(239,239,239)}\
 select{overflow-x:clip;overflow-y:clip;display:inline-block;box-sizing:border-box;align-items:center;white-space:pre;border:1px solid rgb(118,118,118);border-radius:0;color:rgb(0,0,0);background-color:rgb(239,239,239)}\
@@ -253,6 +253,15 @@ fn filled(doc: &BaseDocument, node: &Node) -> bool {
     (display.ends_with("flex") && look(doc, up, "flex-direction").starts_with("column") && across("align-self", "align-items")) || (display.ends_with("grid") && across("justify-self", "justify-items"))
 }
 
+/// Whether it is as tall as the row it is in.
+fn stretched(doc: &BaseDocument, node: &Node) -> bool {
+    let Some(up) = node.parent else { return false };
+    let (display, own) = (look(doc, up, "display"), look(doc, node.id, "align-self"));
+    let own = if own == "auto" { look(doc, up, "align-items") } else { own };
+    !matches!(look(doc, node.id, "position").as_str(), "absolute" | "fixed") && matches!(own.as_str(), "normal" | "stretch" | "")
+        && (display.ends_with("grid") || display.ends_with("flex") && look(doc, up, "flex-direction").starts_with("row"))
+}
+
 /// The mark in front of a `<summary>`, in the colour of its words.
 fn triangle(doc: &BaseDocument, id: NodeId, open: bool) -> String {
     let shape = if open { "M0 7h42L21 43z" } else { "M0 0L36 21L0 42z" };
@@ -319,6 +328,7 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
                 if !snug && auto && !filled(doc, node) { fix.own += &format!("width:{}px;", wide + edges(doc, id, ["left", "right"])); }
                 if tall && let Some(line) = line.or_else(|| crate::fit::line(doc, id)) {
                     let rows = if snug { text_of(doc, id).trim_end_matches('\n').split('\n').count() as f64 } else { number(node, "rows").filter(|n| *n > 0.0).unwrap_or(2.0) };
+                    if stretched(doc, node) { keep(&mut fix, &["min-height"]); fix.own.push_str("min-"); }
                     fix.own.push_str(&format!("height:{}px;", rows * line + edges(doc, id, ["top", "bottom"])));
                 }
             }
@@ -379,6 +389,13 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
                 fix.after = "content:\"No file chosen\";display:block;white-space:pre;".into();
             }
             // A bar or a slider that the page draws itself.
+            // Where the page takes away the size it has by itself, that comes from how it is drawn.
+            own @ ("checkbox" | "radio" | "range") if look(doc, id, "appearance") != "none" => {
+                let (wide, high) = if own == "range" { ("129px", "16px") } else { ("13px", "13px") };
+                // It fills the row it is in all the same, and is then drawn in the middle.
+                if auto { if filled(doc, node) { keep(&mut fix, &["min-width"]); fix.own += &format!("min-width:{wide};"); } else { keep(&mut fix, &["min-width"]); fix.own += &format!("width:{wide};min-width:{wide};"); } }
+                if tall { if stretched(doc, node) { keep(&mut fix, &["min-height"]); fix.own += &format!("min-height:{high};"); } else { fix.own += &format!("height:{high};"); } }
+            }
             own @ ("progress" | "range") if look(doc, id, "appearance") == "none" => {
                 let (bar, value) = (part(doc, id, "bar", &work.names), part(doc, id, "value", &work.names));
                 let at = share(node, own);
@@ -441,11 +458,14 @@ pub fn settle(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> 
         let Some(node) = doc.get_node(id) else { continue };
         match kind(node).as_str() {
             "select" => {
+                // As wide as its widest choice, in whole dots.
+                let own = node.before().and_then(|b| doc.get_node(b)?.element_data()?.inline_layout_data.as_ref()).map_or(0.0, |t| t.layout.lines().map(|l| l.metrics().advance as f64).fold(0.0, f64::max));
+                let snug = (own - 0.01).ceil() / DENSITY as f64;
                 let Some((over, under)) = node.before().and_then(|b| crate::dom::typeface(doc, b)) else { continue };
                 // One that the page draws itself has the line that the page asks for.
                 let own = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().ok().filter(|_| look(doc, id, "appearance") == "none");
                 let line = own.unwrap_or((over + under) / DENSITY as f64);
-                out.insert(id, Fix { before: format!("line-height:{line}px;height:{line}px;"), ..Default::default() });
+                out.insert(id, Fix { before: format!("line-height:{line}px;height:{line}px;width:{snug}px;"), ..Default::default() });
             }
             "fieldset" => {
                 // The legend sits on the line. What follows starts below it.

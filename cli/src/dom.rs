@@ -345,6 +345,7 @@ impl Pages {
             if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.lay(); }
             if all { self.strip(page, &mut own, crate::strips::lay); }
             if self.with(page, |doc| crate::missing::any(doc, &own)) == Some(true) { crate::missing::lay(&mut own, &mut |act| { self.with(page, |doc| act(doc)); self.lay(); }); }
+            if self.with(page, |doc| { let all = fit::tables(doc, &own.work); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.lay(); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
             for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::level, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
@@ -667,7 +668,7 @@ todo.push((id, vec![("style", own, style)], mark));
             if !node.is_element() || !node.has_boxes() {
                 return vec![];
             }
-            let inline = inline_boxes(doc, id);
+            let inline = round_blocks(doc, id).or_else(|| inline_boxes(doc, id));
             let words = inline.is_some();
             let mut rects = inline.unwrap_or_else(|| {
                 (if doc.get_node(id).and_then(|n| n.parent).is_none_or(|up| placed(doc, up)) { doc.node_client_rects(id) } else { Default::default() }).iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect()
@@ -1084,6 +1085,8 @@ fn table_part(doc: &BaseDocument, fits: &Fits, id: NodeId) -> Option<Rect> {
     if !node.element_data().is_some_and(|e| matches!(&*e.name.local, "tr" | "tbody" | "thead" | "tfoot" | "col" | "colgroup")) {
         return None;
     }
+    // One that the page shows as something else has a box of its own.
+    if !matches!(&*node.element_data()?.name.local, "col" | "colgroup") && !value_of(doc, id, "display").starts_with("table") { return None; }
     let mut table = node;
     while &*table.element_data()?.name.local != "table" {
         table = doc.get_node(table.parent?)?;
@@ -1441,9 +1444,12 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
     let origin = text_origin(doc, first).zip(style);
     let bare = whole.iter().filter(|r| (r.width > 0.0 || whole.len() == 1) && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
-        let ((_, top, scale), style) = origin?;
+        let ((side, top, scale), style) = origin?;
         let line = text.layout.lines().find(|l| { let (m, mid) = (l.metrics(), r.y + r.height / 2.0); top + m.block_min_coord as f64 / scale <= mid && top + m.block_max_coord as f64 / scale > mid })?;
         let (at, over, under) = line.span_box(style).map(|(at, over, under)| (top + at as f64 / scale, over.round() as f64, under.round() as f64))?;
+        // Nothing of it is on a line that ends with its first space.
+        let m = line.metrics();
+        if whole.len() > 1 && r.x + 0.01 >= side + (m.offset + m.advance - m.hanging_advance) as f64 / scale { return None }
         Some(Rect::new(r.x, at - over / scale - up, r.x + r.width, at + under / scale + down))
     }).collect::<Vec<_>>();
     // Across, the engine's own fragment has the padding and any picture in it; up and down it has the whole line.
@@ -1471,6 +1477,34 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
         let x1 = x0 + (((x1 - x0) * 64.0 * DENSITY as f64) - 0.01).ceil() / (64.0 * DENSITY as f64);
         Rect::new(x0, y0 - up, x1, y1 + down)
     }).chain(bare).collect())
+}
+
+/// The boxes of an element that flows but has a block in it: a line of it is as tall as its typeface, whatever stands on it,
+/// and the block is whole.
+fn round_blocks(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
+    let node = doc.get_node(id)?;
+    let bare = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0) == 0.0;
+    if value_of(doc, id, "display") != "inline" || is_svg(node) || doc.inline_fragment_rects(id).is_some() || !["padding-top", "padding-bottom", "padding-left", "padding-right", "border-top-width", "border-bottom-width", "border-left-width", "border-right-width"].iter().all(|n| bare(n)) { return None }
+    let mut out = vec![];
+    for child in node.layout_children.borrow().iter().flatten() {
+        let made = doc.get_node(*child)?;
+        let own = made.element_data().and_then(|e| e.inline_layout_data.as_ref()).filter(|_| !made.is_element() || made.is_anonymous());
+        match own.zip(text_origin(doc, made)).and_then(|(text, at)| Some((text, at, text.layout.root_span_metrics()?))) {
+            Some((text, (x, y, scale), face)) => for line in text.layout.lines() {
+                let m = line.metrics();
+                if m.advance <= 0.0 { continue }
+                let (left, over, under) = (m.offset as f64, face.ascent.round() as f64, face.descent.round() as f64);
+                out.push(Rect::new(x + left / scale, y + (m.baseline as f64 - over) / scale, x + (left + (m.advance - m.hanging_advance) as f64) / scale, y + (m.baseline as f64 + under) / scale));
+            },
+            None if value_of(doc, *child, "float") == "none" && !matches!(value_of(doc, *child, "position").as_str(), "absolute" | "fixed") => {
+                // It takes the whole width there is, also where the block in it does not.
+                let own = rect_of(doc, id)?;
+                out.extend(doc.node_client_rects(*child).iter().map(|r| Rect::new(own.x.min(r.x), r.y, (own.x + own.width).max(r.x + r.width), r.y + r.height)));
+            }
+            None => {}
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
