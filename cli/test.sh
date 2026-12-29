@@ -213,7 +213,7 @@ cat > was.html <<'END'
 <dl><dd>Mar 3, 2026</dd><dd>Mar 4, 2026</dd><dd>Mar 5, 2026</dd><dd>Mar 6, 2026</dd><dd>Mar 8, 2026</dd></dl><p id="day">Tuesday 3 March 2026</p>
 END
 sed -e 's|<h2>Starter|<h2>Solo|' -e 's|<em>84|<em>48|' -e 's,<p class="tag">\([OT][a-z]*\),<p class="tag" style="color:#c00">\1,g' -e 's|£20.00|£30.00|' -e 's|class="bar"|class="bar" style="background:#4a1f3d"|' -e 's|<dd>Mar \([0-9]\), 2026|<dd>\1 Mar 2026|g' -e 's|<dd>8 Mar|<dd>18 Mar|' -e 's|Tuesday 3|Thursday 3|' was.html > is.html
-check "what was left behind" 0 '"Starter" still stands "Most people begin on Starter' '"84" still stands "' '1 more looked exactly like these 3 and did not change: "Four"' '£100.00 + £30.00 is not £120.00, as "Total" says' '4 written another way, with the same words and numbers in each: "Mar 3, 2026" -> "3 Mar 2026"' '"Mar 8, 2026" -> "18 Mar 2026"' '"Thursday 3 March 2026", but that date is a Tuesday' '"Main hall": Hard to read' -- check was.html is.html
+check "what was left behind" 0 'MAY BE WRONG' '"Starter" is still there: "Most people begin on Starter' '"84" is still there: "' '1 more looked exactly like these 3 and did not change: "Four"' '£100.00 + £30.00 is not £120.00, as "Total" says' '4 written another way, with the same words and numbers in each: "Mar 3, 2026" → "3 Mar 2026"' '"Mar 8, 2026" → "18 Mar 2026"' '"Thursday 3 March 2026", but that date is a Tuesday' '"Main hall": Hard to read' -- check was.html is.html
 if grep -q "Quay" out || [ -e was.png ]; then no "a number about something else, or a picture"; else ok; fi
 sed 's|£20.00|£30.00|; s|£120.00|£130.00|' was.html > right.html
 check "a sum that still holds" 0 "Still adds up: £100.00 + £30.00 = £130.00" "found none" -- check was.html right.html

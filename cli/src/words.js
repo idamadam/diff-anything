@@ -503,20 +503,54 @@ globalThis.Words = (() => {
     if (sets.length) out.push("Belong together: " + sets.map((set) => set.join(" ")).join(" | "));
     return out;
   }
-  // For an edit of one's own: the list, what was left, and nothing about pictures.
+  // For an edit of one's own: what may be wrong first, then the changes in plain lines, and nothing about pictures or letters.
   function checked(data, seen) {
     if (!seen.groups.length) return "No visible difference.\n";
-    const told = new Set((seen.many || []).flatMap((it) => it.ids)); let off = false;
-    const kept = seen.lines.filter((line) => { const id = /^([a-z]{1,3}(?: [a-z]{1,3})*)  /.exec(line); if (id) off = id[1].split(" ").every((one) => told.has(one)); else if (!/^ /.test(line)) off = false; return !off || /^\s+! (?!facts changed)/.test(line); });
-    // The places of one change in one line, and no words said a second time.
-    const own = []; for (const line of kept) {
-      const at = /^ +[a-z]{1,3} in (.*?), now: (.*)$/.exec(line), top = own.findLast((one) => !/^ /.test(one)) || "", now = /^ +now: (.*)$/.exec(line);
-      if (now && top.includes('-> "' + now[1] + '"')) continue; if (!at) { own.push(line); continue; }
-      const words = (top.includes('-> "' + at[2] + '"') ? "" : ', "' + at[2] + '"'); if (/^ +in: /.test(own.at(-1))) { if (!own.at(-1).split("; ").some((one) => one.replace(/^ +in: /, "") === at[1] + words)) own.push(own.pop() + "; " + at[1] + words); } else own.push("     in: " + at[1] + words);
+    const many = seen.many || [], told = new Set(many.flatMap((it) => it.ids)), all = []; let at = null;
+    for (const line of [...seen.lines, ...seen.loose.map((words) => "     ! " + words)]) {
+      const id = /^([a-z]{1,3}(?: [a-z]{1,3})*)  +(.*)$/.exec(line);
+      if (id) { all.push((at = { ids: id[1].split(" "), says: id[2], under: [] })); continue; }
+      if (at && /^ /.test(line)) at.under.push(line.trim()); else { at = null; all.push({ ids: [], says: line.trim(), under: [] }); }
     }
-    const ids = (all) => (all.length > 6 ? all.slice(0, 3).join(" ") + " ... " + all.at(-1) : all.join(" "));
-    const lines = [...(seen.many || []).map((it) => ids(it.ids) + "  " + it.says), ...own, ...seen.loose.map((words) => "! " + words)].filter((words) => !/^\s*! facts changed: /.test(words));
-    return seen.groups.length + " difference" + (seen.groups.length === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + "\n\n" + lines.join("\n") + "\n" + behind_says({ ...seen, sets: [] }).join("\n") + "\n" + (data.consequences ? data.consequences + " more only moved because of these.\n" : "") + (data.truncated ? "The page is too large: some elements were not compared.\n" : "") + "\nThat is every visible difference. What you meant and is not in the list did not happen.\n";
+    const arrows = (text) => text.replace(/ -> /g, " → ").replace(/(row ")[☐☑☒] /g, "$1"), plain = (text) => arrows(text).replace(/: ask with a \? line if that was meant$/, "").replace(/ If the colour carries a meaning, that meaning changed$/, "").replace(/\. One decision$/, "");
+    const change = (says) => {
+      const m = /^(.*?)(?: ?x(\d+), the same in each)?: ("[^]*" -> [^]*|(?:added|removed)[^]*)$/.exec(says); if (!m || /^"| x\d+ \(/.test(m[1])) return { what: arrows(says), of: "", count: 0 };
+      const [, kind, where] = /^([^",]*(?:"[^"]*")?),? ?(.*)$/.exec(m[1]) || [null, m[1], ""], name = kind.trim(), out = /^(added|removed)/.test(m[3]);
+      return { what: out ? upper(/^\w+/.exec(m[3])[0]) + ": " + name.slice(0, 1).toLowerCase() + name.slice(1) + arrows(m[3].replace(/^\w+/, "")) : arrows(m[3]), of: where.replace(/^in (?=")/, ""), count: Number(m[2] || 0) };
+    };
+    const named = (id) => { const it = all.find((one) => one.ids.includes(id)); return it ? change(it.says).what : ""; };
+    // A letter means nothing here: the words it stood for do.
+    const bare = (words) => { const m = /^([a-z]{1,3}): ([^]*)$/.exec(words); if (!m) return arrows(words); return (/looked exactly like these/.test(m[2]) ? named(m[1]).replace(/ x\d+, /, ", ") + ": " : "") + arrows(m[2]).replace(/^("[^]*?") still stands in /, "$1 is still in ").replace(/^("[^]*?") still stands /, "$1 is still there: "); };
+    const wrong = [], changes = [];
+    if (!seen.rest.skipped) wrong.push(...seen.rest.broken.map(bare), ...seen.rest.left.map(bare));
+    for (const it of many) { const cut = / (?:from|each) [^:]*: /.exec(it.says); changes.push("- " + arrows(cut ? it.says.slice(0, cut.index + cut[0].length).trim() : it.says)); if (cut) changes.push("  " + arrows(it.says.slice(cut.index + cut[0].length)).replace(/"([^"]*)" (?=[^";]* → )/g, "$1 ").replace(/; /g, ", ")); }
+    for (const it of all) {
+      if (it.ids.length && it.ids.every((id) => told.has(id))) { for (const words of it.under) if (/^! (?!facts changed)/.test(words)) wrong.push(plain(words.slice(2))); continue; }
+      const { what, of, count } = change(it.says), places = [], notes = []; let gone = 0;
+      for (const words of it.under) {
+        const place = /^[a-z]{1,3} in (.*?), now: (.*)$/.exec(words), more = /^- and (\d+) more/.exec(words);
+        if (place) places.push(place[1].replace(/^in /, "") + (it.says.includes('-> "' + place[2] + '"') ? "" : ', "' + place[2] + '"'));
+        else if (more) gone += Number(more[1]); else if (/^- /.test(words)) { gone++; notes.push(words); }
+        else if (/^! it also broke something/.test(words)) wrong.push(plain(words.replace(/^! it also broke something: /, "")));
+        else if (/^! facts changed/.test(words) || /^= (?:in both versions|the old word is still)/.test(words)) continue;
+        else if (/^= .*sticks out of its box/.test(words)) wrong.push(plain(words.slice(2)));
+        else if (/^= .* traded colours/.test(words)) notes.push("traded colours with " + (/: what ("[^"]*")/.exec(words) || ["", "another"])[1]);
+        else if (/^now: /.test(words)) { if (!it.says.includes('-> "' + words.slice(5) + '"')) notes.push("reads: " + words.slice(5)); }
+        else notes.push(plain(words.replace(/^[!=*] /, "")));
+      }
+      const held = notes.filter((words) => /^- /.test(words)), rest = notes.filter((words) => !/^- /.test(words)), spots = unique(places);
+      changes.push("- " + what + (count ? ", " + count + " times" : "") + (of ? "  (" + of + ")" : "") + (gone > 3 ? " and " + (gone - 3) + " more" : ""));
+      if (spots.length) changes.push("  in " + spots.slice(0, 8).join("; ") + (spots.length > 8 ? "; and " + (spots.length - 8) + " more" : ""));
+      if (held.length && gone <= 3) changes.push(...held.map((words) => "  " + words));
+      changes.push(...rest.map((words) => "  " + words));
+    }
+    const asks = unique(wrong), shown = asks.slice(0, 12), count = seen.groups.length;
+    return (asks.length ? "MAY BE WRONG\n" + shown.map((words, i) => i + 1 + ". " + words).join("\n") + (asks.length > 12 ? "\nand " + (asks.length - 12) + " more like these" : "") + "\n\n" : "")
+      + "CHANGED: " + count + (count === 1 ? " thing" : " things") + (seen.top ? ' on "' + seen.top + '"' : "") + "\n" + changes.join("\n") + "\n\n"
+      + (seen.rest.held.length ? "Still adds up: " + seen.rest.held.slice(0, 5).join("; ") + "\n" : "")
+      + (seen.rest.skipped ? "Too many changes to look for old names, numbers and sums left behind.\n" : asks.length ? "" : "Looked for old names and numbers left behind, look-alikes missed and sums that broke, and found none.\n")
+      + (data.truncated ? "The page is too large: some elements were not compared.\n" : "")
+      + "Nothing else changed that can be seen" + (data.consequences ? ", apart from " + data.consequences + " that only moved" : "") + ".\n";
   }
 
   const shell = (path) => (/^[\p{L}\p{N}\/._+@%,~-]+$/u.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'");
