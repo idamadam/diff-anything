@@ -92,7 +92,7 @@ def straight(at, ok):
     code, out, err = sh("list.sh", "s1.html", "s2.html", "--width", 1200, "--png", "s.png", cwd=at); ok("words that went take no type with them", code == 0 and "none" not in out.split("Now say")[0], out + err)
     letters = [one[0] for one in out.split("\n") if re.match(r"[a-z]  ", one)]; said = "# Plan 2 gets more\n" + "\n".join(f"{one}: Change {one} | What it means for you" for one in letters) + "\n"
     code, out, err = sh("annotate.sh", "s.png", said=said, cwd=at); page = dump(at / "s.html"); lines = re.findall(r'<path class="reached"[^>]* d="([^"]*)"', page)
-    corners = lambda d: re.findall(r"([-\d.]+) ([-\d.]+)", d); level = lambda d: len(corners(d)) <= 4 and all(a[1] == b[1] or abs(abs(float(a[0]) - float(b[0])) - abs(float(a[1]) - float(b[1]))) < 1.1 for a, b in zip(corners(d), corners(d)[1:]))
+    corners = lambda d: [one[-2:] for one in re.findall(r"(M|Q|L(?=[^LQ]*$))([-\d.]+) ([-\d.]+)", d)]; level = lambda d: len(corners(d)) <= 4 and all(a[1] == b[1] or abs(abs(float(a[0]) - float(b[0])) - abs(float(a[1]) - float(b[1]))) < 1.1 for a, b in zip(corners(d), corners(d)[1:]))
     ok("the notes are on the right and their lines run level or turn at 45 degrees", code == 0 and lines and all(map(level, lines)) and size(at / "s.png")[0] > 2400 and 'class="notes"' in page, out + err + str(lines))
 
 def paths(at, ok):

@@ -12,6 +12,11 @@ window.diffAnythingReach = (() => {
   // The corners of a line that is drawn already: M, H, V and L are all there is.
   const points = (path) => { let at = [0, 0]; return [...path.getAttribute("d").matchAll(/([MLHV])([-\d.]+)(?: ([-\d.]+))?/g)].map(([, way, a, b]) => (at = way === "H" ? [+a, at[1]] : way === "V" ? [at[0], +a] : [+a, +b])); };
 
+  // A line through these corners, each of them rounded.
+  const drawn = (corners, round = 10) => {
+    const last = corners.length - 1, near = (from, to) => { const long = Math.hypot(to[0] - from[0], to[1] - from[1]), share = Math.min(round, long / 2) / (long || 1); return [0, 1].map((n) => Math.round((from[n] + (to[n] - from[n]) * share) * 100) / 100).join(" "); };
+    return "M" + corners.map((one, n) => (n && n < last ? near(one, corners[n - 1]) + "Q" + one.join(" ") + " " + near(one, corners[n + 1]) : one.join(" "))).join("L");
+  };
   // What is painted on the piece: pictures, shapes, controls and bars, and the cards that hold other things.
   const painted = (root) => {
     const view = root.ownerDocument.defaultView, out = [], [wide, high] = [view.innerWidth, view.innerHeight];
@@ -54,7 +59,7 @@ window.diffAnythingReach = (() => {
         if (!best || cost < best.cost) best = { cost, way };
       }
       if (!best || best.cost >= 2600) continue;
-      const d = "M" + best.way.map((one) => flip(one).map((n) => Math.round(n * 2) / 2).join(" ")).join("L"), end = flip(best.way.at(-1)), whose = Object.fromEntries(["n", "side"].filter((key) => dot.dataset[key]).map((key) => ["data-" + key, dot.dataset[key]]));
+      const d = drawn(best.way.map((one) => flip(one).map((n) => Math.round(n * 2) / 2))), end = flip(best.way.at(-1)), whose = Object.fromEntries(["n", "side"].filter((key) => dot.dataset[key]).map((key) => ["data-" + key, dot.dataset[key]]));
       paths[0].remove(); svg.append(make({ class: "reached under", d: "M" + flip([best.way.at(-1)[0], down ? shown.top : shown.bottom]).join(" ") + "L" + end.join(" ") }), make({ class: "reached", d, ...whose }));
       dot.setAttribute("cx", end[0]); dot.setAttribute("cy", end[1]); dot.setAttribute("class", "reached"); dot.setAttribute("r", 3.25); dot.dataset.open = dot.dataset.reached = "true"; svg.append(dot);
     }
@@ -114,7 +119,7 @@ window.diffAnythingReach = (() => {
       const y = half(spot.y), end = item.end, one = bent.find((other) => other.item === item), corner = (far ? shown.right : shown.left) + way * START, to = half(at + grip), across = Math.min(Math.abs(to - y), Math.max(0, Math.abs(end - corner)));
       const route = one ? [[spot.x + way * 3.5, y], [corner, y], [corner + way * across, to], [end, to]] : [[spot.x + way * 3.5, y], [end, y]], whose = Object.fromEntries(["n", "side"].filter((key) => dot.dataset[key]).map((key) => ["data-" + key, dot.dataset[key]]));
       const make = (attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", "path"); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); svg.append(node); };
-      const line = (all) => "M" + all.map((point) => flip(point).join(" ")).join("L");
+      const line = (all) => drawn(all.map(flip));
       path.remove(); if (!spot.short) make({ class: "reached under", d: line([[far ? shown.right : shown.left, y], [spot.x, y]]) }); make({ class: "reached", d: line(route), ...whose });
       const [cx, cy] = flip([spot.x, y]); dot.setAttribute("cx", cx); dot.setAttribute("cy", cy); dot.setAttribute("class", "reached"); dot.setAttribute("r", 3.25); dot.dataset.reached = "true"; dot.dataset.open = String(!spot.short); svg.append(dot);
       item.move(one ? at : at + y - spot.y);

@@ -16,7 +16,7 @@ at reading size. The only thing that varies is where they go.
   annotations beside it too, in a picture up to 1,240 wide.
 - A whole page, or any other wide piece, drawn by `annotate.sh`, with up to 12 notes:
   annotations beside it too, in a picture up to 1,800 wide. Each line runs
-  level from its note to the thing, or turns once at 45 degrees where two
+  level from its note to the thing, or takes one soft 45 degree turn where two
   things are too close together. What was removed is annotated above or below the before.
 - Any other wide piece, such as a calendar or a floor plan: the pair as large as fits, with annotations in a row above
   and a row below each side, up to three in a row. A change inside something
