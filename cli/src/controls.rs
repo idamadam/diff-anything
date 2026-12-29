@@ -14,11 +14,11 @@ pub const DEFAULTS: &str = "\
 button,input[type=button],input[type=submit],input[type=reset]{border:2px outset rgb(0,0,0);border-radius:0;color:rgb(0,0,0);background-color:rgb(239,239,239)}\
 input,input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]{border:2px inset rgb(118,118,118)}\
 textarea{border:1px solid rgb(118,118,118);padding:2px;font-size:13.3333px;font-family:monospace;white-space:pre-wrap;overflow-wrap:break-word}\
-input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]{font-family:monospace;padding:0 0 0 1px;width:8.987em}\
-input[type=time]{width:7.3875em}input[type=datetime-local]{width:15.4746em}input[type=month]{width:11.237em}input[type=week]{width:10.637em}\
+input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]{font-family:monospace;padding:0 0 0 1px}\
+\
 input[type=checkbox],input[type=radio],input[type=range],input[type=file],input[type=image]{border:0;background-color:transparent}input[type=radio]{border-radius:50%}\
 input[type=range]{background-color:rgb(255,255,255);color:rgb(157,150,142);box-sizing:border-box;width:129px;height:16px;padding:0}\
-input[type=file]{width:18.9375em;padding:0;white-space:pre}\
+input[type=file]{padding:0;white-space:pre}\
 input[type=color]{box-sizing:border-box;width:50px;height:27px;padding:1px 2px;border:1px solid rgb(0,0,0);background-color:rgb(239,239,239)}\
 select{overflow-x:clip;overflow-y:clip;display:inline-block;box-sizing:border-box;align-items:center;white-space:pre;border:1px solid rgb(118,118,118);border-radius:0;color:rgb(0,0,0);background-color:rgb(239,239,239)}\
 select:is([multiple],[size]:not([size=\"0\"],[size=\"1\"])){align-items:flow-start;white-space:nowrap;border-radius:2px;background-color:rgb(255,255,255);vertical-align:text-bottom;overflow-x:hidden;overflow-y:hidden}\
@@ -203,20 +203,11 @@ fn moment(kind: &str, value: &str) -> String {
     }
 }
 
-/// How wide a field is that is `count` letters long, for each of the typefaces that come with a machine: by its average
-/// letter, and room for one wide one.
-fn letters(doc: &BaseDocument, id: NodeId, count: f64) -> (f64, f64) {
-    let (font, size) = (look(doc, id, "font-family").to_lowercase(), px(doc, id, "font-size"));
-    let first = font.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']);
-    let (own, wide): (f64, f64) = if first.contains("mono") || first.contains("courier") || matches!(first, "menlo" | "consolas") { (0.602, 0.69) } else if first == "serif" || first.starts_with("times") || first == "georgia" { (0.55, 1.3) } else { (0.578, 1.312) };
-    let mut one = own * size;
-    // At this size the fonts of a Linux machine have a width of their own.
-    if size == 16.0 && wide > 1.0 { one = (one * 2.0).round() / 2.0; }
-    (one * count, wide.min(if size >= 16.0 { 1.25 } else { 2.0 }) * size)
+/// How wide the field is by itself: so many letters of its typeface, and in one line room for a wide one at the end.
+fn letters(doc: &BaseDocument, id: NodeId, count: f64, line: bool) -> f64 {
+    let Some((one, most)) = crate::dom::wide(doc, id) else { return 0.0 };
+    (one * count + if line { most - one } else { 0.0 } - 0.01).ceil() / DENSITY as f64
 }
-
-/// To the next half of a pixel, but for a trace.
-fn up(v: f64) -> f64 { (v * 2.0 - 0.3).ceil() / 2.0 }
 
 /// The room between the edge of a box and what is in it, where its width counts that in.
 fn edges(doc: &BaseDocument, id: NodeId, ways: [&str; 2]) -> f64 {
@@ -274,21 +265,28 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
             fix.own.push_str("gap:0px;");
         };
         let snug = ours(doc, id, "field-sizing") == "content";
+        // How wide it would be by itself, for what it is in to go by where its own width is a part of that. The engine
+        // reads it from a property that means nothing here: see vendor/blitz-dom.
+        let alone = |fix: &mut Fix, wide: f64| { keep(fix, &["column-width", "columns"]); fix.own.push_str(&format!("column-width:{wide}px;")); };
         match kind(node).as_str() {
             "text" => {
                 // The engine takes a line without a height for 16 pixels.
                 if look(doc, id, "line-height") == "normal" && let Some(line) = crate::fit::line(doc, id) { keep(&mut fix, &["line-height"]); fix.own = format!("line-height:{line}px;"); }
+                let wide = letters(doc, id, number(node, "size").filter(|n| *n > 0.0).unwrap_or(20.0), true);
+                alone(&mut fix, wide);
                 if !auto { out.insert(id, fix); continue; }
-                let (wide, more) = letters(doc, id, number(node, "size").filter(|n| *n > 0.0).unwrap_or(20.0));
                 if snug {
                     if let Some(own) = node.element_data().and_then(|e| e.text_input_data()).and_then(|t| t.editor.try_layout()) { fix.own += &format!("width:{}px;", own.full_width() as f64 / DENSITY as f64 + edges(doc, id, ["left", "right"])); }
-                } else if !filled(doc, node) { fix.own += &format!("width:{}px;", up(wide + more) + edges(doc, id, ["left", "right"])); }
+                } else if !filled(doc, node) { fix.own += &format!("width:{}px;", wide + edges(doc, id, ["left", "right"])); }
             }
             "textarea" => {
                 let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().ok();
                 if snug && auto {
                     if let Some(own) = node.element_data().and_then(|e| e.text_input_data()).and_then(|t| t.editor.try_layout()) { fix.own = format!("width:{}px;", (own.full_width() as f64 + 0.5) / DENSITY as f64 + edges(doc, id, ["left", "right"])); }
-                } else if auto && !filled(doc, node) { fix.own = format!("width:{}px;", up(letters(doc, id, number(node, "cols").filter(|n| *n > 0.0).unwrap_or(20.0)).0) + 15.0 + edges(doc, id, ["left", "right"])); }
+                }
+                let wide = letters(doc, id, number(node, "cols").filter(|n| *n > 0.0).unwrap_or(20.0), false) + 15.0;
+                alone(&mut fix, wide);
+                if !snug && auto && !filled(doc, node) { fix.own += &format!("width:{}px;", wide + edges(doc, id, ["left", "right"])); }
                 if tall && let Some(line) = line.or_else(|| crate::fit::line(doc, id)) {
                     let rows = if snug { text_of(doc, id).trim_end_matches('\n').split('\n').count() as f64 } else { number(node, "rows").filter(|n| *n > 0.0).unwrap_or(2.0) };
                     fix.own.push_str(&format!("height:{}px;", rows * line + edges(doc, id, ["top", "bottom"])));
@@ -324,15 +322,22 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
             own @ ("date" | "time" | "datetime-local" | "month" | "week") => {
                 row(doc, &mut fix);
                 fix.own.push_str("align-items:center;justify-content:space-between;");
+                if auto && !filled(doc, node) {
+                    let wide = match own { "date" => 8.987, "time" => 7.3875, "datetime-local" => 15.4746, "month" => 11.237, _ => 10.637 };
+                    fix.own += &format!("width:{}px;", wide * px(doc, id, "font-size") + edges(doc, id, ["left", "right"]));
+                }
                 if tall && own == "time" { fix.own.push_str("min-height:1.5em;"); keep(&mut fix, &["min-height"]); }
                 fix.before = format!("content:{};display:block;white-space:pre;padding:1px 0px 1px 1px;letter-spacing:0.035em;", text(&moment(own, attr(node, "value").unwrap_or(""))));
                 const DAY: &str = "M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V8h16v13z";
                 const HOUR: &str = "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zM12.5 7H11v6l5.25 3.15.75-1.23-4.5-2.67z";
                 fix.after = format!("content:\"\";display:block;flex:none;width:{0}em;height:{0}em;margin:0px 2px 0px 0px;background:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='{1}'/%3E%3C/svg%3E\") center/contain no-repeat;{2}", if own == "time" { 1.2 } else { 0.95 }, if own == "time" { HOUR } else { DAY }, part(doc, id, "icon", &work.names));
             }
+            // Nothing outside it goes into it: margins do not meet across its edge, and floats stay in.
+            "fieldset" if look(doc, id, "display") == "block" => { fix.own = "display:flow-root;".into(); keep(&mut fix, &["display"]); }
             "file" => {
                 row(doc, &mut fix);
                 fix.own.push_str("align-items:baseline;");
+                if auto && !filled(doc, node) { fix.own += &format!("width:{}px;", 18.9375 * px(doc, id, "font-size") + edges(doc, id, ["left", "right"])); }
                 let off = off(doc, id);
                 let ink = if off { ("rgba(16,16,16,0.3)", "rgba(118,118,118,0.3)") } else { ("rgb(0,0,0)", "rgb(118,118,118)") };
                 fix.before = format!("content:\"{}\";display:block;flex:none;white-space:pre;color:{};border:1px solid {};border-radius:2px;background-color:rgb(239,239,239);padding:2px 7px;margin:0px 4px 0px 0px;{}", if attr(node, "multiple").is_some() { "Choose Files" } else { "Choose File" }, ink.0, ink.1, part(doc, id, "button", &work.names));
@@ -402,7 +407,9 @@ pub fn settle(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> 
         match kind(node).as_str() {
             "select" => {
                 let Some((over, under)) = node.before().and_then(|b| crate::dom::typeface(doc, b)) else { continue };
-                let line = (over + under) / DENSITY as f64;
+                // One that the page draws itself has the line that the page asks for.
+                let own = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().ok().filter(|_| look(doc, id, "appearance") == "none");
+                let line = own.unwrap_or((over + under) / DENSITY as f64);
                 out.insert(id, Fix { before: format!("line-height:{line}px;height:{line}px;"), ..Default::default() });
             }
             "fieldset" => {
@@ -620,6 +627,7 @@ pub fn dress(pages: &mut Pages, count: usize) {
             }
             for (id, css) in styles { doc.mutate().set_attribute(id, html_name("style"), &css); }
             for (id, hint, many) in hints {
+                doc.mutate().set_attribute(id, html_name("da-hint"), "");
                 if let Some(own) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()) { own.special_data = SpecialElementData::None; }
                 if many { let words = doc.mutate().create_text_node(&hint); doc.mutate().append_children(id, &[words]); } else { doc.mutate().set_attribute(id, html_name("value"), &hint); }
             }

@@ -96,6 +96,8 @@ pub(crate) struct StyleMetrics {
     pub(crate) parent: u16,
     /// The style's font size, against which `sub`/`super` of children are resolved.
     pub(crate) font_size: f32,
+    /// diff-anything: see [`VerticalAlign::slide`], with that of the spans it is in.
+    pub(crate) slide: (f32, f32),
 }
 
 /// Resolve the [`StyleMetrics`] of every style in `styles`, in table order.
@@ -151,6 +153,7 @@ pub(crate) fn resolve_style_metrics<B: Brush>(
             metrics.parent = parent_index as u16;
             let parent = &out[parent_index];
             let align = style.vertical_align;
+            metrics.slide = (parent.slide.0 + align.slide.0, parent.slide.1 + align.slide.1);
             if align.is_line_relative() {
                 metrics.baseline_offset = 0.;
                 metrics.exact_baseline_offset = 0.;
@@ -242,6 +245,7 @@ impl StyleMetrics {
             x_height: if quantize { x_height.round() } else { x_height },
             over: box_metrics.over,
             under: box_metrics.under,
+            slide: (0., 0.),
             baseline_offset: 0.,
             exact_baseline_offset: 0.,
             aligned_subtree_root: 0,

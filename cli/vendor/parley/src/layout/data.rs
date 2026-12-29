@@ -140,6 +140,7 @@ impl LineData {
         self.metrics.baseline
             - self.aligned_subtree_offset(offsets, metrics.aligned_subtree_root)
             - metrics.baseline_offset
+            + metrics.slide.1
     }
 }
 

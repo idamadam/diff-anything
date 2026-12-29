@@ -98,3 +98,7 @@ incremental = true
 parley = { path = "vendor/parley" }
 # 0.20.0 with a choice of one thread or all of them: Vello leaves filters out where it draws on several.
 anyrender_vello_cpu = { path = "vendor/anyrender_vello_cpu" }
+# 0.3.0-beta.8 with changes marked "diff-anything" in its layout: see README.md.
+blitz-dom = { path = "vendor/blitz-dom" }
+taffy = { path = "vendor/taffy" }
+parley_web = { path = "vendor/parley_web" }

@@ -188,6 +188,9 @@ pub struct VerticalAlign {
     pub alignment: AlignmentBaseline,
     /// The `baseline-shift` component.
     pub shift: BaselineShift,
+    /// diff-anything: how far a span that is `position: relative` is moved, to the right and down. Nothing else moves
+    /// with it but what is in it.
+    pub slide: (f32, f32),
 }
 
 impl VerticalAlign {
@@ -211,7 +214,7 @@ impl VerticalAlign {
 
     /// Combine an `alignment-baseline` with a `baseline-shift`.
     pub const fn new(alignment: AlignmentBaseline, shift: BaselineShift) -> Self {
-        Self { alignment, shift }
+        Self { alignment, shift, slide: (0., 0.) }
     }
 
     /// `vertical-align: <length>`: raise the baseline of the box by `length` (in layout units)
@@ -228,6 +231,7 @@ impl VerticalAlign {
 
     pub(crate) fn nearly_eq(self, other: Self) -> bool {
         self.alignment == other.alignment
+            && self.slide == other.slide
             && match (self.shift, other.shift) {
                 (BaselineShift::Length(a), BaselineShift::Length(b)) => nearly_eq(a, b),
                 (a, b) => a == b,
@@ -235,12 +239,13 @@ impl VerticalAlign {
     }
 
     pub(crate) fn scale(self, scale: f32) -> Self {
+        let this = Self { slide: (self.slide.0 * scale, self.slide.1 * scale), ..self };
         match self.shift {
             BaselineShift::Length(value) => Self {
                 shift: BaselineShift::Length(value * scale),
-                ..self
+                ..this
             },
-            _ => self,
+            _ => this,
         }
     }
 }

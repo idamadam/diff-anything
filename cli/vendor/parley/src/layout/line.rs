@@ -79,6 +79,18 @@ impl<'a, B: Brush> Line<'a, B> {
         }
     }
 
+    /// diff-anything: where the span box of a style stands: its baseline, and how far up and down from there its typeface
+    /// goes.
+    pub fn span_box(&self, style_index: u16) -> Option<(f32, f32, f32)> {
+        let own = self.layout.data.style_metrics.get(usize::from(style_index))?;
+        Some((self.style_baseline(style_index), own.ascent, own.descent))
+    }
+
+    /// diff-anything: how far the span of a style, or the one that an inline box is in, is moved to the right and down.
+    pub fn slide(&self, style_index: u16) -> (f32, f32) {
+        self.layout.data.style_metrics.get(usize::from(style_index)).map_or((0., 0.), |m| m.slide)
+    }
+
     /// Block-axis coordinate of the top edge of the layout's inline box `index`.
     pub(crate) fn inline_box_top(&self, index: usize) -> f32 {
         let layout_box = &self.layout.data.inline_boxes[index];
@@ -339,9 +351,10 @@ impl<'a, B: Brush> GlyphRunIter<'a, B> {
     /// The layout's inline box `box_index`, positioned at `offset` along the line.
     fn positioned_inline_box(&self, box_index: usize, offset: f32) -> PositionedLayoutItem<'a, B> {
         let inline_box = &self.line.layout.data.inline_boxes[box_index].inline_box;
+        let slide = self.line.slide(self.line.layout.data.inline_boxes[box_index].parent_style_index);
         PositionedLayoutItem::InlineBox(PositionedInlineBox {
-            x: offset + self.line.data.metrics.inline_min_coord + self.line.data.metrics.offset,
-            y: self.line.inline_box_top(box_index),
+            x: offset + self.line.data.metrics.inline_min_coord + self.line.data.metrics.offset + slide.0,
+            y: self.line.inline_box_top(box_index) + slide.1,
             width: inline_box.width,
             height: inline_box.height,
             baseline: inline_box.baseline,
@@ -453,7 +466,8 @@ impl<'a, B: Brush> Iterator for GlyphRunIter<'a, B> {
                     shaped_clusters: glyph_run_clusters.into(),
                     offset: offset
                         + self.line.data.metrics.inline_min_coord
-                        + self.line.data.metrics.offset,
+                        + self.line.data.metrics.offset
+                        + self.line.slide(style_index).0,
                     baseline: self.line.style_baseline(style_index),
                     advance,
                 }));

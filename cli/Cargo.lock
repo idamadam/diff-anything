@@ -156,8 +156,6 @@ checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a719aaa395e5aeaee64bab0203490092c027ae0e9e5f174dfde85743340383d0"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1539,8 +1537,6 @@ dependencies = [
 [[package]]
 name = "parley_web"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "879bb2a4c83120391190f50daf0a466a2ab4b3eaad99d82e6f62d0eb478d6bb4"
 dependencies = [
  "icu_casemap",
  "icu_locale_core",
@@ -2443,8 +2439,6 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53d148f24fdaab91dc43a46c92c0f7e5723ed36d5a6b1f3c7bda93203420a574"
 dependencies = [
  "serde",
  "slotmap",

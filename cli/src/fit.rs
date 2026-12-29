@@ -13,6 +13,7 @@ const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
 pub const DEFAULTS: &str = "li{text-align:inherit}table[align=center i]{margin-inline:auto}input,select,textarea{color:#000}rt{line-height:normal}\
+input,select,textarea,button{font-weight:400;font-style:normal;font-variant:normal}input,select,textarea{text-align:start}\
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
@@ -317,6 +318,7 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
             share(doc, node, &mut out);
         }
+        tabled(doc, node, &mut out);
         clamp(doc, node, &mut out);
     }
     let mut counts = HashMap::new();
@@ -327,6 +329,17 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
     }
     for (id, fix) in counts { add(&mut out, id, fix); }
     out
+}
+
+/// What is shown as a table and has no rows or cells in it, but words or boxes: they are in one cell that nobody wrote.
+fn tabled(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let shown = look(doc, node.id, "display");
+    if !matches!(shown.as_str(), "table" | "inline-table") || tag(node) == "table" || node.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_element()) && look(doc, *c, "display").starts_with("table")) { return }
+    if node.children.iter().all(|c| doc.get_node(*c).is_none_or(|n| !n.is_element() && crate::dom::text_of(doc, *c).trim().is_empty())) { return }
+    let mut fix = Fix { own: if shown == "table" { "display:flow-root;".into() } else { "display:inline-block;".into() }, ..Default::default() };
+    keep(doc, node.id, &mut fix, &["display"]);
+    if shown == "table" && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) == "Auto") { fix.own.push_str("width:fit-content;"); }
+    add(out, node.id, fix);
 }
 
 /// A box that shows so many lines and no more, and one with a shape of its own and a greatest or least height, which
@@ -852,10 +865,12 @@ pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, F
         let Some(node) = doc.get_node(id) else { continue };
         if !matches!(look(doc, id, "display").as_str(), "table" | "inline-table") { continue }
         if look(doc, id, "table-layout") == "fixed" && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) != "Auto") { continue }
+        let wide_set = node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) != "Auto");
+        let parent = node.parent;
         let (cells, cols) = cells_of(doc, id);
         if cells.is_empty() { continue }
         let mut deep = 0;
-        let mut at = node.parent;
+        let mut at = parent;
         while let Some(up) = at {
             deep += work.tables.contains_key(&up) as usize;
             at = doc.get_node(up).and_then(|n| n.parent);
@@ -917,7 +932,7 @@ pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, F
         let rest = columns.iter().filter(|c| c.part == 0.0).map(|c| c.most).sum::<f64>();
         if rest > 0.0 && left < 100.0 { most = most.max(if left > 0.0 { rest * 100.0 / left } else { 1e6 }); }
         let round_it = crate::boxes::narrowest(doc, id);
-        let whole = Room { least: (least + gaps).max(round_it), most: (most + gaps).max(round_it), set: said(doc, id, "width") != (None, None), part: 0.0 };
+        let whole = Room { least: (least + gaps).max(round_it), most: (most + gaps).max(round_it), set: wide_set, part: 0.0 };
         work.tables.insert(id, Table { deep, cells: found, columns, round, between, whole });
     }
 }

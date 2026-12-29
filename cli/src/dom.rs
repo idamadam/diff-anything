@@ -1113,13 +1113,25 @@ pub fn typeface(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
 
 /// The same for an element with no words in it, from the font it would use.
 pub fn face(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
-    let layout = doc.get_node(id)?.element_data()?.text_input_data()?.editor.try_layout()?;
+    let field = doc.get_node(id)?.element_data()?.text_input_data()?;
+    let layout = field.editor.try_layout().filter(|l| l.lines().next().is_some_and(|l| l.runs().next().is_some())).or(field.letter.as_ref())?;
     let line = layout.lines().next()?;
     if let Some(run) = line.runs().next() {
         return Some((run.font_metrics().ascent.round() as f64, run.font_metrics().descent.round() as f64));
     }
     let own = line.metrics();
     Some(((own.baseline - own.block_min_coord) as f64, (own.block_max_coord - own.baseline) as f64))
+}
+
+/// How wide the letters of a field's typeface are on average, and the widest there could be, in dots, as Chromium has them.
+pub fn wide(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
+    use skrifa::{MetadataProvider, instance::{LocationRef, Size}};
+    let field = doc.get_node(id)?.element_data()?.text_input_data()?;
+    let run = field.letter.as_ref()?.lines().next()?.runs().next().map(|r| (r.font().clone(), r.font_size()))?;
+    let own = skrifa::FontRef::from_index(run.0.data.as_ref(), run.0.index).ok()?.metrics(Size::new(run.1), LocationRef::default());
+    let bounds = own.bounds?;
+    let average = own.average_width? as f64;
+    Some((average.max(average.round()), ((bounds.x_max - bounds.x_min) as f64).round()))
 }
 
 /// How far down the page the last line of words in an element stands, or the first.
@@ -1232,6 +1244,11 @@ pub fn text_root(doc: &BaseDocument, id: NodeId) -> Option<&Node> {
     None
 }
 
+/// Whether something stands for the padding of an element that flows. See `fit::pad`.
+fn is_room(doc: &BaseDocument, made: NodeId) -> bool {
+    doc.get_node(made).is_some_and(|n| n.parent.and_then(|up| doc.get_node(up)).is_some_and(|up| up.before() == Some(made) || up.after() == Some(made))) && value_of(doc, made, "font-size") == "0px"
+}
+
 /// One box a line round the words that are wanted: as wide as they are, as tall as their typeface.
 fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<usize>) -> bool) -> Vec<Rect> {
     let Some((x, y, scale)) = text_origin(doc, root) else { return vec![] };
@@ -1241,6 +1258,8 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
         let metrics = line.metrics();
         let mut found: Option<Rect> = None;
         let end = line.text_range().end;
+        // The room at the end of an element that a space of its own comes after.
+        let mut room = 0.0;
         // Where each part of the line stands, as some are raised or lowered, and how tall its typeface is. That is the one
         // it asks for first, also where a sign comes from another.
         let stands: HashMap<u16, (f32, f32, f32)> = line.items().filter_map(|item| match item {
@@ -1255,12 +1274,16 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
                 if !wanted(range.start..range.end) || cluster.is_hard_line_break() {
                     continue;
                 }
+                if text.text.get(range.start..range.end) == Some("\u{a0}") && is_room(doc, cluster.style().brush.id) {
+                    room += cluster.advance();
+                    continue;
+                }
                 // A space at the end of a line that wrapped takes no room.
                 if text.text.get(range.start..end).is_some_and(|rest| rest.chars().all(|c| c == ' ')) && text.offset_map.is_collapsible_space(range.start, ' ') {
                     continue;
                 }
                 let Some(left) = cluster.visual_offset() else { continue };
-                let (left, wide) = (left as f64, cluster.advance() as f64);
+                let (left, wide) = ((left - room + line.slide(cluster.style_index()).0) as f64, cluster.advance() as f64);
                 let own = Rect::new(left, (stand - over) as f64, left + wide, (stand + under) as f64);
                 found = Some(found.map_or(own, |all| all.union(own)));
             }
@@ -1279,41 +1302,82 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
     out
 }
 
+/// Whether there is nothing in an element that flows but white space and others like it.
+fn empty(doc: &BaseDocument, id: NodeId) -> bool {
+    doc.get_node(id).is_some_and(|n| if n.is_element() { n.is_non_atomic_inline() && n.before().is_none() && n.after().is_none() && &*n.element_data().map_or("", |e| &e.name.local) != "br" && n.children.iter().all(|c| empty(doc, *c)) } else { !n.is_text_node() || text_of(doc, id).trim().is_empty() })
+}
+
+/// Where an element with nothing in it stands among the words, or the end of a line: a box as tall as its typeface.
+fn speck(doc: &BaseDocument, id: NodeId) -> Option<Rect> {
+    let node = doc.get_node(id)?;
+    if node.before().is_some() || node.after().is_some() || !node.is_non_atomic_inline() { return None }
+    // With nothing in it but others like it, it stands where the first of them does.
+    let mut hold = id;
+    while let Some(next) = doc.get_node(hold)?.children.iter().copied().find(|c| doc.get_node(*c).is_some_and(|n| n.is_element())) { hold = next; }
+    if hold != id && !empty(doc, id) { return None }
+    if hold == id && !node.children.is_empty() { return None }
+    let root = node.inline_root_ancestor()?;
+    let text = root.element_data()?.inline_layout_data.as_ref()?;
+    let at = text.offset_map.layout_range(hold.as_u64())?.start;
+    let (x, y, scale) = text_origin(doc, root)?;
+    let bare = Rect::new(x, y, x, y);
+    if text.text.is_empty() { return Some(bare) }
+    let style = text.layout.styles().iter().position(|s| s.brush.id == id)? as u16;
+    let line = text.layout.lines().find(|l| l.text_range().contains(&at)).or_else(|| text.layout.lines().last())?;
+    let (stand, over, under) = line.span_box(style)?;
+    let words: Vec<_> = line.runs().flat_map(|r| r.visual_clusters().collect::<Vec<_>>()).filter(|c| !c.is_hard_line_break()).collect();
+    let end = || words.iter().rfind(|c| text.text.get(c.text_range()) != Some(" ")).and_then(|c| Some((c.visual_offset()? + c.advance()) as f64)).unwrap_or(line.metrics().offset as f64);
+    let left = words.iter().find(|c| c.text_range().start >= at).and_then(|c| c.visual_offset()).map_or_else(end, |v| v as f64);
+    Some(Rect::new(x + left / scale, y + (stand - over.round()) as f64 / scale, x + left / scale, y + (stand + under.round()) as f64 / scale))
+}
+
 /// The boxes of an element that flows with the words, such as a <span> or an <a>: one a line, with its padding and border.
 fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
+    if let Some(own) = speck(doc, id) { return Some(vec![own]) }
     let whole: Vec<_> = doc.inline_fragment_rects(id)?.collect();
     let mut texts = vec![];
     let mut stack = vec![id];
     while let Some(at) = stack.pop() {
         let node = doc.get_node(at)?;
         // What is lifted out of the line, such as the small words of a <ruby>, is no part of it.
-        if at != id && node.is_element() && matches!(value_of(doc, at, "position").as_str(), "absolute" | "fixed") { continue; }
+        if at != id && node.is_element() && (!node.is_non_atomic_inline() || matches!(value_of(doc, at, "position").as_str(), "absolute" | "fixed") || value_of(doc, at, "float") != "none") { continue; }
         if node.is_text_node() {
             texts.push(at.as_u64());
         }
         stack.extend(node.children.iter().copied());
     }
-    let first = texts.iter().find_map(|t| text_root(doc, NodeId::from_u64(*t)))?;
+    let first = texts.iter().find_map(|t| text_root(doc, NodeId::from_u64(*t))).or_else(|| doc.get_node(id)?.inline_root_ancestor())?;
     let text = first.element_data()?.inline_layout_data.as_ref()?;
     let ranges: Vec<_> = texts.iter().filter_map(|t| text.offset_map.layout_range(*t)).collect();
     let words = run_boxes(doc, first, |r| ranges.iter().any(|own| r.start < own.end && r.end > own.start));
-    if words.is_empty() {
+    let style = text.layout.styles().iter().position(|s| s.brush.id == id).map(|at| at as u16);
+    if words.is_empty() && style.is_none() {
         return Some(whole.iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect());
     }
     let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
     let (up, down) = (px("padding-top") + px("border-top-width"), px("padding-bottom") + px("border-bottom-width"));
     // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
-    let origin = text_origin(doc, first).zip(typeface(doc, id));
+    let origin = text_origin(doc, first).zip(style);
     let bare = whole.iter().filter(|r| r.width > 0.0 && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
-        let ((_, top, scale), (over, under)) = origin?;
-        let line = text.layout.lines().map(|l| *l.metrics()).find(|m| { let mid = r.y + r.height / 2.0; top + m.block_min_coord as f64 / scale <= mid && top + m.block_max_coord as f64 / scale > mid })?;
-        let at = top + line.baseline as f64 / scale;
+        let ((_, top, scale), style) = origin?;
+        let line = text.layout.lines().find(|l| { let (m, mid) = (l.metrics(), r.y + r.height / 2.0); top + m.block_min_coord as f64 / scale <= mid && top + m.block_max_coord as f64 / scale > mid })?;
+        let (at, over, under) = line.span_box(style).map(|(at, over, under)| (top + at as f64 / scale, over.round() as f64, under.round() as f64))?;
         Some(Rect::new(r.x, at - over / scale - up, r.x + r.width, at + under / scale + down))
     }).collect::<Vec<_>>();
     // Across, the engine's own fragment has the padding and any picture in it; up and down it has the whole line.
     Some(words.iter().map(|w| {
-        let line = whole.iter().find(|r| w.y0 < r.y + r.height && w.y1 > r.y);
-        let (x0, x1) = line.map_or((w.x0, w.x1), |r| (w.x0.min(r.x), w.x1.max(r.x + r.width)));
+        // Lines that are closer than their letters are tall overlap, so the nearest of them.
+        let line = whole.iter().filter(|r| w.y0 < r.y + r.height && w.y1 > r.y).min_by(|a, b| { let off = |r: &blitz_dom::BoundingRect| (r.y * 2.0 + r.height - w.y0 - w.y1).abs(); off(a).total_cmp(&off(b)) });
+        // But for the space at its end where it wrapped, which takes no room.
+        let spare = text_origin(doc, first).and_then(|(_, top, scale)| {
+            let mid = (w.y0 + w.y1) / 2.0;
+            let line = text.layout.lines().find(|l| top + l.metrics().block_min_coord as f64 / scale <= mid && top + l.metrics().block_max_coord as f64 / scale > mid)?;
+            let last = line.runs().last()?.visual_clusters().last()?;
+            let range = last.text_range();
+            let mine = ranges.iter().any(|own| range.start < own.end && range.end > own.start);
+            (mine && text.text.get(range.start..range.end) == Some(" ") && text.offset_map.is_collapsible_space(range.start, ' ')).then_some(last.advance() as f64 / scale)
+        }).unwrap_or(0.0);
+        let (x0, x1) = line.map_or((w.x0, w.x1), |r| (w.x0.min(r.x), w.x1.max(r.x + r.width - spare)));
         Rect::new(x0, w.y0 - up, x1, w.y1 + down)
     }).chain(bare).collect())
 }
