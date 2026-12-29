@@ -1000,6 +1000,7 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
 }
 
 pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
+    if !crate::guest::any() { return true; }
     let mut at = Some(id);
     for _ in 0..10_000 {
         let Some(one) = at else { return true };

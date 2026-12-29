@@ -225,6 +225,9 @@ thread_local!(static WATCH: RefCell<Arc<Mutex<Watch>>> = RefCell::default());
 fn watch<R>(act: impl FnOnce(&mut Watch) -> R) -> R {
     WATCH.with(|own| act(&mut own.borrow().lock().unwrap_or_else(|broken| broken.into_inner())))
 }
+thread_local!(static ANY: Cell<bool> = const { Cell::new(false) });
+/// Whether a page's own script has been at anything here. Most have none, and then less has to be looked at.
+pub fn any() -> bool { ANY.get() }
 /// Says something on stderr, once however many pages it is true of.
 pub fn say(words: String) {
     if watch(|w| w.said.insert(words.clone())) { eprintln!("{words}"); }
@@ -358,6 +361,7 @@ impl Guests {
         let mut own = Guest { page, name: name.into(), began: now, next: Cell::new(f64::INFINITY), done: Cell::new(false), spent: Cell::default(), all, had, written, print: Cell::new(print), hold, unheard, step: None, context, runtime };
         if watch(|w| w.never.contains(&print)) { return Err(String::new()); }
         watch(|w| w.ran.insert(print));
+        ANY.set(true);
         let step = own.held(pages, || own.context.with(|c| -> Result<_, String> {
             let failed = |e: rquickjs::CaughtError| e.to_string();
             let offered = script::offer(&c, pages).map_err(|e| e.to_string())?;

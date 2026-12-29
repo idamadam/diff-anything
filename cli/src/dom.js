@@ -429,7 +429,7 @@
   if ($.run) return { $, G, SVG, HTML, open, wrap, bring, flatten, query, rects, around, reflect, flag, link, inOrder, sheetOf, computed, KINDS, shared, fill, kebab,
     Event, EventTarget, Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, Range, Control, ClassList, DOMRect, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLButtonElement, HTMLIFrameElement, HTMLImageElement, HTMLCanvasElement, HTMLDetailsElement, HTMLMediaElement };
   open(0, null, null);
-  // The page's own scripts, in order. The two things compared are text in it, and theirs are never run.
+  // The page's own scripts, in order. The two things compared are text in it: theirs are run by guest.js.
   G.$scripts = () => G.document.querySelectorAll("script").filter((one) => /^(|text\/javascript|module|application\/javascript)$/.test(one.getAttribute("type") || "")).map((one) => one.textContent);
   G.$loaded = () => { for (const frame of G.document.querySelectorAll("iframe[srcdoc]")) arrived(frame); G.document.dispatchEvent(new Event("DOMContentLoaded")); G.dispatchEvent(new Event("load")); };
 })($);
