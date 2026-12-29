@@ -69,7 +69,7 @@ at reading size. The only thing that varies is where they go.
 | Teal underlined words, on the after side | Words added. Every word underlined means it was rewritten, or the thing it is on is new |
 | Bold name with grey lines under it, beside the picture | What changed on that thing: one line per property, old → new, or "Added", "Removed", "Moved…" |
 | Dot beside a thing, inside the picture, and a thin line to an annotation | That thing is what the annotation is about |
-| Dot just outside the picture and a thin line to an annotation | Where that thing is: level with the dot (or straight below or above it, on a wide piece). The line could not reach it without crossing something |
+| Dot just outside the picture and a thin line to an annotation | Where that thing is: level with the dot (or straight below or above it, on a wide piece). The line could not reach it without crossing something. On a picture with your notes a line goes on to the thing, between the words, unless several words are in the way |
 | "All 3 labels", "Both hints", "5 places in …" | Several things changed the same way. The line goes to one of them |
 | A name, a colon and values inside another annotation | A change to something inside that thing, joined to it for room |
 | Purple in a close-up | The space that changed. The left half is before, the right half is after |

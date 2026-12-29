@@ -585,7 +585,7 @@ window.diffAnythingWords = (() => {
   :root[data-dark] { --check: #462100; --check-paper: #ffa057; }
   .note-box[data-check] .note-title::before { content: "?"; display: inline-block; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; background: var(--check); color: var(--check-paper); font: 700 11.5px/16px var(--sans); text-align: center; vertical-align: top; margin-top: 1.5px; }`;
   const REACHED = `
-  path.reached { stroke: var(--dot) !important; } circle.reached { stroke: var(--paper); stroke-width: 1.5px; }`;
+  path.reached { stroke: var(--dot) !important; } path.reached.under { stroke: var(--paper) !important; stroke-width: 3.5px; opacity: .55; } circle.reached { stroke: var(--paper); stroke-width: 1.5px; }`;
   // Opened again as it was listed, with nothing said yet, it stays as it is.
   if (state && (state.said || text.trim())) listen();
   style(ROOM + (heard ? CHECKS + REACHED : ""));

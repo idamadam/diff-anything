@@ -76,6 +76,14 @@ def drawn(at, ok):
     ok("no count beside somebody's own words", "change" not in dump(at / "diff.html", "figcaption"))
     dom = dump(at / "diff.html"); ok("a check is marked, on its note alone", len(re.findall(r'<div class="note-box[^>]*data-check="true"', dom)) == 1 and not re.search(r'<(path|circle)[^>]*data-check', dom))
 
+def lines(at, ok):
+    """A line that is shut in by cards on every side still gets to its thing."""
+    card = lambda n, price: f"<div class=c><h3>Plan number {n}</h3><p>What you get with plan {n}</p><b>{price}</b><p>Every month, for everyone</p></div>"
+    page = lambda price: "<style>body{margin:0;padding:20px;font:15px sans-serif}main{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.c{border:1px solid #bbb;background:#eee;padding:12px}</style><main>" + "".join(card(n, price if n == 6 else f"${n}0") for n in range(1, 13)) + "</main>"
+    (at / "c1.html").write_text(page("$60")); (at / "c2.html").write_text(page("$75"))
+    sh("list.sh", "c1.html", "c2.html", "--width", 1100, "--png", "c.png", cwd=at); code, out, err = sh("annotate.sh", "c.png", said="# Plan 6 costs more\na?: Price up | Was it meant to go up?\n", cwd=at)
+    dots = re.findall(r"<circle[^>]*data-side[^>]*>", dump(at / "c.html")); ok("a line in among cards reaches its thing", code == 0 and dots and all('data-reached="true"' in dot for dot in dots), out + err + str(dots))
+
 def paths(at, ok):
     folder = at / "it's a % folder"; folder.mkdir(); pair(folder, "subtle")
     code, out, err = sh("list.sh", "before.html", "after.html", "--width", 380, "--png", "a b.png", cwd=folder); ok("a path with spaces", code == 0 and LIST in out, out + err)
@@ -114,7 +122,7 @@ def run(group):
     return said
 
 if __name__ == "__main__":
-    groups = [one for one in (listing, words, drawn, paths, screens) if only in one.__name__]
+    groups = [one for one in (listing, words, drawn, lines, paths, screens) if only in one.__name__]
     with ThreadPoolExecutor(3) as pool: said = [one for some in pool.map(run, groups) for one in some]
     for name, fine, why in said: print(("  ok    " if fine else "  FAIL  ") + name + ("" if fine else "\n" + str(why)[:1500]))
     good = sum(fine for _, fine, _ in said); print(f"{good} of {len(said)}"); sys.exit(good != len(said))

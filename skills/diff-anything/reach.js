@@ -1,7 +1,7 @@
 // On a picture somebody wrote on, a line that stopped at the picture's edge, because something was in its way, goes on
 // to the thing it is about and ends there in the dot. It goes round words, pictures, bars
-// and cards where there is a way round, and stays at the edge
-// when there is none: it never crosses what is on the piece.
+// and cards where there is a way round. Where there is none it goes straight in, over cards and pictures, between
+// the words, and stays at the edge only when it would go over several of them.
 window.diffAnythingReach = (() => {
   const DOTS = 9, STEP = 7, NEAR = 7, BESIDE = 5, ASIDE = 1, EDGE = 8, BENDS = 60, SECOND = 8, ROUND = 140, MARGIN = 30, STRIP = 24, FAR = 1e300;
   // How much of a line lies in a box. Asked for thousands of times for one line, so it makes nothing on the way.
@@ -147,11 +147,46 @@ window.diffAnythingReach = (() => {
     return out;
   };
 
+  // A line with no way round goes straight in from the edge, over cards and pictures, in the lane that meets the fewest words.
+  // It turns outside the piece, where there is room. Sideways is the same with x and y the other way round.
+  function lane(svg, short, words) {
+    words = words.map(plain);
+    const make = (attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", "path"); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); return node; };
+    const all = () => [...svg.querySelectorAll("path:not(.under)")].flatMap((path) => { const at = points(path); return at.slice(1).map((to, n) => Object.assign([at[n], to], { path })); });
+    for (const { dot, paths, box: its, shown: whole } of short) {
+      if (dot.dataset.reached || paths.length !== 1) continue;
+      const at = [+dot.getAttribute("cx"), +dot.getAttribute("cy")], route = points(paths[0]), piece = plain(whole), upright = at[1] < piece.top || at[1] > piece.bottom;
+      const flip = ([x, y]) => (upright ? [x, y] : [y, x]), turned = (one) => (upright ? one : { left: one.top, right: one.bottom, top: one.left, bottom: one.right, solid: one.solid });
+      const box = turned(plain(its)), shown = turned(piece), [x0, y0] = flip(at), down = y0 < shown.top, ends = route.map(flip), from = Math.hypot(ends[0][0] - x0, ends[0][1] - y0) > Math.hypot(ends.at(-1)[0] - x0, ends.at(-1)[1] - y0) ? ends[0] : ends.at(-1);
+      const inner = words.map(turned), others = all().filter((line) => line.path !== paths[0]).map((line) => [flip(line[0]), flip(line[1])]);
+      let best = null; const wide = box.right - box.left;
+      // Onto its near edge, or down beside it to the middle.
+      const lanes = [3.5, 5, 6.5, 8].flatMap((by) => [[box.left - by, true], [box.right + by, true]]).filter(([x]) => x > shown.left + 4 && x < shown.right - 4); for (let x = box.left + Math.min(3, wide / 2); x <= box.right - Math.min(3, wide / 2) + 0.01; x += 1) lanes.push([x, false]);
+      for (const [x, beside] of lanes) {
+        const end = [x, beside ? (box.top + box.bottom) / 2 : down ? box.top - BESIDE : box.bottom + BESIDE], edge = down ? shown.top - EDGE : shown.bottom + EDGE, slant = Math.abs(x - from[0]), room = Math.abs(edge - from[1]) - 6; if (room < 4) break;
+        // Down from the note, across at a slant if there is height for it, and in.
+        const lean = Math.min(slant, room), start = edge - (down ? 1 : -1) * (lean + 4), way = slant < 0.5 ? [from, end] : [from, [from[0], start], [x, start + (down ? 1 : -1) * lean], end];
+        const met = inner.filter((word) => (down ? word.top < end[1] - 1 && word.bottom > shown.top : word.bottom > end[1] + 1 && word.top < shown.bottom));
+        let cost = (beside ? 30 : 0) + slant * 0.4 + Math.abs(x - (box.left + box.right) / 2) * 0.1;
+        for (const word of met) if (!word.solid && x > word.left - 1 && x < word.right + 1) cost += 200 + Math.min(12, x - word.left + 1, word.right + 1 - x) * 70;
+        // The dot itself keeps off other words, or it would seem to be about them.
+        if (inner.some((word) => !word.solid && !meets(word, box) && meets(word, { left: x - 5, right: x + 5, top: end[1] - 5, bottom: end[1] + 5 }))) cost += 350;
+        for (const word of met) if (word.solid && word.bottom - word.top > 8 && (Math.abs(x - word.left) < 3 || Math.abs(x - word.right) < 3)) cost += word.bottom - word.top > 40 ? 150 : 25;
+        for (const line of others) for (let n = 1; n < way.length; n += 1) { if (crosses([way[n - 1], way[n]], line)) cost += 5000; if (off(line[1], [way[n - 1], way[n]]) < NEAR || off(line[0], [way[n - 1], way[n]]) < NEAR || off(way[n], line) < NEAR) cost += 300; }
+        if (!best || cost < best.cost) best = { cost, way };
+      }
+      if (!best || best.cost >= 2600) continue;
+      const d = "M" + best.way.map((one) => flip(one).map((n) => Math.round(n * 2) / 2).join(" ")).join("L"), end = flip(best.way.at(-1)), whose = Object.fromEntries(["n", "side"].filter((key) => dot.dataset[key]).map((key) => ["data-" + key, dot.dataset[key]]));
+      paths[0].remove(); svg.append(make({ class: "reached under", d: "M" + flip([best.way.at(-1)[0], down ? shown.top : shown.bottom]).join(" ") + "L" + end.join(" ") }), make({ class: "reached", d, ...whose }));
+      dot.setAttribute("cx", end[0]); dot.setAttribute("cy", end[1]); dot.setAttribute("class", "reached"); dot.setAttribute("r", 3.25); dot.dataset.open = dot.dataset.reached = "true"; svg.append(dot);
+    }
+  }
+
   // The compare page: its lines are in the board, and what is in the way is in the two frames.
   function board(board, changes, frames, scale) {
     const svg = board.querySelector(".leaders"), origin = board.getBoundingClientRect(), all = [...svg.querySelectorAll("path")], by = new Map(changes.map((change) => [String(change.n), change]));
     const move = (box, x = -origin.left, y = -origin.top, size = 1) => ({ left: x + box.left * size, top: y + box.top * size, right: x + box.right * size, bottom: y + box.bottom * size });
-    const textIn = (root, skip) => { const inner = root.ownerDocument, walker = inner.createTreeWalker(root, 4), out = []; for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!node.data.trim() || node.parentElement.closest(skip)) continue; const range = inner.createRange(); range.selectNodeContents(node); out.push(...[...range.getClientRects()].filter((one) => one.width > 1)); } return out; };
+    const textIn = (root, skip, apart) => { const inner = root.ownerDocument, walker = inner.createTreeWalker(root, 4), out = []; for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!node.data.trim() || node.parentElement.closest(skip)) continue; const range = inner.createRange(); if (apart) { for (const { index, 0: { length } } of node.data.matchAll(/[^\s\u00a0]+/g)) { range.setStart(node, index); range.setEnd(node, index + length); out.push(...range.getClientRects()); } continue; } range.selectNodeContents(node); out.push(...[...range.getClientRects()].filter((one) => one.width > 1)); } return out; };
     const outside = [...board.querySelectorAll("figcaption, .note-box")].flatMap((node) => textIn(node, "script").map((box) => move(box)));
     for (const side of ["before", "after"]) {
       const frame = frames[side], shown = move(frame.parentElement.getBoundingClientRect()), at = frame.getBoundingClientRect(), place = (box) => move(box, at.left - origin.left, at.top - origin.top, scale), inner = frame.contentWindow.document;
@@ -173,7 +208,10 @@ window.diffAnythingReach = (() => {
         short.push({ dot, box, shown, paths: [...paths] });
       }
       if (!short.length) continue;
-      draw(svg, short, [...outside, ...textIn(inner.body, "#critter-change-islands, script, style").map(place).map((box) => wider(box, 1)), ...painted(inner.body).map((rect) => ({ ...wider(place(rect), 1), solid: true }))], washes.filter((node) => node.dataset.container !== "true").map((node) => place(node.getBoundingClientRect())), (getComputedStyle(frame).backgroundColor.match(/[\d.]+/g) || []).slice(0, 3).map(Number));
+      const way = [[...outside, ...textIn(inner.body, "#critter-change-islands, script, style").map(place).map((box) => wider(box, 1)), ...painted(inner.body).map((rect) => ({ ...wider(place(rect), 1), solid: true }))], washes.filter((node) => node.dataset.container !== "true").map((node) => place(node.getBoundingClientRect())), (getComputedStyle(frame).backgroundColor.match(/[\d.]+/g) || []).slice(0, 3).map(Number)];
+      draw(svg, short, ...way);
+      // Between two words of a sentence there is room for a line, so here each word is its own box.
+      if (short.some(({ dot }) => !dot.dataset.reached)) lane(svg, short, [...textIn(inner.body, "#critter-change-islands, script, style", true).map(place), ...way[0].filter((word) => word.solid)]);
     }
   }
   return { draw, board };
