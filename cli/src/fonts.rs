@@ -94,6 +94,16 @@ pub fn context(html: &str) -> FontContext {
     fonts
 }
 
+/// Whether a typeface is one of the machine's, and not one that a page brought along.
+pub fn is_installed(fonts: &mut FontContext, font: &parley::FontData) -> bool {
+    use skrifa::{MetadataProvider, string::StringId};
+    let Ok(face) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else { return false };
+    [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME].into_iter().filter_map(|id| face.localized_strings(id).english_or_first()).any(|name| {
+        let Some(family) = fonts.collection.family_by_name(&name.to_string()) else { return false };
+        family.fonts().iter().any(|own| own.load(Some(&mut fonts.source_cache)).is_some_and(|data| data.id() == font.data.id()))
+    })
+}
+
 /// The font names a page could ask for: what follows the word "font" up to the end of a declaration, and the common ones.
 fn names(html: &str) -> Vec<String> {
     let html = html.replace("&quot;", "\"").replace("&#39;", "'").replace("&#34;", "\"");

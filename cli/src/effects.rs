@@ -31,22 +31,22 @@ pub fn restyle(doc: &mut BaseDocument, id: NodeId, act: impl FnOnce(&mut Compute
 pub type Thin = std::collections::HashSet<(u64, u32, u32, u32, usize)>;
 
 /// Sets every text where a browser does, and finds what has to be made bold. A browser on Linux rounds how far the letters
-/// go up and down to whole dots, and takes one from above for below where what is below was rounded down.
-pub fn set_right(doc: &mut BaseDocument, thin: &mut Thin) {
+/// go up and down to whole dots, and takes one from above for below where what is below was rounded down. That is, with the machine's own typefaces.
+pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thin: &mut Thin) {
     use skrifa::MetadataProvider;
     // Whether a typeface is a bold one, or can be made one by itself.
-    let mut bold = std::collections::HashMap::new();
+    let (mut theirs, mut bold) = (std::collections::HashMap::new(), std::collections::HashMap::new());
     let all: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some())).map(|(id, _)| id).collect();
     for id in all {
         let Some(node) = doc.get_node(id) else { continue };
         let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
         let small = matches!(crate::controls::tag(node), "rt" | "rp");
-        let mut highest: Option<(f32, f32)> = None;
+        let mut highest: Option<(f32, f32, parley::FontData)> = None;
         for (nth, line) in text.layout.lines().enumerate() {
             for item in line.items() {
                 let parley::PositionedLayoutItem::GlyphRun(run) = item else { continue };
                 let own = run.run();
-                if nth == 0 && highest.is_none_or(|(up, _)| own.font_metrics().ascent > up) { highest = Some((own.font_metrics().ascent, own.font_metrics().descent)); }
+                if nth == 0 && highest.as_ref().is_none_or(|(up, ..)| own.font_metrics().ascent > *up) { highest = Some((own.font_metrics().ascent, own.font_metrics().descent, own.font().clone())); }
                 let font = own.font();
                 let heavy = doc.get_node(run.style().brush.id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_weight.value() >= 600.0)).unwrap_or(false);
                 if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && let Some(first) = run.positioned_glyphs().next() {
@@ -54,7 +54,8 @@ pub fn set_right(doc: &mut BaseDocument, thin: &mut Thin) {
                 }
             }
         }
-        if cfg!(target_os = "linux") && let Some((_, down)) = highest && !small && down.round() < down
+        if cfg!(target_os = "linux") && let Some((_, down, font)) = highest && !small && down.round() < down
+            && *theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, &font))
             && let Some(text) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.inline_layout_data.as_mut()) { text.block_offset -= 1.0 / SCALE as f32; }
     }
 }

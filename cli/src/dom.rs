@@ -56,6 +56,7 @@ struct Place {
 pub mod effects;
 
 pub struct Pages {
+    fonts: blitz_dom::FontContext,
     main: HtmlDocument,
     frames: Vec<Place>,
     dirty: bool,
@@ -97,12 +98,12 @@ impl Pages {
                 base_url: Some("file:///".into()),
                 net_provider: Some(net),
                 html_parser_provider: Some(Arc::new(crate::fonts::Provider(fonts.clone()))),
-                font_ctx: Some(fonts),
+                font_ctx: Some(fonts.clone()),
                 ua_stylesheets: crate::fonts::sheets(),
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
+        Self { fonts, main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -787,7 +788,7 @@ impl Pages {
         let mut changed = false;
         for page in 0..=self.frames.len() { changed |= self.with(page, effects::prepare) == Some(true); }
         let mut thin = Default::default();
-        for page in 0..=self.frames.len() { self.with(page, |doc| effects::set_right(doc, &mut thin)); }
+        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| effects::set_right(doc, &mut fonts, &mut thin)); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
