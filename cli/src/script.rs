@@ -94,11 +94,20 @@ fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>> {
     give!("size", |p, at: usize| p.size(at));
     give!("style", |p, at: usize, id: f64, name: String, pseudo: String| p.style(at, node(id), &name, &pseudo));
     give!("frame", |p, at: usize, id: f64| p.frame(at, node(id)));
-    give!("picture", |p, at: usize, id: f64| { p.settle(); ask(&mut p, at, |d| d.get_node(node(id)).and_then(|n| n.element_data()).and_then(|e| match e.image_data()? {
-        blitz_dom::node::ImageData::Raster(r) => Some(vec![r.width as f64, r.height as f64]),
-        blitz_dom::node::ImageData::Svg(s) => { let (w, h) = s.intrinsic_size(); Some(vec![w as f64, h as f64]) }
-        _ => None,
-    }).unwrap_or_else(|| vec![0.0, 0.0])) });
+    give!("picture", |p, at: usize, id: f64| ask(&mut p, at, |d| {
+        // One that is not on the page has not been opened: put it there for as long as that takes.
+        let id = node(id);
+        let loose = d.get_node(id).is_some_and(|n| n.parent.is_none());
+        if loose && let Some(root) = d.try_root_element().map(|r| r.id) { d.mutate().append_children(root, &[id]); }
+        d.handle_messages();
+        let size = d.get_node(id).and_then(|n| n.element_data()).and_then(|e| match e.image_data()? {
+            blitz_dom::node::ImageData::Raster(r) => Some(vec![r.width as f64, r.height as f64]),
+            blitz_dom::node::ImageData::Svg(s) => { let (w, h) = s.intrinsic_size(); Some(vec![w as f64, h as f64]) }
+            _ => None,
+        });
+        if loose { d.mutate().remove_node(id); }
+        size.unwrap_or_else(|| vec![0.0, 0.0])
+    }));
     give!("media", |p, at: usize, media: String| { let _ = at; p.width > 0 && !media.contains("dark") && !media.contains("reduce") && !media.contains("print") });
     give!("declarations", |p, own: String| ask(&mut p, 0, |d| d.style_attr_serialize(&own)));
     give!("declared", |p, own: String, name: String| ask(&mut p, 0, |d| d.style_attr_get_property(&own, &name)));

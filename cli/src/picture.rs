@@ -1,0 +1,48 @@
+//! Pictures in and out: what a browser does to one before anybody sees its dots, and writing one down.
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader};
+
+/// The same picture the right way up and in the colours of the web. A photo says which way up it is, and a Mac writes
+/// the colours of its own screen into a screenshot. One that says neither comes back as it is.
+pub fn plain(bytes: Vec<u8>) -> Vec<u8> {
+    turned(&bytes).unwrap_or(bytes)
+}
+
+fn turned(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let way = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let colours = decoder.icc_profile().ok().flatten().and_then(|p| moxcms::ColorProfile::new_from_slice(&p).ok()).filter(|p| !is_web(p));
+    if way == Orientation::NoTransforms && colours.is_none() { return None; }
+    let mut picture = DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(way);
+    let mut dots = picture.into_rgba8();
+    if let Some(from) = colours {
+        let layout = moxcms::Layout::Rgba;
+        let change = from.create_transform_8bit(layout, &moxcms::ColorProfile::new_srgb(), layout, Default::default()).ok()?;
+        let mut out = vec![0; dots.as_raw().len()];
+        change.transform(dots.as_raw(), &mut out).ok()?;
+        dots = image::RgbaImage::from_raw(dots.width(), dots.height(), out)?;
+    }
+    let mut out = vec![];
+    write(&mut out, dots.width(), dots.height(), dots.as_raw()).ok()?;
+    Some(out)
+}
+
+/// Whether these are the web's own colours already, by what they do to a few.
+fn is_web(profile: &moxcms::ColorProfile) -> bool {
+    let layout = moxcms::Layout::Rgb;
+    let some: Vec<u8> = (0..=8).flat_map(|n| { let v = (n * 31) as u8; [v, v, v, v, 0, 0, 0, v, 0, 0, 0, v] }).collect();
+    let mut out = vec![0; some.len()];
+    profile.create_transform_8bit(layout, &moxcms::ColorProfile::new_srgb(), layout, Default::default()).ok()
+        .is_some_and(|t| t.transform(&some, &mut out).is_ok() && some.iter().zip(&out).all(|(a, b)| a.abs_diff(*b) <= 2))
+}
+
+pub fn write(to: impl std::io::Write, width: u32, height: u32, pixels: &[u8]) -> Result<(), png::EncodingError> {
+    let mut out = png::Encoder::new(to, width, height);
+    out.set_color(png::ColorType::Rgba);
+    out.set_depth(png::BitDepth::Eight);
+    out.set_compression(png::Compression::Fast);
+    let mut out = out.write_header()?;
+    out.write_image_data(pixels)?;
+    out.finish()
+}

@@ -1,0 +1,71 @@
+//! Opens a finished page, waits for it, and takes its data and its picture: ../skills/diff-anything/scripts/screenshot.sh.
+use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
+
+use crate::{dom, picture, script};
+
+/// What a page may load: what is written in it, and nothing else. Local files are put in before it gets here.
+struct Inside;
+impl NetProvider for Inside {
+    fn fetch(&self, _page: usize, request: Request, handler: Box<dyn NetHandler>) {
+        let url = request.url.to_string();
+        let read = data_url::DataUrl::process(&url).ok().and_then(|d| d.decode_to_vec().ok());
+        match read {
+            Some((bytes, _)) => handler.bytes(url, Bytes::from(picture::plain(bytes))),
+            None => handler.error(url, "not loaded".into()),
+        }
+    }
+}
+
+pub fn save(path: &str, (width, height, pixels): (u32, u32, Vec<u8>)) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("The picture could not be saved to {path}: {e}"))?;
+    picture::write(std::io::BufWriter::new(file), width, height, &pixels).map_err(|e| format!("The picture could not be saved to {path}: {e}"))
+}
+
+/// The page once its script is done, and what it found.
+fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u32, u32)), String> {
+    let page = script::Page::open(dom::Pages::new(html, std::sync::Arc::new(Inside), width, height))?;
+    let read = |name: &str| page.ask(&format!("document.documentElement.getAttribute('data-diff-anything{name}')"));
+    let result = page.ask("(document.getElementById('diff-anything-result') || {}).textContent || null")?.unwrap_or_default();
+    match read("")?.as_deref() {
+        Some("ready") => {}
+        Some("failed") => return Err(format!("The page could not compare: {result}")),
+        Some("empty") => return Err("The page's two slots are still empty: put the before and the after HTML in them first.".into()),
+        _ => return Err("The page did not finish comparing.".into()),
+    }
+    if let Some(missing) = read("-missing")?.filter(|m| !m.is_empty()) {
+        return Err(format!("The notes file names changes that are not in this comparison: {missing}. Read the numbers from a --json run of these same two files."));
+    }
+    let size = read("-page")?.unwrap_or_default();
+    let size = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or("The page did not say how big it is.")?;
+    Ok((page, result, size))
+}
+
+/// Where everything on the page is, to tell whether a window of another size moves anything.
+const PLACES: &str = "[...document.querySelectorAll('body, body *')].map((node) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
+
+/// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
+pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> {
+    let (mut page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
+    if let Some(path) = png {
+        // The picture is taken in a window as big as the page. Where that changes the layout, the page is drawn again in it.
+        let before = page.ask(PLACES)?;
+        page.pages.borrow_mut().resize(w, h);
+        if page.ask(PLACES)? != before { page = read(html, w, h)?.0; }
+        let picture = page.pages.borrow_mut().picture(w, h);
+        save(path, picture)?;
+    }
+    Ok(result)
+}
+
+/// The width in a finished page's own settings.
+pub fn width_of(html: &str) -> u32 {
+    html.split_once("id=\"diff-anything-settings\"").and_then(|(_, r)| r.split_once("\"width\":")).and_then(|(_, r)| r.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(640)
+}
+
+/// The data as the page wrote it, with where the page and the picture went.
+pub fn told(result: &str, page: &str, png: Option<&str>) -> String {
+    let path = |path: &str| crate::inline::whole(path.as_ref()).to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    let open = result.trim_end().strip_suffix('}').unwrap_or(result);
+    let picture = png.map(|p| format!("  ,\"picture\": \"{}\"\n", path(p))).unwrap_or_default();
+    format!("{open}\n{picture}  ,\"engine\": \"diff-anything\"\n  ,\"pageFile\": \"{}\"\n}}", path(page))
+}

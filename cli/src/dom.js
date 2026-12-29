@@ -234,7 +234,7 @@
   class HTMLLinkElement extends HTMLAnchorElement { get sheet() { return sheetOf(this); } }
   class HTMLStyleElement extends HTMLElement { get sheet() { return sheetOf(this); } }
   class HTMLImageElement extends HTMLElement {
-    get src() { return link(this.getAttribute("src"), this.$page.url); } set src(value) { this.setAttribute("src", value); later(() => this.dispatchEvent(new Event("load")), 0, []); }
+    get src() { return link(this.getAttribute("src"), this.$page.url); } set src(value) { this.setAttribute("src", value); later(() => this.dispatchEvent(new Event(this.naturalWidth ? "load" : "error")), 0, []); }
     get currentSrc() { return this.src; } get complete() { return true; }
     get $size() { return $.picture(this.$page.at, this.$id); } get naturalWidth() { return this.$size[0]; } get naturalHeight() { return this.$size[1]; }
     get width() { return this.offsetWidth; } get height() { return this.offsetHeight; } decode() { return Promise.resolve(); }
@@ -291,8 +291,20 @@
     page.url = "about:srcdoc"; page.window.location.href = "about:srcdoc";
     page.document.readyState = "complete"; page.window.dispatchEvent(new Event("load")); frame.dispatchEvent(new Event("load"));
   };
+  // The layout puts style sheets in the order their elements were made. One put in before others that are older counts
+  // before them, so those are made again.
+  const inOrder = (node) => {
+    const all = node.ownerDocument.querySelectorAll("style, link"), at = all.findIndex((one) => node.contains(one)); if (at < 0) return;
+    let last = all[at].$id;
+    for (const one of all.slice(at + 1)) {
+      if (one.$id > last) { last = one.$id; continue; }
+      const { $page: page, $id: old } = one, up = one.parentNode; $.insert(page.at, up.$id, (one.$id = $.clone(page.at, old)), old); $.remove(page.at, old);
+      page.nodes.delete(old); page.nodes.set(one.$id, one); last = one.$id;
+    }
+  };
   const arrived = (node) => {
     if (node.nodeType !== 1 || !node.isConnected) return;
+    inOrder(node);
     for (const frame of [...(node.localName === "iframe" ? [node] : []), ...node.querySelectorAll("iframe")]) if (frame.$waiting || (frame.$waiting === undefined && frame.hasAttribute("srcdoc"))) { frame.$waiting = false; later(() => { if (frame.isConnected) load(frame); }, 0, []); }
   };
 
@@ -391,6 +403,7 @@
     CSS: { supports: (...given) => (given.length > 1 ? $.supports(given[0], String(given[1])) : true), escape: (value) => String(value).replace(/[^\w-]|^(?=\d)/g, (c) => "\\" + (c || "3")) },
     DOMMatrix: class { constructor(value) { const n = Array.isArray(value) ? value : (/matrix(3d)?\(([^)]*)\)/.exec(value || "") || ["", "", "1,0,0,1,0,0"])[2].split(",").map(Number), six = n.length === 16 ? [n[0], n[1], n[4], n[5], n[12], n[13]] : n; [this.a, this.b, this.c, this.d, this.e, this.f] = six; Object.assign(this, { m11: this.a, m12: this.b, m21: this.c, m22: this.d, m41: this.e, m42: this.f }); } get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; } },
     setTimeout: (act, wait, ...args) => later(act, wait, args), clearTimeout: cancel, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: (act) => later(() => act(now), 16, []), cancelAnimationFrame: cancel, queueMicrotask: (act) => Promise.resolve().then(act),
+    Image: function (width, height) { const image = G.document.createElement("img"); if (width !== undefined) image.setAttribute("width", width); if (height !== undefined) image.setAttribute("height", height); return image; },
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} } };
   const fill = (page, view) => {
     Object.assign(view, shared, { document: page.document, location: { href: page.url, search: "", hash: "", protocol: "file:" }, navigator: { userAgent: "diff-anything", language: "en" }, devicePixelRatio: 2, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0,
