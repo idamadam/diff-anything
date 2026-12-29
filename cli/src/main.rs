@@ -12,16 +12,19 @@ mod guest;
 mod inline;
 mod ink;
 mod letters;
+mod marks;
 mod pages;
 mod picture;
 mod pictures;
 mod rank;
 mod reader;
+mod reads;
 mod ruby;
 mod script;
 mod shadow;
 mod shot;
 mod strips;
+mod times;
 mod tiles;
 mod turns;
 mod words;
@@ -366,6 +369,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Deep pages are walked by recursion, in the layout and in the script.
     let work = std::thread::Builder::new().stack_size(256 << 20).spawn(move || run(&args)).expect("a thread").join().expect("an answer");
+    times::say();
     match work {
         Ok(out) => { use std::io::Write; let _ = std::io::stdout().write_all(out.as_bytes()); }
         Err(failure) => { eprintln!("{}", failure.says); std::process::exit(failure.code) }

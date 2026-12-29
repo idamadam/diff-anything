@@ -252,7 +252,10 @@ pub fn watched<R: Send + 'static>(act: impl Fn() -> R + Send + Sync + 'static) -
         let ((tell, told), (own, theirs)) = (mpsc::channel(), (act.clone(), state.clone()));
         std::thread::Builder::new().stack_size(256 << 20).spawn(move || {
             WATCH.with(|watch| *watch.borrow_mut() = theirs);
-            let _ = tell.send(own());
+            let done = own();
+            #[cfg(feature = "times")]
+            crate::times::done();
+            let _ = tell.send(done);
         }).map_err(|e| e.to_string())?;
         loop {
             match told.recv_timeout(Duration::from_millis(500)) {
@@ -522,6 +525,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
         if x.is_finite() && y.is_finite() && p.may_write(at, node(id), false) {
             p.settle();
             if !p.placed(at, node(id)) { return; }
+            p.moved(at);
             p.with(at, |d| if d.get_node(node(id)).is_some_and(|n| n.has_boxes()) { d.scroll_to(node(id), x, y, blitz_dom::ScrollBehavior::Instant) });
         }
     });

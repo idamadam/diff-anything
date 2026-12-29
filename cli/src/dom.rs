@@ -81,6 +81,12 @@ pub struct Pages {
     pub height: u32,
     /// Whether anything on the page may move by itself.
     pub moves: bool,
+    /// Tells script what it may still go by.
+    pub marks: crate::marks::Marks,
+    /// Which document each frame held when it was last laid out, and how big it was.
+    shown: Vec<(usize, (f32, f32))>,
+    /// How each element's words are shown, for as long as the page is as it is.
+    pub read: crate::reads::Known,
 }
 
 pub fn html_name(name: &str) -> QualName {
@@ -90,7 +96,10 @@ pub fn html_name(name: &str) -> QualName {
 impl Pages {
     pub fn new(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32) -> Self {
         fit::allow();
+        let look = crate::times::span("fonts");
         let fonts = crate::fonts::context(html);
+        drop(look);
+        let _span = crate::times::span("read the html");
         let main = HtmlDocument::from_html(
             html,
             DocumentConfig {
@@ -103,14 +112,14 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { fonts, main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
+        Self { fonts, main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes"), marks: Default::default(), shown: vec![], read: Default::default() }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
         self.width = width;
         self.height = height;
         self.main.set_viewport(viewport(width, height));
-        self.dirty = true;
+        self.touched(0);
     }
 
     /// The handle for the document inside an iframe.
@@ -143,11 +152,28 @@ impl Pages {
         down(&mut self.main, &chain, act)
     }
 
+    /// The layout is worked out again when next asked for.
+    fn redo(&mut self) { self.dirty = true; self.marks.due(true); }
+    /// The same, for something on this page that script can see.
+    fn touched(&mut self, page: usize) { self.redo(); self.moved(page); }
+    pub fn moved(&mut self, page: usize) { self.marks.moved(page); self.read.forget(page); }
+
+    /// A frame's page is another one where it was given other words or another size.
+    fn compare(&mut self) {
+        for page in 1..=self.frames.len() {
+            let now = self.with(page, |doc| (doc.id(), doc.viewport().logical_size())).unwrap_or_default();
+            if self.shown.get(page - 1) == Some(&now) { continue; }
+            if self.shown.len() < page { self.shown.resize(page, Default::default()); }
+            self.shown[page - 1] = now;
+            self.moved(page);
+        }
+    }
+
     /// Something was changed: the layout is worked out again when next asked for.
     pub fn change<R>(&mut self, page: usize, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
         self.unfold(page);
-        self.dirty = true;
+        self.touched(page);
         if let Some(own) = self.fits.get_mut(&page) {
             own.stale = true;
         }
@@ -158,7 +184,7 @@ impl Pages {
     pub fn change_in<R>(&mut self, page: usize, id: NodeId, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
         self.unfold(page);
-        self.dirty = true;
+        self.touched(page);
         self.fits.entry(page).or_default().touched.push(id);
         self.with(page, act)
     }
@@ -177,7 +203,7 @@ impl Pages {
         let mut own = self.folds.remove(&page).unwrap_or_default();
         self.with(page, |doc| own.unfold(doc));
         self.fits.entry(page).or_default().stale = true;
-        self.dirty = true;
+        self.redo();
     }
 
     /// Puts what is in shadow roots on the page.
@@ -185,7 +211,7 @@ impl Pages {
         if self.folds.get(&page).is_some_and(|own| own.any()) { return }
         let mut own = crate::shadow::Folds::default();
         let mut first = true;
-        while self.with(page, |doc| own.fold(doc, first)) == Some(true) { self.main.resolve_at_frame_time(); first = false; }
+        while self.with(page, |doc| own.fold(doc, first)) == Some(true) { self.lay(); first = false; }
         if own.any() { self.fits.entry(page).or_default().stale = true; self.folds.insert(page, own); }
     }
 
@@ -203,10 +229,14 @@ impl Pages {
         self.with(page, |doc| placed(doc, id)).unwrap_or(false)
     }
 
+    fn lay(&mut self) { let _span = crate::times::span("layout: engine"); self.main.resolve_at_frame_time() }
+
     pub fn settle(&mut self) {
         if self.dirty {
+            let _span = crate::times::span("layout: ours");
+            crate::times::laid();
             for page in 0..=self.frames.len() { self.with(page, crate::shadow::quiet); }
-            self.main.resolve_at_frame_time();
+            self.lay();
             // A frame takes its size from its element, and what it holds can only be laid out after that.
             for page in 0..=self.frames.len() {
                 self.fold(page);
@@ -214,6 +244,8 @@ impl Pages {
             }
             for page in 0..=self.frames.len() { self.with(page, fit::even); }
             self.dirty = false;
+            self.marks.due(false);
+            self.compare();
         }
     }
 
@@ -221,7 +253,9 @@ impl Pages {
     pub fn pass(&mut self, time: std::time::Duration) {
         let from = self.main.time_origin().since_origin();
         self.main.set_frame_time(blitz_traits::time::Timestamp::from_duration(from + time));
-        self.dirty = true;
+        self.marks.all_moved();
+        self.read.clear();
+        self.redo();
         for own in self.fits.values_mut() { own.stale = true; }
     }
 
@@ -230,17 +264,17 @@ impl Pages {
         let (moved, fresh) = self.with(page, |doc| own.moved(doc)).unwrap_or_default();
         if moved {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
-                self.main.resolve_at_frame_time();
+                self.lay();
             }
             const LAST: usize = 9;
             // A container may be in another, and what is asked of it may make it bigger or smaller.
             for _ in 0..if own.containers.asked() && own.work.within.is_none() { 8 } else { 0 } {
                 let more = self.with(page, |doc| { let all = own.containers.answer(doc, &own.fixes); let any = !all.is_empty(); own.put(doc, all); any });
                 if more != Some(true) { break }
-                self.main.resolve_at_frame_time();
+                self.lay();
             }
             let all = own.work.within.is_none();
-            if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
+            if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.lay(); }
             if all { self.strip(page, &mut own, crate::strips::lay); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
             for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
@@ -252,14 +286,14 @@ impl Pages {
                         any
                     });
                     if changed == Some(true) {
-                        self.main.resolve_at_frame_time();
+                        self.lay();
                     }
                     // A table in a table is as wide as the room it gets there.
                     if if step == LAST { own.work.boxes.done() } else { own.work.shared() } { break }
                 }
                 if step == 6 {
                     let subs = self.with(page, |doc| crate::grids::subs(doc)).unwrap_or_default();
-                    if !subs.is_empty() { crate::grids::line_up(subs, &mut own, &mut |act| { self.with(page, |doc| act(doc)); self.main.resolve_at_frame_time(); }); }
+                    if !subs.is_empty() { crate::grids::line_up(subs, &mut own, &mut |act| { self.with(page, |doc| act(doc)); self.lay(); }); }
                 }
                 if step == 8 { self.with(page, fit::even); }
                 if step == 5 {
@@ -268,7 +302,7 @@ impl Pages {
             }
             // The engine takes it that lines beside a float stay as they are where only what is above them grew.
             if all && self.with(page, |doc| { let any = crate::letters::any(doc); if any { doc.set_incremental_layout(false); } any }) == Some(true) {
-                self.main.resolve_at_frame_time();
+                self.lay();
                 self.with(page, |doc| doc.set_incremental_layout(true));
             }
             if all && !own.folds.is_empty() { self.strip(page, &mut own, crate::strips::cut); }
@@ -277,7 +311,7 @@ impl Pages {
     }
 
     fn strip(&mut self, page: usize, own: &mut Fits, act: fn(&BaseDocument, &mut crate::strips::Folds) -> HashMap<NodeId, Fix>) {
-        if self.with(page, |doc| { let all = act(doc, &mut own.folds); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
+        if self.with(page, |doc| { let all = act(doc, &mut own.folds); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.lay(); }
     }
 
     /// The columns on a page that words are split between.
@@ -379,7 +413,7 @@ todo.push((id, vec![("style", own, style)], mark));
             }
         }
         if wrote {
-            self.dirty = true;
+            self.redo();
             self.settle();
             self.turn();
         }
@@ -404,7 +438,7 @@ todo.push((id, vec![("style", own, style)], mark));
             self.undressed.entry((*page, *id)).or_default().push(("transform", own.flatten()));
         }
         if !all.is_empty() {
-            self.dirty = true;
+            self.redo();
             self.settle();
         }
     }
@@ -690,7 +724,7 @@ todo.push((id, vec![("style", own, style)], mark));
                 !write.is_empty()
             }).unwrap_or(false);
         }
-        if wrote { self.dirty = true; self.settle(); }
+        if wrote { self.redo(); self.settle(); }
     }
 
     fn flatten(&mut self) {
@@ -765,6 +799,7 @@ todo.push((id, vec![("style", own, style)], mark));
     /// Draws the page as it stands. `width` and `height` are in the page's pixels.
     pub fn picture(&mut self, width: u32, height: u32) -> (u32, u32, Vec<u8>) {
         use anyrender::{ImageRenderer, PaintScene};
+        let _span = crate::times::span("picture: get ready");
         self.resize(width, height);
         self.ink();
         self.dress();
@@ -773,11 +808,11 @@ todo.push((id, vec![("style", own, style)], mark));
         crate::boxes::dress(self, self.frames.len());
         crate::tiles::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
-        self.dirty = true;
+        self.redo();
         self.settle();
         // A picture that a style sheet asked for just now is there once it is looked for.
         for page in 0..=self.frames.len() { self.with(page, |doc| doc.handle_messages()); }
-        self.dirty = true;
+        self.redo();
         self.settle();
         for (page, id, own) in std::mem::take(&mut self.laid) { self.with(page, |doc| doc.set_custom_widget(id, own)); }
         for (page, id, own) in kept { self.with(page, |doc| effects::restyle(doc, id, |s| {
@@ -797,9 +832,14 @@ todo.push((id, vec![("style", own, style)], mark));
         let ground = Rect::new(0.0, 0.0, w as f64, h as f64);
         let mut all = anyrender::Scene::new();
         all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
+        let scene = crate::times::span("picture: scene");
         crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
         if !thin.is_empty() { effects::embolden(&mut all, &thin); }
+        drop(scene);
+        let letters = crate::times::span("picture: letters");
         crate::picture::like_chrome(&mut all);
+        drop(letters);
+        let _dots = crate::times::span("picture: dots");
         effects::thin_out(&mut all);
         effects::shine(&mut all, Rect::new(0.0, 0.0, w as f64, h as f64));
         if changed { all = effects::finish(all, w, h); }

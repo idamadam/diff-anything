@@ -49,6 +49,10 @@ fontique = { version = "0.14", default-features = false, features = ["fontconfig
 fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6", features = ["dlopen"] }
 libloading = "0.8"
 
+[features]
+# Says where the time goes: see src/times.rs.
+times = []
+
 [profile.release]
 strip = true
 lto = true

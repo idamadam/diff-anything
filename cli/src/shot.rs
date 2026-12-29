@@ -21,6 +21,7 @@ impl NetProvider for Inside {
 
 pub fn save(path: &str, (width, height, pixels): (u32, u32, Vec<u8>)) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("The picture could not be saved to {path}: {e}"))?;
+    let _span = crate::times::span("write the png");
     picture::write(std::io::BufWriter::new(file), width, height, &pixels).map_err(|e| format!("The picture could not be saved to {path}: {e}"))
 }
 
@@ -46,8 +47,9 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
 }
 
 /// Where everything on the page is, to tell whether a window of another size moves anything. The body itself is always as
-/// wide as the window.
-const PLACES: &str = "[...document.querySelectorAll('body *')].map((node) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
+/// wide as the window. So is the line of words under the picture, and that is seen in nothing but where its words are:
+/// they start at the left, and one that breaks elsewhere is taller.
+const PLACES: &str = "[...document.querySelectorAll('body *')].map((node) => { const box = node.getBoundingClientRect(), line = node.localName === 'p' && !node.children.length; return [box.left, box.top, line ? 0 : box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
 
 /// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
 pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> { look(html, width, png, None).map(|found| found.0) }
@@ -60,12 +62,19 @@ pub fn look(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Re
 
 fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
     let (mut page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
+    let asking = crate::times::span("script: words");
     let answer = asks.map(|asks| page.ask(asks)).transpose()?.flatten().unwrap_or_default();
+    drop(asking);
     if let Some(path) = png {
+        let places = crate::times::span("places");
         // The picture is taken in a window as big as the page. Where that changes the layout, the page is drawn again in it.
         let before = page.ask(PLACES)?;
         page.pages.borrow_mut().resize(w, h);
-        if page.ask(PLACES)? != before { page = read(html, w, h)?.0; }
+        let after = page.ask(PLACES)?;
+        #[cfg(feature = "times")]
+        if after != before { let (a, b) = (before.clone().unwrap_or_default(), after.clone().unwrap_or_default()); let all: Vec<_> = a.split(';').zip(b.split(';')).enumerate().filter(|(_, (a, b))| a != b).collect(); eprintln!("moved: {} of {}, {:?}, window {width} -> {w}x{h}", all.len(), a.split(';').count(), &all[..all.len().min(5)]); }
+        if after != before { page = read(html, w, h)?.0; }
+        drop(places);
         let picture = page.pages.borrow_mut().picture(w, h);
         save(path, picture)?;
     }

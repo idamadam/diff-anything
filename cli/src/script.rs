@@ -29,7 +29,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     macro_rules! give {
         ($name:literal, |$p:ident $(, $arg:ident : $kind:ty)*| $body:expr) => {{
             let shared = pages.clone();
-            out.set($name, Function::new(c.clone(), move |$($arg: $kind),*| { #[allow(unused_mut)] let mut $p = shared.borrow_mut(); if false $(|| !$arg.own(&mut $p))* { return Default::default(); } $(let $arg = $arg.plain();)* $body })?)?;
+            out.set($name, Function::new(c.clone(), move |$($arg: $kind),*| { let _span = crate::times::span(concat!("$.", $name)); #[allow(unused_mut)] let mut $p = shared.borrow_mut(); if false $(|| !$arg.own(&mut $p))* { return Default::default(); } $(let $arg = $arg.plain();)* $body })?)?;
         }};
     }
     fn ask<R: Default>(p: &mut Pages, at: usize, act: impl FnOnce(&mut BaseDocument) -> R) -> R {
@@ -138,6 +138,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     }));
     give!("boxes", |p, at: At, id: Id| p.boxes(at, node(id)));
     give!("textBoxes", |p, at: At, id: Id, from: usize, to: usize| p.text_boxes(at, node(id), from, to));
+    give!("reads", |p, at: At, id: Id| p.reads(at, node(id)));
     give!("metrics", |p, at: At, id: Id| p.metrics(at, node(id)));
     give!("size", |p, at: At| p.size(at));
     give!("style", |p, at: At, id: Id, name: String, pseudo: String| p.style(at, node(id), &name, &pseudo));
@@ -166,6 +167,10 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     give!("ruleValue", |p, at: At, id: Id, path: Vec<usize>, name: String| ask(&mut p, at, |d| d.stylesheet_rule_style_get_property(node(id), &path, &name).map(|v| v.0).unwrap_or_default()));
     give!("colour", |p, value: String| ask(&mut p, 0, |d| colour(d, &value)));
     give!("join", |p, base: String, link: String| { let _ = &p; blitz_traits::net::Url::parse(&base).and_then(|b| b.join(&link)).or_else(|_| blitz_traits::net::Url::parse(&link)).map(|u| u.to_string()).unwrap_or(link) });
+    // Not for a compared page's own script, which is asked of too, by the page around it.
+    if pages.borrow().held.is_none() { out.set("marks", pages.borrow().marks.shared(c)?)?; }
+    let laid = pages.clone();
+    out.set("settle", Function::new(c.clone(), move || laid.borrow_mut().settle())?)?;
     let shared = pages.clone();
     // Every dot of a picture on a ground of one colour: red, green, blue and alpha, row by row.
     out.set("dots", Function::new(c.clone(), move |c: Ctx<'js>, at: usize, id: f64, ground: Vec<f64>| -> rquickjs::Result<TypedArray<'js, u8>> {
@@ -226,6 +231,9 @@ impl Page {
         runtime.set_gc_threshold(256 << 20);
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let own = Self { pages, guests: Rc::default(), context, runtime, fault: Rc::default() };
+        #[cfg(feature = "times")]
+        crate::times::watch(&own.runtime, &own.context);
+        let ready = crate::times::span("script: read");
         own.context.with(|c| -> Result<(), String> {
             let offered = offer(&c, &own.pages).map_err(|e| e.to_string())?;
             // What is written in the page in a frame runs in an engine of its own: see guest.rs.
@@ -249,6 +257,8 @@ impl Page {
             }
             c.eval::<(), _>("$loaded()").catch(&c).map_err(|e| failed(&c, "load", e))
         })?;
+        drop(ready);
+        let _span = crate::times::span("script: run");
         own.run()?;
         Ok(own)
     }

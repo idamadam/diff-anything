@@ -9,6 +9,18 @@
   const camel = once((name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
   const text = (value) => (value === null ? "null" : String(value));
 
+  // ---- what is known already: see marks.rs. Of the pages in frames only, as the page itself is changed all the time ----
+  const marks = $.run ? null : $.marks, NONE = Symbol();
+  // What was asked of a node since its page was last another one.
+  const known = (node) => {
+    const at = node.$page.mark; if (!at) return null;
+    const now = marks[at]; let own = node.$known;
+    if (own === undefined || own.now !== now) own = node.$known = { now, up: NONE, kids: null, inner: null, text: null, attributes: null, found: null, box: null, boxes: null, metrics: null, styles: null, reads: null };
+    return own;
+  };
+  // The same for what goes by the layout.
+  const laid = (node) => { if (!node.$page.mark) return null; if (marks[0]) $.settle(); return known(node); };
+
   // ---- time: nothing here takes real time, so the clock jumps to whatever is due next ----
   let now = 0, order = 0, due = [];
   const later = (act, wait, args) => { const id = ++order; due.push({ id, at: now + Math.max(0, Number(wait) || 0), act: () => act(...args) }); return id; };
@@ -38,13 +50,14 @@
   class Event { constructor(type, init) { Object.assign(this, init); this.type = type; } preventDefault() {} stopPropagation() {} }
 
   class DOMRect {
-    constructor(x = 0, y = 0, width = 0, height = 0) { Object.assign(this, { x, y, width, height }); }
-    get left() { return Math.min(this.x, this.x + this.width); } get right() { return Math.max(this.x, this.x + this.width); }
-    get top() { return Math.min(this.y, this.y + this.height); } get bottom() { return Math.max(this.y, this.y + this.height); }
+    constructor(x = 0, y = 0, width = 0, height = 0) { this.x = x; this.y = y; this.width = width; this.height = height; }
+    get left() { return this.width < 0 ? this.x + this.width : this.x; } get right() { return this.width < 0 ? this.x : this.x + this.width; }
+    get top() { return this.height < 0 ? this.y + this.height : this.y; } get bottom() { return this.height < 0 ? this.y : this.y + this.height; }
     toJSON() { const { x, y, width, height, left, right, top, bottom } = this; return { x, y, width, height, left, right, top, bottom }; }
   }
   const rects = (flat) => { const out = []; for (let at = 0; at < flat.length; at += 4) out.push(new DOMRect(flat[at], flat[at + 1], flat[at + 2], flat[at + 3])); return out; };
   const around = (all) => {
+    if (all.length === 1) { const { left, top, right, bottom } = all[0]; return new DOMRect(left, top, right - left, bottom - top); }
     const seen = all.filter((box) => box.width || box.height), use = seen.length ? seen : all.slice(0, 1); if (!use.length) return new DOMRect();
     const left = Math.min(...use.map((box) => box.left)), top = Math.min(...use.map((box) => box.top));
     return new DOMRect(left, top, Math.max(...use.map((box) => box.right)) - left, Math.max(...use.map((box) => box.bottom)) - top);
@@ -65,7 +78,7 @@
     if (node.$page === page) return node;
     const copy = node.nodeType === 3 ? page.document.createTextNode(node.data) : page.document.createElementNS(node.namespaceURI, node.localName);
     if (node.nodeType === 1) { for (const { name, value } of node.attributes) copy.setAttribute(name, value); for (const child of [...node.childNodes]) copy.appendChild(bring(page, child)); }
-    node.remove(); node.$page = page; node.$id = copy.$id; page.nodes.set(copy.$id, node);
+    node.remove(); node.$known = undefined; node.$page = page; node.$id = copy.$id; page.nodes.set(copy.$id, node);
     return node;
   };
   const flatten = (page, items) => items.flatMap((item) => (item instanceof DocumentFragment ? [...item.childNodes] : [item instanceof Node ? item : page.document.createTextNode(text(item))]));
@@ -74,14 +87,15 @@
     constructor(page, id) { super(); this.$page = page; this.$id = id; }
     get nodeType() { return 1; }
     get ownerDocument() { return this.$page.document; }
-    get parentNode() { return wrap(this.$page, $.parent(this.$page.at, this.$id)); }
+    get parentNode() { const own = known(this); if (own && own.up !== NONE) return own.up; const up = wrap(this.$page, $.parent(this.$page.at, this.$id)); if (own) own.up = up; return up; }
     get parentElement() { const up = this.parentNode; return up && up.nodeType === 1 ? up : null; }
-    get childNodes() { return $.children(this.$page.at, this.$id, false).map((id) => wrap(this.$page, id)); }
-    get firstChild() { return this.childNodes[0] || null; }
-    get lastChild() { return this.childNodes.at(-1) || null; }
+    get $kids() { const own = known(this); if (own && own.kids) return own.kids; const all = $.children(this.$page.at, this.$id, false).map((id) => wrap(this.$page, id)); if (own) own.kids = all; return all; }
+    get childNodes() { return this.$page.mark ? this.$kids.slice() : this.$kids; }
+    get firstChild() { return this.$kids[0] || null; }
+    get lastChild() { return this.$kids.at(-1) || null; }
     get nextSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, false, false)); }
     get previousSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, true, false)); }
-    get textContent() { return $.text(this.$page.at, this.$id); }
+    get textContent() { const own = known(this); if (own && own.text !== null) return own.text; const text = $.text(this.$page.at, this.$id); if (own) own.text = text; return text; }
     set textContent(value) { $.setText(this.$page.at, this.$id, value === null || value === undefined ? "" : String(value)); this.$page.changed(); }
     get isConnected() { let at = this; while (at.parentNode) at = at.parentNode; return at.nodeType === 9; }
     get baseURI() { return this.$page.url; }
@@ -157,18 +171,28 @@
     forEach(act) { this.$all.forEach(act); } [Symbol.iterator]() { return this.$all[Symbol.iterator](); } toString() { return this.value; }
   }
 
-  const query = (node, selector, all) => { if (!$.selector(String(selector))) throw new SyntaxError("'" + selector + "' is not a valid selector."); const found = $.query(node.$page.at, node.$id, String(selector), all); return found.map((id) => wrap(node.$page, id)); };
+  const valid = once((selector) => $.selector(selector));
+  const query = (node, selector, all) => {
+    const text = String(selector), own = known(node), key = (all ? "*" : "?") + text; if (own && own.found && own.found.has(key)) return own.found.get(key).slice();
+    if (!valid(text)) throw new SyntaxError("'" + selector + "' is not a valid selector.");
+    const found = $.query(node.$page.at, node.$id, text, all).map((id) => wrap(node.$page, id)); if (!own) return found;
+    (own.found ||= new Map()).set(key, found); return found.slice();
+  };
   class Element extends Node {
     get nodeName() { return this.tagName; }
-    get localName() { return $.tag(this.$page.at, this.$id); }
+    get localName() { return (this.$local ??= $.tag(this.$page.at, this.$id)); }
     get tagName() { return (this.$tag ??= this.namespaceURI === HTML ? this.localName.toUpperCase() : this.localName); }
     get namespaceURI() { return (this.$space ??= $.space(this.$page.at, this.$id)); }
-    get children() { return $.children(this.$page.at, this.$id, true).map((id) => wrap(this.$page, id)); }
+    get children() { const own = known(this); if (own && own.inner) return own.inner.slice(); const all = $.children(this.$page.at, this.$id, true).map((id) => wrap(this.$page, id)); if (!own) return all; own.inner = all; return all.slice(); }
     get childElementCount() { return this.children.length; }
     get firstElementChild() { return this.children[0] || null; } get lastElementChild() { return this.children.at(-1) || null; }
     get nextElementSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, false, true)); }
     get previousElementSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, true, true)); }
-    getAttribute(name) { return $.attribute(this.$page.at, this.$id, this.namespaceURI === HTML ? String(name).toLowerCase() : String(name)) ?? null; }
+    getAttribute(name) {
+      const own = known(this); let value; if (own && own.attributes && (value = own.attributes.get(name)) !== undefined) return value;
+      value = $.attribute(this.$page.at, this.$id, this.namespaceURI === HTML ? String(name).toLowerCase() : String(name)) ?? null;
+      if (own) (own.attributes ||= new Map()).set(name, value); return value;
+    }
     getAttributeNS(_, name) { return this.getAttribute(name) ?? this.getAttribute("xlink:" + name); }
     setAttribute(name, value) { $.setAttribute(this.$page.at, this.$id, this.namespaceURI === HTML ? String(name).toLowerCase() : String(name), text(value)); this.$page.changed(); }
     setAttributeNS(_, name, value) { this.setAttribute(name, value); }
@@ -186,15 +210,15 @@
     querySelectorAll(selector) { return query(this, selector, true); }
     getElementsByTagName(name) { return this.querySelectorAll(name); }
     getElementsByClassName(name) { return this.querySelectorAll("." + name.trim().split(/\s+/).join(".")); }
-    matches(selector) { return $.matches(this.$page.at, this.$id, String(selector)); }
-    closest(selector) { return wrap(this.$page, $.closest(this.$page.at, this.$id, String(selector))); }
-    getClientRects() { return rects($.boxes(this.$page.at, this.$id)); }
-    getBoundingClientRect() { return around(this.getClientRects()); }
+    matches(selector) { const own = known(this), key = "=" + selector; if (own && own.found && own.found.has(key)) return own.found.get(key); const on = $.matches(this.$page.at, this.$id, String(selector)); if (own) (own.found ||= new Map()).set(key, on); return on; }
+    closest(selector) { const own = known(this), key = "^" + selector; if (own && own.found && own.found.has(key)) return own.found.get(key); const up = wrap(this.$page, $.closest(this.$page.at, this.$id, String(selector))); if (own) (own.found ||= new Map()).set(key, up); return up; }
+    getClientRects() { const own = laid(this); if (own && own.boxes) return own.boxes.slice(); const all = rects($.boxes(this.$page.at, this.$id)); if (!own) return all; own.boxes = all; return all.slice(); }
+    getBoundingClientRect() { const own = laid(this); if (own && own.box) return own.box; const box = around(this.getClientRects()); if (own) own.box = box; return box; }
     get outerHTML() { return $.markup(this.$page.at, this.$id); }
     get innerHTML() { return this.localName === "script" || this.localName === "style" ? this.textContent : this.childNodes.map((one) => (one.nodeType === 1 ? one.outerHTML : one.nodeType === 3 ? one.data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : "")).join(""); }
     set innerHTML(value) { $.setMarkup(this.$page.at, this.$id, String(value)); this.$page.changed(); }
     insertAdjacentElement(where, node) { ({ beforebegin: () => this.before(node), afterbegin: () => this.prepend(node), beforeend: () => this.append(node), afterend: () => this.after(node) })[where](); return node; }
-    get $metrics() { return $.metrics(this.$page.at, this.$id); }
+    get $metrics() { const own = laid(this); return own ? (own.metrics ||= $.metrics(this.$page.at, this.$id)) : $.metrics(this.$page.at, this.$id); }
     get clientLeft() { return this.$metrics[4]; } get clientTop() { return this.$metrics[5]; } get clientWidth() { return this.$metrics[6]; } get clientHeight() { return this.$metrics[7]; }
     get scrollWidth() { return this.$metrics[8]; } get scrollHeight() { return this.$metrics[9]; }
     get scrollLeft() { return 0; } set scrollLeft(_) {} get scrollTop() { return 0; } set scrollTop(_) {}
@@ -206,7 +230,12 @@
   // Whether it is put away in a <details> that is closed: anything in one but its summary.
   const away = (element) => { for (let at = element; at; at = at.parentElement) { at = wrap(at.$page, $.closest(at.$page.at, at.$id, "details:not([open])>*")); if (!at) return false; if (at.parentElement.querySelector(":scope>summary") !== at) return true; } return false; };
   const reads = (element) => {
+    const own = laid(element); if (own && own.reads !== null) return own.reads;
+    const words = readIn(element); if (own) own.reads = words; return words;
+  };
+  const readIn = (element) => {
     if (away(element)) return "";
+    const quick = $.reads(element.$page.at, element.$id); if (typeof quick === "string") return quick;
     let out = ""; const page = element.$page, look = (node, name) => $.style(page.at, node.$id, name, "");
     const line = () => { out = out.replace(/ +$/, ""); if (out && !out.endsWith("\n")) out += "\n"; };
     const walk = (node) => {
@@ -231,7 +260,7 @@
   const reflect = (Kind, names) => { for (const name of names) Object.defineProperty(Kind.prototype, camel(name), { get() { return this.getAttribute(name) || ""; }, set(value) { this.setAttribute(name, value); }, configurable: true }); };
   const flag = (Kind, names) => { for (const name of names) Object.defineProperty(Kind.prototype, name, { get() { return this.hasAttribute(name); }, set(value) { this.toggleAttribute(name, Boolean(value)); }, configurable: true }); };
   class HTMLElement extends Element {
-    get innerText() { return $.style(this.$page.at, this.$id, "display", "") === "none" ? this.textContent : reads(this); } set innerText(value) { this.textContent = value; }
+    get innerText() { return look(this, "display", "") === "none" ? this.textContent : reads(this); } set innerText(value) { this.textContent = value; }
     get offsetLeft() { return this.$metrics[0]; } get offsetTop() { return this.$metrics[1]; } get offsetWidth() { return this.$metrics[2]; } get offsetHeight() { return this.$metrics[3]; }
     get offsetParent() { for (let at = this.parentElement; at; at = at.parentElement) if (at.localName === "body" || $.style(this.$page.at, at.$id, "position", "") !== "static") return at; return null; }
     get tabIndex() { const own = this.getAttribute("tabindex"); return own === null ? (/^(a|button|input|select|textarea|iframe)$/.test(this.localName) ? 0 : -1) : Number(own); } set tabIndex(value) { this.setAttribute("tabindex", value); }
@@ -384,14 +413,23 @@
     getBoundingClientRect() { return around(this.getClientRects()); }
   }
   const bytes = (words, at) => { let out = 0; for (const c of words.slice(0, at)) { const code = c.codePointAt(0); out += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4; } return out; };
+  // One property of an element, or of what stands before or after it.
+  const look = (element, name, which) => {
+    const own = laid(element); if (!own) return $.style(element.$page.at, element.$id, name, which);
+    const all = (own.styles ||= new Map()), key = which ? which + " " + name : name; let value = all.get(key);
+    if (value === undefined) all.set(key, value = $.style(element.$page.at, element.$id, name, which));
+    return value;
+  };
   const computed = (page, element, pseudo) => {
-    const own = element.$page, which = pseudo ? pseudo.replace(/^:+/, "") : "", read = (name) => $.style(own.at, element.$id, name, which);
-    return new Proxy({}, { get(_, name) {
+    const which = pseudo ? pseudo.replace(/^:+/, "") : "", read = (name) => look(element, name, which), made = which ? null : element.$computed; if (made) return made;
+    const all = new Proxy({}, { get(_, name) {
       if (typeof name !== "string") return undefined;
       if (name === "getPropertyValue") return (key) => read(key);
       if (name === "length") return 0;
       return read(name === "cssFloat" ? "float" : name.startsWith("--") ? name : kebab(name));
     } });
+    if (!which && element.$page.mark) element.$computed = all;
+    return all;
   };
 
   class Document extends Node {
@@ -412,9 +450,20 @@
     elementsFromPoint(x, y) { const out = []; for (let up = this.elementFromPoint(x, y); up; up = up.parentElement) out.push(up); return out; }
     createRange() { return new Range(this.$page); }
     createTreeWalker(root, show = -1, filter) {
-      const all = [], takes = typeof filter === "function" ? filter : filter && filter.acceptNode ? (node) => filter.acceptNode(node) : () => 1;
-      const walk = (node) => { for (const child of node.childNodes) { const kind = { 1: 1, 3: 4, 8: 128 }[child.nodeType] || 0, said = show & kind ? takes(child) : 3; if (said === 1) all.push(child); if (said !== 2) walk(child); } };
-      walk(root); let at = -1; return { root, currentNode: root, nextNode() { if (at + 1 >= all.length) return null; at += 1; return (this.currentNode = all[at]); } };
+      const takes = typeof filter === "function" ? filter : filter && filter.acceptNode ? (node) => filter.acceptNode(node) : () => 1;
+      // Goes no further than it is asked to: most look for the first words only.
+      const open = [root.$kids || root.childNodes], from = [0];
+      const next = () => {
+        while (open.length) {
+          const last = open.length - 1, child = open[last][from[last]]; if (!child) { open.pop(); from.pop(); continue; }
+          from[last] += 1;
+          const type = child.nodeType, kind = type === 1 ? 1 : type === 3 ? 4 : type === 8 ? 128 : 0, said = show & kind ? takes(child) : 3;
+          if (said !== 2 && type === 1) { open.push(child.$kids); from.push(0); }
+          if (said === 1) return child;
+        }
+        return null;
+      };
+      return { root, currentNode: root, nextNode() { const node = next(); if (node) this.currentNode = node; return node; } };
     }
     importNode(node, deep) { const copy = node.nodeType === 3 ? this.createTextNode(node.data) : this.createElementNS(node.namespaceURI, node.localName); if (node.nodeType === 1) { for (const { name, value } of node.attributes) copy.setAttribute(name, value); if (deep) for (const child of node.childNodes) copy.appendChild(this.importNode(child, true)); } return copy; }
     adoptNode(node) { return bring(this.$page, node); }
@@ -436,7 +485,7 @@
     view.window = view.self = view; view.parent = page.parent ? page.parent.window : view; view.top = pages.get(0) ? pages.get(0).window : view;
   };
   const open = (at, parent, element) => {
-    const page = { at, parent, element, nodes: new Map(), url: !at ? "file:///page.html" : parent ? "about:blank" : "about:srcdoc", changed() {} };
+    const page = { at, mark: !marks || !at ? 0 : at + 2 < marks.length ? at + 2 : 1, parent, element, nodes: new Map(), url: !at ? "file:///page.html" : parent ? "about:blank" : "about:srcdoc", changed() {} };
     page.document = new Document(page); page.nodes.set(page.document.$id, page.document); pages.set(at, page);
     page.window = parent ? new EventTarget() : G;
     if (!parent) { const events = new EventTarget(); for (const name of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[name] = events[name].bind(events); }
