@@ -11,7 +11,8 @@ use std::collections::HashMap;
 /// A part of the strip, from one height to another, and how far it went, in the strip's own measure.
 #[derive(Clone, Debug)]
 struct Part { from: f64, to: f64, over: f64, down: f64, /// Where its column ends.
-    foot: f64, spans: bool }
+    foot: f64, /// Up to where the strip shows in it.
+    shows: f64, spans: bool }
 
 /// A box with columns, by its strip.
 #[derive(Clone, Debug, Default)]
@@ -117,12 +118,12 @@ fn fill(cuts: &[Cut], from: f64, to: f64, tall: f64) -> (Vec<f64>, f64) {
     loop {
         let at = *starts.last().unwrap();
         let left = || cuts.iter().filter(|c| c.next > at + 0.01 && c.end > at + 0.01 && c.next < to - 0.01);
-        let forced = left().find(|c| c.must && c.end - at <= tall + 0.01);
-        if forced.is_none() && to - at <= tall + 0.01 { return (starts, more) }
-        let fits = |c: &&Cut| c.end - at <= tall + 0.01;
+        let forced = left().find(|c| c.must && c.end - at <= tall + 0.1);
+        if forced.is_none() && to - at <= tall + 0.1 { return (starts, more) }
+        let fits = |c: &&Cut| c.end - at <= tall + 0.1;
         let best = forced.or_else(|| left().filter(fits).filter(|c| !c.bad).last()).or_else(|| left().filter(fits).last()).or_else(|| left().next());
         if forced.is_none() {
-            let next = left().find(|c| c.end - at > tall + 0.01).map_or(to, |c| c.end);
+            let next = left().find(|c| c.end - at > tall + 0.1).map_or(to, |c| c.end);
             more = more.min(next - at - tall);
         }
         match best { Some(cut) => starts.push(cut.next), None => return (starts, more) }
@@ -136,9 +137,11 @@ pub fn cut(doc: &BaseDocument, folds: &mut Folds) -> HashMap<NodeId, Fix> {
         let (Some(node), Some((_, top))) = (doc.get_node(*id), start(doc, *id)) else { continue };
         let l = node.unrounded_layout();
         let round = (l.padding.top + l.padding.bottom + l.border.top + l.border.bottom) as f64;
-        let total = match fold.tall {
-            None => l.size.height as f64 - round,
-            Some(_) => node.layout_children.borrow().iter().flatten().filter_map(|c| Some(rect_of(doc, *c)?.y + rect_of(doc, *c)?.height - top + px(doc, *c, "margin-bottom"))).fold(0.0, f64::max),
+        // The room below the last of it is not counted.
+        let low = |c: &NodeId| (!matches!(look(doc, *c, "position").as_str(), "absolute" | "fixed")).then(|| rect_of(doc, *c)).flatten().map(|r| r.y + r.height - top);
+        let total = match &node.element_data().and_then(|e| e.inline_layout_data.as_ref()) {
+            Some(text) => text.layout.height() as f64 / text.layout.scale() as f64,
+            None => node.layout_children.borrow().iter().flatten().filter_map(low).fold(0.0, f64::max),
         };
         let mut all = vec![];
         cuts(doc, node, top, false, &mut all);
@@ -156,7 +159,7 @@ pub fn cut(doc: &BaseDocument, folds: &mut Folds) -> HashMap<NodeId, Fix> {
         fold.parts.clear();
         let mut down = 0.0;
         for (from, to, across) in rows {
-            if across { fold.parts.push(Part { from, to, over: 0.0, down: down - from, foot: down + to - from, spans: true }); down += to - from; continue }
+            if across { fold.parts.push(Part { from, to, over: 0.0, down: down - from, foot: down + to - from, shows: to, spans: true }); down += to - from; continue }
             let most = fold.tall.map(|t| (t - down).max(1.0));
             let mut tall = if fold.balanced { (to - from) / fold.count as f64 } else { most.unwrap_or(to - from) };
             let mut starts = vec![];
@@ -164,12 +167,13 @@ pub fn cut(doc: &BaseDocument, folds: &mut Folds) -> HashMap<NodeId, Fix> {
                 tall = most.map_or(tall, |most| tall.min(most));
                 let more;
                 (starts, more) = fill(&all, from, to, tall);
-                if starts.len() <= fold.count && more >= 0.0 && starts.windows(2).all(|w| all.iter().any(|c| c.next == w[1] && c.end - w[0] <= tall + 0.02)) || !more.is_finite() || most.is_some_and(|most| tall >= most) { break }
+                if starts.len() <= fold.count && more >= 0.0 && starts.windows(2).all(|w| all.iter().any(|c| c.next == w[1] && c.end - w[0] <= tall + 0.1)) || !more.is_finite() || most.is_some_and(|most| tall >= most) { break }
                 tall += more.max(1.0 / 64.0);
             }
             for (n, start) in starts.iter().enumerate() {
                 let over = n as f64 * (fold.wide + fold.gap) * if fold.right { -1.0 } else { 1.0 };
-                fold.parts.push(Part { from: *start, to: starts.get(n + 1).copied().unwrap_or(to), over, down: down - start, foot: down + tall, spans: false });
+                let shows = starts.get(n + 1).map_or(to, |next| all.iter().find(|c| c.next == *next).map_or(*next, |c| (c.end + c.next) / 2.0));
+                fold.parts.push(Part { from: *start, to: starts.get(n + 1).copied().unwrap_or(to), over, down: down - start, foot: down + tall, shows, spans: false });
             }
             down += tall;
         }
@@ -227,11 +231,48 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
         }
     }
     let inside = |doc: &BaseDocument, id: NodeId| doc.get_node(id).and_then(|n| n.layout_children.borrow().as_ref().map(|all| all.to_vec())).unwrap_or_default();
+    // Leaves nothing to be seen but these and what is in them. Says how it was.
+    let only = |doc: &mut BaseDocument, these: &[NodeId], bare: bool| {
+        let (mut kept, mut round) = (vec![], std::collections::HashSet::new());
+        for id in these {
+            let mut at = if bare { Some(*id) } else { doc.get_node(*id).and_then(|n| n.layout_parent.get()) };
+            while let Some(up) = at { round.insert(up); at = doc.get_node(up).and_then(|n| n.layout_parent.get()); }
+        }
+        // Their ground is the whole page's.
+        let ground = [doc.try_root_element().map(|n| n.id), doc.find_body_node().map(|n| n.id)].into_iter().flatten().filter(|id| !round.contains(id)).collect::<Vec<_>>();
+        for id in ground { restyle(doc, id, &mut kept, |s| { s.mutate_background().background_color = Color::TRANSPARENT_BLACK; s.mutate_background().background_image.0 = vec![style::values::generics::image::GenericImage::None].into(); }); }
+        for up in &round {
+            restyle(doc, *up, &mut kept, |s| {
+                let ground = s.mutate_background();
+                ground.background_color = Color::TRANSPARENT_BLACK;
+                ground.background_image.0 = vec![style::values::generics::image::GenericImage::None].into();
+                let edge = s.mutate_border();
+                for side in [&mut edge.border_top_color, &mut edge.border_right_color, &mut edge.border_bottom_color, &mut edge.border_left_color] { *side = Color::TRANSPARENT_BLACK; }
+                s.mutate_effects().box_shadow.0 = vec![].into();
+                let own = s.mutate_box();
+                own.overflow_x = style::values::computed::Overflow::Visible;
+                own.overflow_y = style::values::computed::Overflow::Visible;
+            });
+            if these.contains(up) { continue }
+            for other in inside(doc, *up) { if !round.contains(&other) && !these.contains(&other) { restyle(doc, other, &mut kept, |s| s.mutate_effects().opacity = 0.0); } }
+        }
+        kept
+    };
+    // What lies over the page, such as the marks, comes last.
+    let lies = |doc: &BaseDocument, id: NodeId| doc.get_node(id).is_some_and(|n| n.has_boxes()) && matches!(look(doc, id, "position").as_str(), "absolute" | "fixed") && !look(doc, id, "z-index").starts_with('-');
+    let mut above: Vec<NodeId> = vec![];
+    let mut stack = doc.try_root_element().map(|n| n.children.to_vec()).unwrap_or_default();
+    while let Some(id) = stack.pop() {
+        if folds.contains_key(&id) || !doc.get_node(id).is_some_and(|n| n.is_element() && !crate::dom::is_svg(n)) { continue }
+        if lies(doc, id) && !folds.keys().any(|f| { let mut at = Some(*f); while let Some(up) = at { if up == id { return true } at = doc.get_node(up).and_then(|n| n.parent); } false }) { above.push(id); continue }
+        stack.extend(doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default());
+    }
     // First everything else.
     let mut kept = vec![];
     let mut words = vec![];
     let mut ids: Vec<NodeId> = folds.keys().copied().collect();
     ids.sort_by_key(|id| id.as_u64());
+    for id in &above { restyle(doc, *id, &mut kept, |s| s.mutate_effects().opacity = 0.0); }
     for id in &ids {
         for child in inside(doc, *id) { restyle(doc, child, &mut kept, |s| s.mutate_effects().opacity = 0.0); }
         if let Some(node) = doc.get_node_mut(*id) && node.flags.is_inline_root() {
@@ -245,24 +286,7 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
     for id in ids {
         let fold = &folds[&id];
         let (Some((x, y)), Some(end)) = (start(doc, id), fold.parts.last().map(|p| p.to)) else { continue };
-        let mut kept = vec![];
-        let (mut at, mut from) = (Some(id), id);
-        while let Some(up) = at {
-            restyle(doc, up, &mut kept, |s| {
-                let ground = s.mutate_background();
-                ground.background_color = Color::TRANSPARENT_BLACK;
-                ground.background_image.0 = vec![style::values::generics::image::GenericImage::None].into();
-                let edge = s.mutate_border();
-                for side in [&mut edge.border_top_color, &mut edge.border_right_color, &mut edge.border_bottom_color, &mut edge.border_left_color] { *side = Color::TRANSPARENT_BLACK; }
-                s.mutate_effects().box_shadow.0 = vec![].into();
-                let own = s.mutate_box();
-                own.overflow_x = style::values::computed::Overflow::Visible;
-                own.overflow_y = style::values::computed::Overflow::Visible;
-            });
-            if up != id { for other in inside(doc, up) { if other != from { restyle(doc, other, &mut kept, |s| s.mutate_effects().opacity = 0.0); } } }
-            from = up;
-            at = doc.get_node(up).and_then(|n| n.layout_parent.get());
-        }
+        let kept = only(doc, &[id], true);
         let mut strip = anyrender::Scene::new();
         blitz_paint::paint_scene(&mut strip, doc, 1.0, w, h.max(((y + end) * SCALE).ceil() as u32 + 200), 0, 0);
         back(doc, kept);
@@ -270,7 +294,7 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
             let wide = if p.spans { fold.whole } else { fold.wide };
             let room = fold.gap / 2.0;
             let last = p.to == end;
-            let clip = Rect::new(x + p.over - room, y + p.from + p.down - if p.from == 0.0 { room } else { 0.0 }, x + p.over + wide + room, y + p.to.min(p.foot - p.down) + p.down + if last { room } else { 0.0 });
+            let clip = Rect::new(x + p.over - room, y + p.from + p.down - if p.from == 0.0 { room } else { 0.0 }, x + p.over + wide + room, y + p.shows.min(p.foot - p.down) + p.down + if last { room } else { 0.0 });
             let clip = Rect::new(clip.x0 * SCALE, (clip.y0 * SCALE).round(), clip.x1 * SCALE, (clip.y1 * SCALE).round());
             scene.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &clip);
             scene.append_scene(strip.clone(), Affine::translate((p.over * SCALE, (p.down * SCALE).round())));
@@ -278,6 +302,10 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
         }
         rules(scene, doc, id, fold, (x, y));
     }
+    if above.is_empty() { return }
+    let kept = only(doc, &above, false);
+    blitz_paint::paint_scene(scene, doc, 1.0, w, h, 0, 0);
+    back(doc, kept);
 }
 
 /// The lines between the columns.
