@@ -45,8 +45,12 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
 const PLACES: &str = "[...document.querySelectorAll('body, body *')].map((node) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
 
 /// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
-pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> {
+pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> { look(html, width, png, None).map(|found| found.0) }
+
+/// The same, and what the finished page answers to a question of ours.
+pub fn look(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
     let (mut page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
+    let answer = asks.map(|asks| page.ask(asks)).transpose()?.flatten().unwrap_or_default();
     if let Some(path) = png {
         // The picture is taken in a window as big as the page. Where that changes the layout, the page is drawn again in it.
         let before = page.ask(PLACES)?;
@@ -55,7 +59,7 @@ pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String>
         let picture = page.pages.borrow_mut().picture(w, h);
         save(path, picture)?;
     }
-    Ok(result)
+    Ok((result, answer))
 }
 
 /// The width in a finished page's own settings.

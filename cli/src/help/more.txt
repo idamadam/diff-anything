@@ -1,0 +1,48 @@
+diff-anything, everything else. See also --help page (lay out your own page) and --help pictures (two screenshots).
+
+BEFORE YOU WRITE  Who will look at it, and what will they do next? What is the one thing they should see? Say that first.
+  Read the ! lines first: a number or a "not" that changed, words that are too faint, a label that wraps now.
+  Files a page links to are put in for you. For plain text or a table, write both sides as HTML the same way.
+  To check your own edit: is the list what you meant, and nothing else?
+
+LOOK      diff-anything before.html after.html --out diff.png --width N
+  --width N            near the piece's own width: too wide is empty space. Both sides get the same. Default: the page's own, or 640
+  --labels "v1,v2"     names over the two sides
+  --side | --stack     annotations beside a wide piece too, or before above after
+  --fit 900            the width the picture will be read at. 1400 makes a larger pair
+  --close-ups auto|chosen|none    enlarge small changes of shape; only the ones you zoom; none
+  --bands              shade padding and gaps that changed
+  --theme file|none    colours and type. Else the nearest diff-theme.json up to the top of the repository
+  --html page.html     also save the page the picture is taken of: one file, opens anywhere
+  --json               everything measured, as JSON
+  --notes file|-       your words in the same call, once you know the letters
+
+ANNOTATE  diff-anything annotate diff.png <<'END'      the look options, --html and --json work here too
+  # headline | summary       or a second # line for the summary
+  a c: title | sentence      one annotation over both. a - d: works too
+  b?: title | question       a check: it stands out
+  12: title | sentence       one element, by its n in --json
+  hide d      zoom a         leave off (say so to the person); enlarge
+  clear                      forget everything said before. clear a: only what was said of a
+  A later call replaces only what it says about the letters it names. A ! you skip is drawn as a check.
+
+  JSON works in place of lines, and replaces everything said before:
+  {"headline": "", "summary": "", "rest": "hide",
+   "notes": [{"changes": ["a", 12], "title": "", "say": "", "check": true, "properties": ["Radius"], "values": false, "closeUp": true}]}
+  changes: letters or numbers. properties: only these values of theirs. values false: leave the values out.
+  rest "hide": drop everything you did not mention.
+
+WHAT LANDS  Lead with the decision, not the property: "The highlight moves from Active users to Monthly revenue".
+  Use the thing's own words. Say what a rewrite comes to. Join cause and effect. Past eight annotations, join more.
+
+THEME     diff-theme.json, all optional: paper, ink, quiet, line, added, removed, space (colours), wash (0 to 0.35),
+  font, titleFont, titleSize, titleWeight, radius, lineWeight, lineStyle (solid, dashed, dotted).
+
+DATA      --json: check and broke first (what is easily missed), charts, then changes (n, details, before, after),
+  notes (grouped, in the order of the letters). consequence: true means it only moved because of something else.
+
+LIMITS    It compares what is on screen: one state, nothing hidden, a canvas only as "redrawn". 2,500 elements a side.
+  Scripts a page links to are not run. A whole page comes out small: compare the part that changed.
+  For source code a text diff is better.
+
+EXIT      0 drawn, 1 something in the input is wrong and nothing was drawn, 2 it could not run

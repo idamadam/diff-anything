@@ -4,13 +4,13 @@ mod drawing;
 mod fit;
 mod fonts;
 mod inline;
-mod notes;
 mod pages;
 mod picture;
+mod pictures;
 mod reader;
-mod say;
 mod script;
 mod shot;
+mod words;
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -74,10 +74,11 @@ impl Pair {
         format!("{hash:016x}")
     }
 
-    /// The compare page, as compare.sh makes it.
-    fn page(&self, notes: &Value) -> String {
+    /// The compare page, as compare.sh makes it. With `room`, long values in the callouts wrap.
+    fn page(&self, notes: &Value, room: bool) -> String {
         let look = &self.look;
-        let by_group = notes::by_group(notes);
+        let all = notes["notes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let checks = all.iter().any(|n| n["check"] == true);
         let settings = json!({ "width": look.width, "labels": [look.labels.0, look.labels.1], "fit": look.fit, "layout": look.layout, "bands": look.bands, "closeUps": look.close_ups, "theme": self.theme, "notes": notes });
         let settings = serde_json::to_string_pretty(&settings).unwrap_or_default().replace("</", "<\\/");
         let mut out = String::with_capacity(TEMPLATE.len() + self.before.len() + self.after.len() + settings.len());
@@ -90,48 +91,106 @@ impl Pair {
                     out += &format!("{line}\n{settings}\n</script>\n");
                     lines.by_ref().find(|l| *l == "</script>");
                 }
+                "</head>" => {
+                    if checks { out += CHECKS; }
+                    if room { out += ROOM; }
+                    out += "</head>\n";
+                }
                 // The page's own script comes next, with the engine loaded before it.
-                "<script>" if by_group => { out += BY_GROUP; out += "<script>\n"; }
-                _ => { out += line; out.push('\n'); }
+                "<script>" if checks || all.iter().any(|n| n["groups"].is_array()) => { out += NOTES; out += "<script>\n"; }
+                _ => {
+                    match MARKED.iter().find(|(own, _)| line.contains(own)) { Some((own, ours)) => out += &line.replace(own, ours), None => out += line }
+                    out.push('\n');
+                }
             }
         }
         out
     }
 
-    /// What the page measures, before anything is said about it.
-    fn measure(&self) -> Result<Value, Failure> { data(&draw(&self.page(&Value::Null), None)?) }
+    /// Draws it: the result, the page, and what Words says of it. Without `groups` that is everything the list needs.
+    /// Where callouts run into each other it is drawn again with room for them, unless it is asked for `as_it_was`.
+    fn draw(&self, notes: &Value, picture: Option<&Path>, groups: Option<&Value>, as_it_was: bool) -> Result<(String, String, Value), Failure> {
+        let asks = words::asking(&match groups {
+            Some(groups) => format!("Words.laid({groups})"),
+            None => "((look) => ({ ...look, ...Words.laid(look.groups) }))(Words.look(window.diffAnythingResult))".into(),
+        });
+        let png = picture.map(|p| p.to_string_lossy());
+        let mut room = false;
+        loop {
+            let html = self.page(notes, room);
+            let (result, seen) = shot::look(&html, self.look.width, png.as_deref(), Some(&asks))?;
+            let seen: Value = serde_json::from_str(&seen).map_err(|e| format!("The page could not be read: {e}"))?;
+            // A picture nobody wrote on stays as it is unless something can't be read.
+            let fine = seen["clash"].as_array().is_none_or(Vec::is_empty) && (groups.is_none() || seen["runs"] != true);
+            if room || as_it_was || fine { return Ok((result, html, seen)); }
+            room = true;
+        }
+    }
 }
 
 fn data(result: &str) -> Result<Value, Failure> { serde_json::from_str(result).map_err(|e| format!("The page's result could not be read: {e}").into()) }
 
+/// The places where the page draws a callout and its line, and the same with what is ours to know: which changes it is
+/// about, and that it is a check. Nothing here is drawn by itself.
+const MARKED: &[(&str, &str)] = &[
+    ("if (note.written) node.dataset.written = \"true\";", "if (note.written) node.dataset.written = \"true\"; node.dataset.about = note.changes.join(\" \"); if (note.check) node.dataset.check = \"true\";"),
+    ("\"data-n\": n, \"data-side\": side", "\"data-n\": n, ...(item.note.check ? { \"data-check\": \"true\" } : {}), \"data-side\": side"),
+    ("\"data-n\": entry.change.n, \"data-side\": side", "\"data-n\": entry.change.n, ...(entry.note.check ? { \"data-check\": \"true\" } : {}), \"data-side\": side"),
+    // One thing inside another gives up its callout where there are many. Not one that somebody wrote.
+    ("inner = own(child);", "inner = child.note.written ? null : own(child);"),
+];
+
+/// A check stands out before anything is read: a tint of its own round it, a question mark, and its line in the same colour.
+const CHECKS: &str = r#"<style>
+  :root { --check: #b45309; --check-tint: #fff4e0; --check-edge: #f3d3a2; --check-paper: #fff; }
+  :root[data-dark] { --check: #fbbf24; --check-tint: rgba(251, 191, 36, .14); --check-edge: rgba(251, 191, 36, .42); --check-paper: #1c1500; }
+  .note-box[data-check] { z-index: 0; }
+  .plain-list .note-box[data-check] { position: relative; }
+  .note-box[data-check]::before { content: ""; position: absolute; z-index: -1; inset: -6px -7px -6px -8px; border-radius: min(8px, var(--radius)); background: var(--check-tint); box-shadow: inset 0 0 0 1px var(--check-edge); }
+  .note-box[data-check] .note-title::before { content: "?"; display: inline-block; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; background: var(--check); color: var(--check-paper); font: 700 11.5px/16px var(--sans); text-align: center; vertical-align: top; margin-top: 1.5px; }
+  .leaders path[data-check] { stroke: var(--check); }
+  .leaders circle[data-check] { fill: var(--check); }
+</style>
+"#;
+
+/// Callouts whose values run on past their own edge, into the next: here those wrap.
+const ROOM: &str = r#"<style>
+  .note-box.callout .note-rows .note-row, .note-box.callout .note-rows .note-row > .prop { min-width: 0; max-width: 100%; flex-shrink: 1; white-space: normal; }
+</style>
+"#;
+
 /// The engine's own notes name single changes. These name whole groups, so what is said takes the
 /// values of its groups and nothing else, and every other group stays exactly as it was measured.
-const BY_GROUP: &str = r#"<script>
-DiffAnything.notes = (result, written) => {
+const NOTES: &str = r#"<script>
+{ const own = DiffAnything.notes, words = ["title", "say", "ask", "properties", "values", "check", "hide"], silent = (item) => item.closeUp !== undefined && !words.some((key) => item[key] !== undefined);
+DiffAnything.notes = (result, written, options) => {
+  const known = new Set(result.changes.map((change) => change.n)), items = written ? written.notes || [] : [];
+  if (!items.every((item) => item.groups)) {
+    const out = own(result, written, options), said = items.filter((item) => !silent(item) && (item.changes || []).some((n) => known.has(Number(n))));
+    out.filter((note) => note.written).forEach((note, at) => { if (said[at] && said[at].check) note.check = true; });
+    return out;
+  }
   const measured = result.notes, taken = new Set(), out = [];
-  for (const item of written.notes) {
-    const groups = item.groups.map((at) => measured[at]);
-    if (item.closeUp !== undefined && !["title", "say", "ask", "values", "hide"].some((key) => item[key] !== undefined)) {
-      result.closeUps = (result.closeUps || []).concat({ changes: item.changes, show: item.closeUp });
-      continue;
+  for (const item of items) {
+    // Only a choice of close-up, in no words: the group keeps the annotation it was measured to have.
+    if (silent(item)) { for (const at of item.groups) measured[at].closeUp = item.closeUp; continue; }
+    const groups = item.groups.map((at) => measured[at]), rows = [], titles = new Set(groups.map((group) => group.title)), kinds = new Set(groups.map((group) => group.kind));
+    // Said about twice, its values are given once.
+    for (const at of item.groups) if (!taken.has(at)) for (const row of measured[at].rows) {
+      const named = row.property || (groups.length === 1 && item.title === undefined) ? row : { ...row, property: measured[at].title };
+      if (!rows.some((other) => JSON.stringify(other) === JSON.stringify(named))) rows.push(named);
     }
     for (const at of item.groups) taken.add(at);
     if (item.hide) continue;
-    const rows = [], titles = new Set(groups.map((group) => group.title)), kinds = new Set(groups.map((group) => group.kind));
-    for (const group of groups) for (const row of group.rows) {
-      const named = row.property ? row : { ...row, property: group.title };
-      if (!rows.some((other) => JSON.stringify(other) === JSON.stringify(named))) rows.push(named);
-    }
     const say = [item.say, item.ask].filter(Boolean).join(" ");
     out.push({ ...(groups.length === 1 && item.title === undefined ? groups[0] : {}),
       kind: kinds.size === 1 ? groups[0].kind : "changed",
       title: item.title !== undefined ? String(item.title) : titles.size === 1 ? groups[0].title : "",
-      ...(say ? { say } : {}), ...(item.values === false && rows.length ? { unshown: rows.length } : {}),
-      rows: item.values === false ? [] : groups.length === 1 && item.title === undefined ? groups[0].rows : rows,
-      changes: item.changes, written: true, ...(item.closeUp !== undefined ? { closeUp: item.closeUp } : {}) });
+      ...(say ? { say } : {}), ...(item.values === false && rows.length ? { unshown: rows.length } : {}), rows: item.values === false ? [] : rows,
+      changes: item.changes, written: true, ...(item.check ? { check: true } : {}), ...(item.closeUp !== undefined ? { closeUp: item.closeUp } : {}) });
   }
   return out.concat(written.rest === "hide" ? [] : measured.filter((group, at) => !taken.has(at)));
-};
+}; }
 </script>
 "#;
 
@@ -145,96 +204,119 @@ fn slot(out: &mut String, html: &str) {
 }
 
 /// Where what is needed to draw it again is kept: beside the picture.
-fn beside(picture: &Path) -> PathBuf { picture.with_extension("json") }
+fn beside(picture: &Path) -> PathBuf { picture.with_extension("state.json") }
 
 fn keep(picture: &Path, state: &Value) -> Result<(), Failure> {
-    std::fs::write(beside(picture), format!("{state:#}\n")).map_err(|e| format!("{} could not be saved: {e}", beside(picture).display()).into())
+    std::fs::write(beside(picture), format!("{state}\n")).map_err(|e| format!("{} could not be saved: {e}", beside(picture).display()).into())
 }
 
-fn words(notes: &str) -> Result<String, Failure> {
+fn heard(notes: &str) -> Result<String, Failure> {
     if notes != "-" { return std::fs::read_to_string(notes).map_err(|e| wrong(if Path::new(notes).is_file() { format!("{notes} could not be read: {e}") } else { format!("No such file: {notes}") })); }
-    if std::io::stdin().is_terminal() { return Err(wrong("Your words come from stdin or --notes file, and there are none. See diff-anything --help")); }
+    if std::io::stdin().is_terminal() { return Ok(String::new()); }
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text).map_err(|e| wrong(format!("Your words could not be read: {e}")))?;
     Ok(text)
 }
 
-/// Pictures instead of pages: photos, screenshots. Another part supplies this.
-fn pictures(_before: &Path, _after: &Path, _look: &cli::Look, _picture: &Path, _json: bool) -> Result<String, Failure> {
-    Err("Comparing two pictures is not built yet. Two HTML files work.".to_string().into())
+fn write(page: Option<&Path>, html: &str) -> Result<(), Failure> {
+    let Some(page) = page else { return Ok(()) };
+    std::fs::write(page, html).map_err(|e| format!("{} could not be saved: {e}", page.display()).into())
 }
 
 fn is_picture(file: &Path) -> bool {
     file.extension().is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp"].contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))
 }
 
+fn options(look: &cli::Look) -> Value {
+    json!({ "width": look.width, "labels": [look.labels.0, look.labels.1], "fit": look.fit, "layout": look.layout, "bands": look.bands, "closeUps": look.close_ups, "theme": look.theme, "scale": look.scale })
+}
+
+fn look_from(options: &Value) -> cli::Look {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    cli::Look {
+        width: options["width"].as_u64().unwrap_or(640) as u32, labels: (text(&options["labels"][0]), text(&options["labels"][1])), fit: options["fit"].as_u64().map(|n| n as u32),
+        layout: text(&options["layout"]), bands: options["bands"] == true, close_ups: text(&options["closeUps"]), theme: options["theme"].as_str().map(PathBuf::from), scale: options["scale"].as_str().map(String::from),
+    }
+}
+
+/// Draws it with somebody's words, saves them, and says what the picture says now.
+fn annotate(pair: &Pair, state: &mut Value, text: &str, picture: &Path, page: Option<&Path>, json: bool, again: bool) -> Result<String, Failure> {
+    let said = words::read(text, state, json, again)?;
+    let (result, seen) = if state["pictures"] == true { ("{}".into(), pictures::draw(pair, state, &said, picture, page)?) } else {
+        let (result, html, seen) = pair.draw(&said["notes"], Some(picture), Some(&state["look"]["groups"]), json)?;
+        write(page, &html)?;
+        (result, seen)
+    };
+    state["said"] = said["said"].clone();
+    keep(picture, state)?;
+    if json { return Ok(with_places(&result, Some(picture), page)); }
+    words::say("drawn", &[state, &said, &seen, &json!(picture)])
+}
+
 fn run(args: &[String]) -> Result<String, Failure> {
     // What each says goes on a line of its own, as after the scripts of the same name.
     let line = |out: Result<String, String>| out.map(|o| o + "\n").map_err(wrong);
+    let help = args.iter().any(|a| a == "--help" || a == "-h");
     match args.first().map(String::as_str) {
-        Some("page") => return line(pages::page_command(&args[1..])),
-        Some("start") => return line(pages::start_command(&args[1..])),
-        Some("read-pictures") => return line(pages::read_command(&args[1..])),
+        // A compare page that is made already has its picture taken. Any other page is built first.
+        Some("page") if !help => match pages::compare_page(&args[1..]) {
+            Some(mut own) => { own.insert(0, "render".into()); return run(&own); }
+            None => return line(pages::page_command(&args[1..])),
+        },
+        Some("start") if !help => return line(pages::start_command(&args[1..])),
+        Some("read-pictures") if !help => return line(pages::read_command(&args[1..])),
         Some("probe") => return line(probe(&args[1..])),
         _ => {}
     }
     match cli::read(args)? {
-        cli::Ask::Help => Ok(cli::HELP.into()),
+        cli::Ask::Help(text) => Ok(text.into()),
         cli::Ask::Render { page, png } => {
             let html = std::fs::read_to_string(&page).map_err(|e| wrong(format!("{} could not be read: {e}", page.display())))?;
             Ok(with_places(&draw(&html, png.as_deref())?, png.as_deref(), Some(&page)))
         }
-        cli::Ask::Compare { before, after, look, picture, page, notes, json } => {
-            match (is_picture(&before), is_picture(&after)) {
-                (true, true) => return pictures(&before, &after, &look, &picture, json),
-                (false, false) => {}
+        cli::Ask::Compare { before, after, mut look, wide, picture, page, notes, json } => {
+            let pictures = match (is_picture(&before), is_picture(&after)) {
+                (true, true) => true,
+                (false, false) => false,
                 _ => return Err(wrong("One of these is a picture and the other is a page. Give two of a kind.")),
-            }
+            };
             if beside(&picture).exists() && !std::fs::read_to_string(beside(&picture)).is_ok_and(|t| serde_json::from_str::<Value>(&t).is_ok_and(|v| v[MARK].is_string())) {
                 return Err(wrong(format!("{} is something else, and would be written over. Choose another --out.", beside(&picture).display())));
             }
-            let pair = Pair::open(&before, &after, &look)?;
-            // Letters and numbers are read against what was measured, so that is known before the notes are.
-            let said = match notes {
-                Some(from) => { let text = words(&from)?; let measured = pair.measure()?; Some((notes::read(&text, &measured).map_err(wrong)?, measured)) }
-                None => None,
-            };
-            let html = pair.page(said.as_ref().map_or(&Value::Null, |s| &s.0));
-            if let Some(page) = &page { std::fs::write(page, &html).map_err(|e| format!("{} could not be saved: {e}", page.display()))?; }
-            let result = draw(&html, Some(&picture))?;
-            let shown = data(&result)?;
-            let (notes, measured) = said.unwrap_or_else(|| (Value::Null, shown.clone()));
-            let state = json!({ MARK: env!("CARGO_PKG_VERSION"), "before": before, "after": after, "inputs": pair.print(),
-                "options": { "width": look.width, "labels": [look.labels.0, look.labels.1], "fit": look.fit, "layout": look.layout, "bands": look.bands, "closeUps": look.close_ups, "theme": look.theme },
-                "notes": notes, "data": measured });
-            keep(&picture, &state)?;
-            Ok(if json { with_places(&result, Some(&picture), page.as_deref()) }
-                else if notes.is_null() { say::found(&shown, &picture.display().to_string()) }
-                else { say::drawn(&shown, &measured, &notes, &picture.display().to_string()) })
-        }
-        cli::Ask::Annotate { picture, notes, json } => {
-            let file = beside(&picture);
-            let mut state: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(|s: &Value| s[MARK].is_string())
-                .ok_or_else(|| wrong(format!("There is no {} from an earlier run, so there is nothing to add words to. Draw it first:\ndiff-anything before.html after.html --out {}", file.display(), picture.display())))?;
-            let text = |v: &Value| v.as_str().unwrap_or("").to_string();
-            let options = &state["options"];
-            let look = cli::Look {
-                width: options["width"].as_u64().unwrap_or(640) as u32,
-                labels: (text(&options["labels"][0]), text(&options["labels"][1])),
-                fit: options["fit"].as_u64().map(|n| n as u32),
-                layout: text(&options["layout"]), bands: options["bands"] == true, close_ups: text(&options["closeUps"]),
-                theme: options["theme"].as_str().map(PathBuf::from),
-            };
-            let (before, after) = (text(&state["before"]), text(&state["after"]));
-            let said = notes::read(&words(notes.as_deref().unwrap_or("-"))?, &state["data"]).map_err(wrong)?;
-            let pair = Pair::open(Path::new(&before), Path::new(&after), &look)?;
-            if state["inputs"] != pair.print() {
-                return Err(wrong(format!("The files have changed since this was drawn, so the letters may mean something else now. Draw it again:\ndiff-anything {before} {after} --width {} --out {}", look.width, picture.display())));
+            let text = notes.map(|from| heard(&from)).transpose()?;
+            let mut state = json!({ MARK: env!("CARGO_PKG_VERSION"), "before": before, "after": after });
+            if pictures {
+                let (pair, seen) = pictures::open(&before, &after, &look, &mut state)?;
+                if let Some(text) = text { return annotate(&pair, &mut state, &text, &picture, page.as_deref(), json, false); }
+                pictures::draw(&pair, &state, &Value::Null, &picture, page.as_deref())?;
+                keep(&picture, &state)?;
+                return if json { Ok(format!("{:#}\n", state["list"])) } else { words::say("found", &[&state["data"], &seen, &json!(picture)]) };
             }
-            let result = draw(&pair.page(&said), Some(&picture))?;
-            state["notes"] = said;
+            let mut pair = Pair::open(&before, &after, &look)?;
+            // The scripts draw at 640 when no width is given, and their data is the same here.
+            if !wide && !json && let Some(own) = words::width(&pair.after) { look.width = own.max(120); pair.look.width = look.width; }
+            // Letters and numbers are read against what was measured, so that is known before the notes are.
+            let (result, html, seen) = pair.draw(&Value::Null, text.is_none().then_some(&picture), None, json || text.is_some())?;
+            for (key, value) in [("inputs", json!(pair.print())), ("options", options(&look)), ("data", data(&result)?), ("look", seen)] { state[key] = value; }
+            if let Some(text) = text { return annotate(&pair, &mut state, &text, &picture, page.as_deref(), json, false); }
+            write(page.as_deref(), &html)?;
             keep(&picture, &state)?;
-            Ok(if json { with_places(&result, Some(&picture), None) } else { say::drawn(&data(&result)?, &state["data"], &state["notes"], &picture.display().to_string()) })
+            if json { return Ok(with_places(&result, Some(&picture), page.as_deref())); }
+            words::say("found", &[&state["data"], &state["look"], &json!(picture)])
+        }
+        cli::Ask::Annotate { picture, page, notes, json, set } => {
+            let mut state: Value = std::fs::read_to_string(beside(&picture)).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(|s: &Value| s[MARK].is_string())
+                .ok_or_else(|| wrong(format!("{} was not drawn by diff-anything. First run:\n  diff-anything before.html after.html --out {}", picture.display(), picture.display())))?;
+            let mut look = look_from(&state["options"]);
+            cli::dress(&mut look, &set)?;
+            let files = ["before", "after"].map(|side| PathBuf::from(state[side].as_str().unwrap_or("")));
+            let text = heard(notes.as_deref().unwrap_or("-"))?;
+            let pair = if state["pictures"] == true { pictures::pair(&files[0], &files[1], &look)? } else { Pair::open(&files[0], &files[1], &look)? };
+            if state["inputs"] != pair.print() {
+                return Err(wrong(format!("The files have changed since this was drawn, so the letters may mean something else now. Draw it again:\n  diff-anything {} {} --width {} --out {}", files[0].display(), files[1].display(), look.width, picture.display())));
+            }
+            state["options"] = options(&look);
+            annotate(&pair, &mut state, &text, &picture, page.as_deref(), json, !set.is_empty())
         }
     }
 }
@@ -248,5 +330,16 @@ fn main() {
     match work {
         Ok(out) => { use std::io::Write; let _ = std::io::stdout().write_all(out.as_bytes()); }
         Err(failure) => { eprintln!("{}", failure.says); std::process::exit(failure.code) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The page is the skill's own and can change: then what is put into it has to follow.
+    #[test]
+    fn what_is_put_in_the_page_has_its_place() {
+        for (own, _) in super::MARKED { assert!(super::TEMPLATE.contains(own), "{own}"); }
+        assert!(include_str!("../../skills/diff-anything/kit.js").contains(super::pictures::MARKED.0));
+        for line in ["</head>", "<script>"] { assert_eq!(super::TEMPLATE.lines().filter(|l| *l == line).count(), 1, "{line}"); }
     }
 }

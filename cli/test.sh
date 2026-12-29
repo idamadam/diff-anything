@@ -28,65 +28,89 @@ say() { printf '%b' "$1" > said; shift; check "$@" < said; }
 newer() { [ "$1" -nt "$2" ]; }
 
 # Find and draw.
-check "the list" 0 "6 differences. Picture: " -- before.html after.html --width 380
+check "the list" 0 '6 differences on "Create your account". Picture: ' "diff-anything annotate " "b c: short title | what is different" "a?: short title | what looks like a loss" -- before.html after.html --width 380
 cat > want <<'END'
-a  Border colour, on Input x3: #d0d5dd -> #e4e7ec
-b  Form: gap 16px -> 18px
-c  Label x3 ("Full name", "Work email", "Password"): weight 500 -> 600
+a  Border colour on Input: light grey #d0d5dd -> light grey #e4e7ec (lighter)
+     ! the edge is fainter: contrast on white 1.5 -> 1.2 (3 is the minimum for a field or button edge)
+b  Form "Create your account Free...": gap 16px -> 18px
+c  Label x3 ("Full name", "Work email", "Password") (all 3 like it): weight 500 -> 600
 d  Input: "you@example.com" -> "name@company.example.com"
-e  Help x2 ("We'll send a confirmation link...", "Use a mix of letters, numbers..."): text colour #98a2b3 -> #858d9d
+e  Help x2 ("We'll send a confirmation...", "Use a mix of letters...") (all 2 like it): text colour grey #98a2b3 -> grey #858d9d (darker)
 f  Button "Create account": height 40px -> 44px
 END
-if sed -n 2,7p out | cmp -s - want; then ok; else no "the list, line for line"; fi
-if [ -s diff.png ] && [ -s diff.json ]; then ok; else no "a picture and what it was made from"; fi
+if sed -n 3,9p out | cmp -s - want; then ok; else no "the list, line for line"; fi
+if [ -s diff.png ] && [ -s diff.state.json ]; then ok; else no "a picture and what it was made from"; fi
+cp diff.png plain.png
 check "no difference" 0 "No visible difference." -- before.html before.html --out same.png
 check "json" 0 '"total": 10' ',"picture": "' ',"engine": "diff-anything"' -- before.html after.html --width 380 --json --out j.png
 if grep -q pageFile out; then no "a page nobody asked for"; else ok; fi
-check "json with a page" 0 ',"pageFile": "' -- before.html after.html --json --out=page.html
-check "a page that is made" 0 '"total": 10' ',"picture": "' -- render page.html --png again.png
+check "json with a page" 0 ',"pageFile": "' -- before.html after.html --json --html page.html --out j.png
+check "the page, through page" 0 '"total": 10' ',"picture": "' -- page page.html --png again.png
+check "the page, through render" 0 '"total": 10' -- render page.html --png again2.png
+if cmp -s again.png j.png && cmp -s again.png again2.png; then ok; else no "a page gives the picture it was made for"; fi
+check "the page as --out" 0 "Picture: $work/old.png" -- before.html after.html --out old.html
+[ -s old.html ] && ok || no "the page as --out"
 check "every option" 0 "Picture: " -- --side --bands --fit 1200 --close-ups none --labels "Old, New" --theme none before.html after.html --out all.png
-check "help" 0 "annotate diff.png" -- --help
+for part in "" more page pictures; do check "help $part" 0 "diff-anything" -- --help $part; done
+check "nothing given" 0 "Two steps." --
+if "$program" --help more | grep -q "probe\|render\|read-pictures"; then no "what is not for agents is in the help"; else ok; fi
 
-# Say what they mean. Each of these is one group with one title and one sentence.
+# Say what they mean. Each of these is one annotation with one title and one sentence.
 for form in 'a: Soft | It fades' '[a]: Soft | It fades' 'A: Soft | It fades' '- a: Soft | It fades' '**a**: Soft | It fades' \
-  'a: Soft — It fades' '```\na: Soft | It fades\n```' '\n\na : **Soft** | It fades\n\n' '1a: x\n' 'a, b: Soft | It fades' 'a and b: Soft | It fades'; do
-  case "$form" in
-    1a*) say "$form" "not a letter" 1 "line 1:" "Letters here: a to f." -- annotate diff.png;;
-    *) say "$form" "form: $form" 0 "Soft: It fades (" "#d0d5dd -> #e4e7ec" -- annotate diff.png;;
-  esac
+  'a: Soft — It fades' '```\na: Soft | It fades\n```' '\n\na : **Soft** | It fades\n\n' 'a: Soft | It\nfades' 'a, b: Soft | It fades' 'a and b: Soft | It fades' 'a - b: Soft | It fades'; do
+  say "clear\n$form" "form: $form" 0 "  Soft | It fades" "(values only: " -- annotate diff.png
 done
-say '# Easier to read\nb c f: Roomier | One step up.\na: They look switched off.\nhide d\n' "together" 0 "# Easier to read" "b c f  Roomier: One step up. (gap 16px -> 18px; weight 500 -> 600; height 40px -> 44px)" "a      Border colour, on Input x3: They look switched off. (#d0d5dd -> #e4e7ec)" "e      Help x2" -- annotate diff.png
-if grep -q company out; then no "what was hidden is still there"; else ok; fi
-say 'd: Only this' "the last one replaces the one before" 0 "d  Input: Only this" "a  Border colour, on Input x3: #d0d5dd" -- annotate diff.png
-say '{"notes":[{"changes":["a"],"title":"T","say":"S"}]}' "json with letters" 0 "a  T: S" -- annotate diff.png
-say '{"headline":"H","notes":[{"changes":[3,5],"title":"T","properties":["Border colour"],"say":"S"}],"rest":"hide"}' "a notes file as it always was" 0 "# H" "-  T: S" -- annotate diff.png
-say 'a: T | S' "in one go" 0 "a  T: S" -- before.html after.html --width 380 --notes - --out once.png
+say 'clear\n# Easier to read\nb c f: More room | Bolder labels.\nhide d\n' "together" 0 "  # Easier to read" "  More room | Bolder labels." \
+  "  ? Border colour | The edge is fainter: contrast on white 1.5 -> 1.2 (3 is the minimum for a field or button edge). Was this intended?" "(values only: e)" "(left off: d. Tell the person.)" "a: you said nothing about its !" -- annotate diff.png
+say 'a?: Field borders | Do they still read as fields?' "a fix is one line" 0 "  # Easier to read" "  More room | Bolder labels." "  ? Field borders | Do they still read as fields?" "(left off: d." "Done." -- annotate diff.png
+if cmp -s diff.png plain.png; then no "a check is on the picture"; else ok; fi
+say '' "redrawn another way" 0 "  ? Field borders" "Done." -- annotate diff.png --stack
+say 'c: Bolder | Is it?' "worth fixing" 0 "c: this asks inside a statement. Drop the question, or make it a check: c?: title | question" -- annotate diff.png
+say 'clear a c b\nhide a' "clear some" 0 "  More room | Bolder labels." "(left off: d a." -- annotate diff.png
+say '{"notes":[{"changes":["a"],"title":"T","say":"S?","check":true}]}' "json with letters" 0 "  ? T | S?" -- annotate diff.png
+say '{"headline":"H","notes":[{"changes":[3,5],"title":"T","properties":["Border colour"],"say":"S"}],"rest":"hide"}' "a notes file as it always was" 0 "  # H" "  T | S" "(left off: " -- annotate diff.png
+say '4: Name | One element\nzoom f' "by number" 0 "  Name | One element" -- annotate diff.png
+say 'a: T | S' "in one go" 0 "  T | S" -- before.html after.html --width 380 --notes - --out once.png
 echo 'a: T | S' > notes.txt
-check "from a file" 0 "a  T: S" -- annotate diff.png --notes notes.txt
+check "from a file" 0 "  T | S" -- annotate diff.png --notes notes.txt
+say 'a: T | S' "json after words" 0 '"written": true' -- annotate diff.png --json
+
+# Annotations that would run into each other get room.
+wide=$here/../dev/bench/pairs/nav-header
+check "a wide piece" 0 "Picture: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out wide.png
+if grep -q "run into each other" out; then no "annotations run into each other"; else ok; fi
+say '# Shorter menu\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
+if grep -q "note-rows .note-row > .prop" wide.html; then ok; else no "long values were not given room"; fi
+
+# Two pictures: where things are, and names from whoever looks.
+check "two pictures" 0 " px from the left and " "give each a title" -- "$here/../dev/pictures/spacing-before.png" "$here/../dev/pictures/spacing-now.png" --out p.png
+check "the same picture" 0 "No visible difference." -- plain.png plain.png --out same.png
+say '# Moved\na?: The form | Is it lower?' "pictures with words" 0 "  ? The form | Is it lower?" -- annotate p.png
+say 'a: It is a good deal lower on the page than it was before.' "pictures need titles" 1 "a: needs a title." -- annotate p.png
 
 # What is wrong, and nothing drawn.
 rm -f no.png
-check "nothing given" 1 "none was given" -- 
-check "one file" 1 "one was given" -- before.html
+check "one file" 1 "Give two HTML files" -- before.html
 check "no such file" 1 "No such file: nope.html" -- before.html nope.html --out no.png
-check "unknown option" 1 "Unknown option --wide." -- before.html after.html --wide 3 --out no.png
+check "unknown option" 1 "There is no option --wide. See diff-anything --help." -- before.html after.html --wide 3 --out no.png
 check "not a number" 1 '--width takes a whole number of pixels, not "wide".' -- before.html after.html --width wide --out no.png
 check "a page and a picture" 1 "Give two of a kind" -- before.html diff.png --out no.png
+cp after.html after.keep
 check "over an input" 1 "write over" -- before.html after.html --out after.html
-echo '{"mine":1}' > no.json
+if cmp -s after.html after.keep; then ok; else no "an input was written over"; fi
+echo '{"mine":1}' > no.state.json
 check "over somebody's file" 1 "is something else" -- before.html after.html --out no.png
-if [ "$(cat no.json)" = '{"mine":1}' ]; then ok; else no "somebody's file was written over"; fi
-rm no.json
-say 'a: T\n\nk: T | S' "no such letter" 1 'line 3: there is no "k". Letters here: a to f.' -- before.html after.html --notes - --out no.png
+if [ "$(cat no.state.json)" = '{"mine":1}' ]; then ok; else no "somebody's file was written over"; fi
+rm no.state.json
+say 'a: T\n\nk: T | S' "no such letter" 1 'line 3: there is no "k". The differences here are a to f.' -- before.html after.html --notes - --out no.png
 if [ -e no.png ]; then no "a picture was drawn all the same"; else ok; fi
 touch -r diff.png before-it
-say 'a: T\na: U' "twice" 1 'line 2: "a" is on line 1 already' -- annotate diff.png
-say '' "nothing said" 1 "There are no notes here" "a: title | what it means" -- annotate diff.png
-say 'b Rounder corners | why' "no colon" 1 "b: Rounder corners | why" -- annotate diff.png
-say '{"notes":[{"changes":[99]}]}' "no such number" 1 "not in this comparison: 99. Here they are 1 to 10." -- annotate diff.png
-say '{"notes":[\n}' "broken json" 1 "line 2: this is not valid JSON" -- annotate diff.png
+say '' "nothing said" 1 "Nothing to draw. Send lines on stdin" -- annotate diff.png
+say 'Rounder corners all over' "no letter" 1 'names no difference. Start it with the letters it is about:' "a: Rounder corners all over" -- annotate diff.png
+say '{"notes":[{"changes":[99]}]}' "no such number" 1 'note 1: there is no "99".' -- annotate diff.png
+say '{"notes":[\n}' "broken json" 1 "The JSON does not parse: " "line 2" -- annotate diff.png
 if newer diff.png before-it; then no "drawn again after a mistake"; else ok; fi
-check "nothing to annotate" 1 "Draw it first:" -- annotate nowhere.png --notes notes.txt
+check "nothing to annotate" 1 "was not drawn by diff-anything. First run:" -- annotate nowhere.png --notes notes.txt
 echo '<p>More</p>' >> after.html
 check "the files moved on" 1 "have changed since this was drawn" -- annotate diff.png --notes notes.txt
 echo '{ "accent": ' > diff-theme.json

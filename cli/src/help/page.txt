@@ -1,0 +1,34 @@
+Your own page: ordinary HTML with a few tags in it. The marks, lines and numbers are measured; the layout and words are yours.
+
+  diff-anything start before.html after.html --width 400 --out page.html --png page.png
+     Writes a page that is already marked, to edit. Takes files, two folders or two pictures, several pairs too.
+     --broke: what a change to a shared part did in every place. --scale 2: screenshots of a sharp screen. --force: start over
+  diff-anything page page.html --png page.png
+     Draws it again after an edit, and prints the data. Without --png it only builds page.built.html (or --out).
+     --json: data only. --theme file|none. A compare page from --html works here too.
+
+  <diff-version id="was" src="before.html" width="380"></diff-version>      the thing at one moment, one to a line
+  <diff-version id="now" src="after.html" width="380"></diff-version>       compared with the first, or with from="id"
+  <main style="display:flex; gap:44px">
+    <diff-view of="was" width="290"></diff-view>
+    <diff-view of="now" id="plan" width="290"></diff-view>
+    <diff-callouts on="plan" style="width:330px">
+      <diff-callout about=".price" name="You pay less">From your first bill in March.</diff-callout>
+    </diff-callouts>
+  </main>
+
+  diff-view      of, width. crop=".summary" (or "left, top, width, height") with pad: a part. alone, height, frame="none"
+                 marks="words | words, space | together | pen | none": together is old and new on one copy
+  diff-callouts  every change on a view, one callout each. only= except= pick by selector. show="written": only yours.
+                 show="broke": what the change did round it, with component=".btn". closeups="all|none". codes: colour codes
+  diff-callout   about= a selector in that view, name=, and your words. show="Radius" or "all" puts measured values back
+  diff-closeup   about=".row" show="Padding" width="240": one thing before and after, enlarged, anywhere on the page
+  diff-value     about=".row" show="Padding": 12 -> 17 inside a sentence. Never type a number the page can measure.
+                 One you worked out yourself: <diff-value from="7.1" to="4.6">Contrast</diff-value>
+
+  - Both of them whole, the old beside the new, with a callout at each change. Crop only what is too small to read.
+  - Give the one thing that matters the most room. Say each thing once, at its place. Leave out what only follows.
+  - Something wide: callouts over and under it. For a phone: 560 wide, type of 16 or more.
+  - Style: your CSS wins. --paper --ink --ink-2 --ink-3 --added --removed --leader --dot --rule --radius --sans
+  - In the data, put right what is in problems and crowded, and read notShown for anything they need.
+  - Look at the picture before you send it.

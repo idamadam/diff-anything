@@ -2,6 +2,8 @@
 //! read-pictures.sh of ../skills/diff-anything/scripts, with the same options, files and answers.
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use crate::{inline, shot};
 
 const KIT: &str = include_str!("../../skills/diff-anything/kit.js");
@@ -242,6 +244,48 @@ section > diff-callouts {{ margin-left: 24px }}  h2, h3 {{ grid-column: 1 / -1; 
         return Ok(lists?.concat().trim_end_matches('\n').into());
     }
     page(out, &PageOptions { json: options.png.is_none(), png: options.png.clone(), start: true, ..Default::default() })
+}
+
+/// The two versions, their words and what changed on them, as a page of the parts. For two pictures.
+pub fn board(files: [&Path; 2], list: &Value, words: &Words, theme_file: Option<&Path>) -> Result<String, String> {
+    let folder = std::env::temp_dir().join(format!("diff-anything-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let made = (|| {
+        let safe = |words: &str| words.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+        let mut names = vec![];
+        for (file, side) in files.iter().zip(["before", "after"]) {
+            let name = format!("{side}.{}", file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default());
+            std::fs::copy(file, folder.join(&name)).map_err(|e| format!("{}: {e}", file.display()))?;
+            names.push(name);
+        }
+        put(&folder.join("changes.json").to_string_lossy(), &list.to_string())?;
+        let view = |id: &str, side: usize, width: u32| format!("<figure><figcaption>{}</figcaption><diff-view of=\"{id}\" id=\"view-{id}\" width=\"{width}\"></diff-view></figure>", safe(words.labels[side]));
+        let notes = "<diff-callouts on=\"view-now\"></diff-callouts>";
+        let (columns, body) = if words.stack { (format!("{}px 330px", words.width), view("now", 1, words.width) + notes + &view("was", 0, words.width)) }
+            else { (format!("{0}px {0}px 330px", words.width), view("was", 0, words.width) + &view("now", 1, words.width) + notes) };
+        let wide = words.width * if words.stack { 1 } else { 2 } + 330 + 48 + if words.stack { 0 } else { 24 } + 64;
+        let head = [(words.headline, "h1"), (words.summary, "p")].map(|(text, tag)| if text.is_empty() { String::new() } else { format!("<{tag}>{}</{tag}>\n", safe(text)) }).concat();
+        let page = folder.join("page.html");
+        put(&page.to_string_lossy(), &format!("<diff-version id=\"was\" src=\"{}\"></diff-version>\n<diff-version id=\"now\" from=\"was\" src=\"{}\" changes=\"changes.json\"></diff-version>\n<style>\nbody {{ box-sizing: border-box; width: {wide}px; margin: 0; padding: 32px; background: var(--paper); color: var(--ink); font: 400 12.5px/19px var(--sans) }}\nheader {{ max-width: 760px; margin: 0 0 26px }} h1 {{ margin: 0; font: var(--title, 600 21px/27px var(--sans)); letter-spacing: -.014em }} header p {{ margin: 6px 0 0; font-size: 14px; line-height: 21px; color: var(--ink-2) }}\nmain {{ display: grid; grid-template-columns: {columns}; gap: 24px; align-items: start }} figure {{ margin: 0 }} figcaption {{ margin: 0 0 10px; font-weight: 500; font-size: 12px; line-height: 16px; color: var(--ink-3) }} diff-callouts {{ margin: 26px 0 0 24px }}\n</style>\n{}<main>{body}</main>\n", names[0], names[1], if head.is_empty() { head } else { format!("<header>{head}</header>\n") }))?;
+        let theme = theme_file.map_or(Theme::None, |file| Theme::File(file.to_string_lossy().into_owned()));
+        build(&page.to_string_lossy(), &PageOptions { theme, ..Default::default() })
+    })();
+    let _ = std::fs::remove_dir_all(&folder);
+    made
+}
+/// What stands round two pictures, and how wide each is drawn.
+pub struct Words<'a> { pub headline: &'a str, pub summary: &'a str, pub labels: [&'a str; 2], pub width: u32, pub stack: bool }
+
+/// The options for `render`, where what `page` was given is a compare page that is already made.
+pub fn compare_page(args: &[String]) -> Option<Vec<String>> {
+    let (mut left, mut rest) = (vec![], args.iter());
+    while let Some(arg) = rest.next() {
+        match arg.as_str() { "--json" => {} "--theme" => { rest.next(); } _ => left.push(arg.clone()) }
+    }
+    let file = left.iter().enumerate().find(|(at, a)| !a.starts_with("--") && (*at == 0 || !["--png", "--out"].contains(&left[at - 1].as_str())))?.1;
+    let html = std::fs::read(file).ok()?;
+    let has = |mark: &str| html.windows(mark.len()).any(|w| w == mark.as_bytes());
+    (has("id=\"diff-anything-settings\"") && has("id=\"diff-anything-before\"")).then_some(left)
 }
 
 const PAGE: &str = "Usage: diff-anything page <page.html> [--out built.html] [--png picture.png] [--json] [--theme diff-theme.json|none]";

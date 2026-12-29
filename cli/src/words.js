@@ -1,0 +1,408 @@
+// What is said to the agent, and what the agent says back: the list with its ! and = lines, the short lines that
+// come in, the notes the page takes, and the check of the agent's words against what was measured. `look` runs in
+// the finished compare page, where every element can be asked; the rest runs by itself. Wordings were tried on small
+// models: change them only with a new trial.
+globalThis.Words = (() => {
+  // A word character in any language, as \w is only for English.
+  const W = "[\\p{L}\\p{N}_]", re = (source, flags = "") => new RegExp(source, "u" + flags), escaped = (text) => text.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+  const clean = (text) => String(text ?? "").replace(/\s+/g, " ").trim(), squash = (text) => String(text ?? "").replace(/\s+/g, "").toLowerCase(), unique = (list) => [...new Set(list)];
+  const cut = (text, most = 36) => { const flat = clean(text), all = [...flat]; if (all.length <= most) return flat; const head = all.slice(0, most).join(""), at = head.lastIndexOf(" "); return (at < 0 ? head : head.slice(0, at)).replace(/[ ,.;:]+$/, "") + "..."; };
+  const upper = (text) => text.slice(0, 1).toUpperCase() + text.slice(1), lower = (text) => text.slice(0, 1).toLowerCase() + text.slice(1), quoted = (text, most) => '"' + cut(text, most) + '"';
+  const stop = (says) => { throw { stop: says }; };
+  const letter = (at) => (at > 25 ? letter(Math.floor(at / 26) - 1) : "") + String.fromCharCode(97 + (at % 26));
+
+  // ---- values in words
+  const rgb = (text) => {
+    const hex = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(text.trim()); if (hex) return [0, 2, 4].map((at) => parseInt(hex[1].slice(at, at + 2), 16)).concat(hex[2] ? parseInt(hex[2], 16) / 255 : 1);
+    const plain = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+)(%?))?\s*\)$/.exec(text.trim()); return plain && [1, 2, 3].map((at) => Math.round(plain[at])).concat(plain[4] ? plain[4] / (plain[5] ? 100 : 1) : 1);
+  };
+  const light = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], lit = (c) => light(c.slice(0, 3).map((part) => { const v = part / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }));
+  const hue = (colour) => {
+    const [r, g, b] = colour.map((part) => part / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), L = (hi + lo) / 2, d = hi - lo;
+    if (L > 0.995) return "white"; if (L < 0.02) return "black";
+    if (d < (L > 0.85 ? 0.04 : 0.07) || d / (1 - Math.abs(2 * L - 1) + 1e-9) < 0.2 || (L < 0.2 && d < 0.12)) return L > 0.93 ? "near-white" : L > 0.72 ? "light grey" : L > 0.35 ? "grey" : L > 0.2 ? "dark grey" : "near-black";
+    const h = hi === r ? 60 * ((((g - b) / d) % 6 + 6) % 6) : hi === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    let name = [[14, "red"], [40, "orange"], [68, "yellow"], [160, "green"], [195, "teal"], [236, "blue"], [250, "indigo"], [290, "purple"], [340, "pink"], [361, "red"]].find(([top]) => h < top)[1]; if (name === "orange" && L < 0.4) name = "brown";
+    return (L > 0.9 ? "very pale " : L > 0.8 ? "pale " : L < 0.28 ? "dark " : "") + name;
+  };
+  // What a colour is called, and the colour.
+  const colour = (text, at = 0) => {
+    if (!text || text === "none") return ["none", null];
+    const parts = text.match(/rgba?\([^)]*\)|#[0-9a-fA-F]{6,8}/g); if (!parts) return [text, null];
+    const c = rgb(parts[Math.min(at, parts.length - 1)]); if (!c) return [text, null]; if (c[3] === 0) return ["transparent", null];
+    return [hue(c) + " #" + c.slice(0, 3).map((part) => part.toString(16).padStart(2, "0")).join("") + (c[3] === 1 ? "" : " at " + Math.round(c[3] * 100) + "%"), c];
+  };
+  // 1 for more or lighter, -1 for less or darker, 0 for neither.
+  const direction = (row) => {
+    if (row.color) { const [a, b] = [colour(row.before)[1], colour(row.after)[1]]; return !a || !b || Math.abs(light(a) - light(b)) < 1 ? 0 : light(b) > light(a) ? 1 : -1; }
+    const [a, b] = [row.before, row.after].map((one) => /^-?[\d.]+(?=[a-z%]*$)/.exec(String(one || ""))); return !a || !b ? 0 : Math.sign(b[0] - a[0]);
+  };
+  const values = (row, side = 0) => {
+    let { before: a, after: b } = row; if (row.text) return '"' + clean(a) + '" -> "' + clean(b) + '"';
+    if (row.color) { const [[x, p], [y, q]] = [colour(a, side), colour(b, side)]; return x + " -> " + y + (p && q && x.split(" #")[0] === y.split(" #")[0] ? (light(q) > light(p) ? " (lighter)" : " (darker)") : ""); }
+    const unit = /^-?[\d.]+(px|%|em|rem)$/.exec(String(b || "")); if (unit && /^-?[\d.]+$/.test(String(a || "")) && String(a) !== "0") a += unit[1];
+    return (a || "none") + " -> " + (b || "none");
+  };
+  const FACT = re(`[^\\s“”"'\\(\\),;]*\\p{N}(?:[^\\s“”"'\\(\\);]*[\\p{L}\\p{N}_%])?|(?<!${W})(?:not|no|never|without|cannot|can't|won't|don't|mon|tues|wednes|thurs|fri|satur|sun)(?:day)?(?!${W})`, "gi");
+  const facts = (texts) => texts.flatMap((text) => text.match(FACT) || []).filter((one) => !["mon", "sun", "fri"].includes(one.toLowerCase()));
+
+  // ---- the groups: the page's own notes, each with a letter and the (change, property) pairs it speaks for
+  const keysOf = (change) => unique((change.details || []).filter((one) => !one.follows).map((one) => one.property).concat(change.move ? ["Moved"] : []));
+  const group = (data) => {
+    const by = new Map(data.changes.map((change) => [change.n, change]));
+    return data.notes.map((note, at) => {
+      const pairs = {}, add = (n, property) => { if (!(pairs[n] ||= []).includes(property)) pairs[n].push(property); };
+      for (const n of note.changes) {
+        const change = by.get(n);
+        for (const detail of change.details || []) for (const row of note.rows) {
+          if ((row.text || row.property === "Copy rewritten") && detail.property === "Text") add(n, "Text");
+          else if (detail.property === row.property || (!row.property && detail.before === row.before && detail.after === row.after) || (detail.property === "Shadow" && /^Shadow (added|removed)$/.test(row.property))) add(n, detail.property);
+        }
+        if (change.move && note.rows.some((row) => row.property === change.move.text)) add(n, "Moved");
+        if (note.rows.some((row) => String(row.property).startsWith("Text on it"))) add(n, "Text on it");
+      }
+      return { id: letter(at), title: note.title, quote: note.quote, rows: note.rows, n: note.changes, pairs, warn: [], hint: [] };
+    });
+  };
+
+  // ---- the page as it is laid out: places, look-alikes and the words that remain
+  const LEFT_OUT = /^(script|style|title|template|noscript)$/i, ours = (node) => node.id === "critter-change-islands";
+  const kids = (node) => node.children.filter((one) => !ours(one));
+  const bits = (node) => node.childNodes.filter((one) => one.nodeType === 3 || (one.nodeType === 1 && !ours(one)));
+  const textOf = (node) => (LEFT_OUT.test(node.localName) ? "" : bits(node).map((one) => (one.nodeType === 3 ? one.data : textOf(one))).join(" "));
+  const ownText = (node) => clean(bits(node).filter((one) => one.nodeType === 3).map((one) => one.data).join(" ")) || clean(textOf(node));
+  const upFrom = (node) => { const out = []; for (let at = node.parentElement; at; at = at.parentElement) out.push(at); return out; };
+  const first = (node) => (node.getAttribute("class") || "").split(/\s+/).filter(Boolean)[0] || "";
+  const place = (node) => {
+    if (/^t[dh]$/.test(node.localName)) {
+      // The header over it, as it is drawn: a cell can be wider than one column.
+      const table = node.closest("table"), head = table && table.rows[0], box = node.getBoundingClientRect(), middle = box.left + box.width / 2;
+      const over = head && head !== node.parentElement && (head.closest("thead") || head.cells.some((cell) => cell.localName === "th")) && head.cells.find((cell) => { const one = cell.getBoundingClientRect(); return one.left <= middle && one.right >= middle; });
+      if (over && clean(textOf(over))) return "column " + quoted(textOf(over));
+      if (head === node.parentElement && clean(textOf(node))) return "column " + quoted(textOf(node));
+    }
+    const path = [node, ...upFrom(node)];
+    for (const up of path.slice(1)) {
+      const tag = up.localName;
+      if (/^h[1-6]$/.test(tag)) return "the heading " + quoted(ownText(up));
+      if (tag === "nav") return "the navigation"; if (tag === "aside") return "the sidebar"; if (tag === "footer") return "the footer"; if (tag === "body" || tag === "html") return null;
+      // Only a heading that sits directly in this one, or alone in its top strip, names it.
+      const all = kids(up), heads = [];
+      for (const one of all.slice(0, all.findIndex((kid) => path.includes(kid)))) {
+        if (/^h[2-6]$/.test(one.localName)) heads.push(one);
+        else if (/^(header|div)$/.test(one.localName) && kids(one).length && /^h[2-6]$/.test(kids(one)[0].localName) && kids(one).length < 3 && one.querySelectorAll("*").length < 5) heads.push(kids(one)[0]);
+      }
+      if (heads.length) return quoted(ownText(heads.at(-1)));
+    }
+    return null;
+  };
+
+  function look(data) {
+    const board = document.getElementById("board"), groups = group(data), by = new Map(data.changes.map((change) => [change.n, change])), known = new Map((board.changes || []).map((change) => [change.n, change]));
+    const element = (change, side) => { const own = known.get(change.n); return (own && board.recorded[side].elements.get(own[side + "Id"])) || null; };
+    const page = board.frames.after.contentWindow.document, view = page.defaultView, all = page.body.querySelectorAll("*").filter((node) => !node.closest("#critter-change-islands"));
+    const seen = new Map(), shown = (node) => {
+      if (!node || node.nodeType !== 1) return true; if (seen.has(node)) return seen.get(node);
+      const own = !LEFT_OUT.test(node.localName) && view.getComputedStyle(node).display !== "none" && shown(node.parentElement); seen.set(node, own); return own;
+    };
+    const visible = (node) => shown(node) && view.getComputedStyle(node).visibility !== "hidden";
+    const words = [page.body, ...all].filter(visible).flatMap((node) => [...bits(node).filter((one) => one.nodeType === 3).map((one) => clean(one.data)), ...(/^(input|textarea)$/.test(node.localName) && !/^(checkbox|radio|hidden)$/.test(node.type) ? [clean(node.value || node.getAttribute("placeholder"))] : [])]).filter(Boolean), text = words.join(" \n ");
+    const nodeOf = (change) => element(change, change.after ? "after" : "before");
+    const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
+
+    // Warnings, each on the line it concerns.
+    const faint = new Map(), loose = [];
+    for (const item of data.check || []) if (item.why.startsWith("Harder to read")) { const one = owner(item.n, ["Text color", "Background"]); if (one) faint.set(one, [...(faint.get(one) || []), item]); }
+    for (const [one, items] of faint) {
+      const span = (side) => { const sorted = items.map((item) => Number(item[side])).sort((a, b) => a - b); return sorted[0] === sorted.at(-1) ? String(sorted[0]) : sorted[0] + "-" + sorted.at(-1); };
+      one.warn.push("harder to read: contrast " + span("from") + " -> " + span("to") + " (4.5 is the minimum), on " + unique(items.map((item) => item.what)).slice(0, 3).map((what) => quoted(what, 24)).join(", ") + (items.length > 3 ? " and more (" + items.length + " in all)" : ""));
+    }
+    for (const item of data.broke || []) {
+      if (!clean(item.what).replace(/^[“”" ]+|[“”" ]+$/g, "")) continue;
+      if (item.kind === "faint" && [...faint.values()].flat().some((other) => other.n === item.change)) continue;
+      const line = quoted(item.what, 40) + ": " + item.says.replace(/→/g, "->"), one = item.change && owner(item.change, ["Text", "Font size", "Width", "Padding", "Font weight"]);
+      if (one) one.warn.push("it also broke something: " + line); else loose.push(line);
+    }
+
+    for (const [at, one] of groups.entries()) {
+      const note = data.notes[at], changes = one.n.map((n) => by.get(n)), side = (change) => change.after || change.before, nodes = changes.map(nodeOf), many = changes.length;
+      const texts = unique(changes.map((change) => clean(side(change).text)).filter(Boolean)), rows = note.rows, copy = rows.find((row) => row.text), name = note.title || "Text", rewritten = rows.some((row) => row.property === "Copy rewritten");
+      let head = name + (many > 1 ? " x" + many : "");
+      if (note.everywhere) {
+        const used = unique(Object.values(one.pairs).flat()).sort(); head = name + " on " + (note.on || "").replace(/×/g, "x");
+        if (name === "Colour" && used.length > 1) head += " (as " + used.map((property) => property.toLowerCase().replace(" color", "")).join(", ") + ")";
+      } else {
+        if (texts.length && !copy && !rewritten && name !== "Column") { const said = texts.slice(0, 3).map((words) => quoted(words, 26)).join(", ") + (texts.length > 3 ? ", ..." : ""); head += " " + (many === 1 ? said : "(" + said + ")"); }
+        if (note.inside) head += ", inside the " + note.inside.toLowerCase();
+      }
+      if (name === "Column" && texts.length) head = "Column " + quoted(texts[0], 26);
+      const spots = unique(nodes.map((node) => node && place(node))), spot = spots.length === 1 && spots[0];
+      if (spot && !["Sidebar", "Column"].includes(name) && squash(spot.replace(/^"|"$/g, "")) !== squash(texts.length === 1 ? texts[0] : "")) head += ", in " + spot;
+      // How many look-alikes did the same.
+      let peers = null; one.some = null;
+      if (nodes[0] && !copy && !rewritten && !note.everywhere && note.kind === "changed" && !changes.every((change) => keysOf(change).includes("Moved"))) {
+        const [own] = nodes, up = own.parentElement, base = first(own), kind = (list) => unique(changes.map((change) => list(side(change)))).length;
+        let alike = all.filter((node) => node.localName === own.localName && shown(node) && (base ? first(node) === base : !first(node) && node.parentElement && up && node.parentElement.localName === up.localName && first(node.parentElement) === first(up)));
+        if (kind((it) => it.tag + "." + ((it.classes || [])[0] || "")) > 1) alike = kind((it) => it.tag) === 1 ? all.filter((node) => node.localName === own.localName && shown(node)) : [];
+        if (alike.length > 1 && alike.length >= many) peers = alike.length;
+        // Shapes in a drawing are not a set: that one of them changed says nothing. A switch has words beside it.
+        if (peers > many && (own.ownerSVGElement || !clean(textOf(own.parentElement)))) peers = null; if (peers && many < peers) one.some = [many, peers];
+        if (one.some && texts.length === 1 && many > 1 && alike.filter((node) => squash(textOf(node)) === squash(texts[0])).length === many) { head += " (every one with this text, " + many + " of " + peers + " in all)"; peers = null; }
+      }
+      one.peers = !peers ? "" : peers === many ? " (all " + peers + " like it)" : " (only " + many + " of " + peers + " like it)";
+      // The values.
+      const edge = rows.filter((row) => row.property === "Border").at(-1), corner = Math.max(0, ["top", "right", "bottom", "left"].indexOf(edge && edge.side)), gone = (row) => row.property === "Border" && [row.before, row.after].includes("0px"), bare = rows.some(gone);
+      const said = rows.filter((row) => row.property !== "Copy rewritten" && !(bare && row.property === "Border color")).map((row) => {
+        const property = [(row.property || "").toLowerCase().replace("color", "colour"), row.side || ""].filter(Boolean).join(" ");
+        return row.text ? values(row) : row.before === undefined && row.after === undefined ? lower(clean(row.property)) : (property && !note.everywhere ? property + " " : "") + values(row, corner);
+      });
+      one.head = head; one.body = note.kind !== "changed" ? note.kind : said.join("; ") || "rewritten"; one.more = [];
+      const change = changes[0], ran = change.words || {}, removed = ran.removed || [], added = ran.added || [];
+      if (rewritten) one.more.push("was: " + cut(removed.join(" ... "), 420), "now: " + cut(added.join(" ... "), 420));
+      if ((copy || rewritten) && change.words) {
+        const [a, b] = [facts(removed), facts(added)], low = (list) => list.map((word) => word.toLowerCase()), minus = unique(a.filter((word) => !low(b).includes(word.toLowerCase()))), plus = unique(b.filter((word) => !low(a).includes(word.toLowerCase())));
+        if (minus.length && plus.length) one.warn.push("facts changed: " + minus.join(", ") + " -> " + plus.join(", ")); else if (plus.length) one.hint.push("facts new in the words: " + plus.join(", ")); else if (minus.length) one.hint.push("facts gone from the words: " + minus.join(", "));
+        if (!rewritten || clean(change.before.text).length < 30) for (const raw of removed) {
+          const run = clean(raw).replace(/^[.,:;]+|[.,:;]+$/g, ""); if (run.length < 4 || run[0].toLowerCase() === run[0] || run.split(" ").length > 2 || /\d/.test(run)) continue;
+          const word = re(`(?<!${W})${escaped(run)}`, "i"), still = added.some((words) => word.test(clean(words))) ? [] : unique(words.filter((words) => words.split(" ").length < 5 && word.test(words)));
+          if (still.length) one.hint.push("the old word is still on the page: " + still.slice(0, 3).map((words) => quoted(words, 30)).join(", "));
+        }
+      }
+      if (note.kind === "removed") {
+        if (name === "Column") one.body += ', it held "' + texts.slice(1, 4).map((words) => cut(words, 20)).join('", "') + '"' + (texts.length > 4 ? ", ..." : "");
+        if (texts.length && texts.every((words) => !re(`(?<!${W})${escaped(words)}(?!${W})`, "i").test(text))) one.warn.push(texts.length === 1 ? quoted(texts[0]) + " now appears nowhere on the page" : "nothing it said appears anywhere on the page now");
+      }
+      if (many === 1) for (const row of rows) if (gone(row) && ["top", "bottom", "left", "right"].includes(row.side)) {
+        const end = ["top", "left"].includes(row.side) ? 0 : -1, at_end = (node) => node && node.parentElement && kids(node.parentElement).at(end) === node, [was, now] = [element(change, "before"), element(change, "after")];
+        if (was && now && at_end(was) !== at_end(now)) one.hint.push("the border only follows the order: this one " + (at_end(was) ? "is not" : "is") + " " + (end === 0 ? "first" : "last") + " in its list now");
+      }
+    }
+    // Two things that traded looks.
+    for (const [at, one] of groups.entries()) for (const other of groups.slice(0, at)) {
+      const look = (it, a, b) => it.rows.filter((row) => row.color && row.property).map((row) => [row.property, row[a] || "", row[b] || ""].join("|")).sort().join("\n"), mine = look(one, "before", "after");
+      if (!mine || mine !== look(other, "after", "before") || one.n.length !== 1 || other.n.length !== 1) continue;
+      const called = (it) => quoted((by.get(it.n[0]).after || {}).text, 24); other.peers = "";
+      one.hint.push(other.id + " and " + one.id + " traded colours exactly: what " + called(other) + " looked like, " + called(one) + " looks like now. One decision");
+    }
+    for (const one of groups) {
+      const ground = one.rows.find((row) => row.property === "Background");
+      if (ground) {
+        const [was, now] = ["before", "after"].map((side) => colour(ground[side])[0].split(" #")[0].replace("very ", "").replace("pale ", "").replace("dark ", ""));
+        if (one.some && !one.warn.length && !one.hint.some((words) => words.includes("traded")) && was !== now) one.warn.push("only " + one.some[0] + " of " + one.some[1] + " like it changed colour, " + was + " to " + now + ". If the colour carries a meaning, that meaning changed");
+        continue;
+      }
+      for (const row of one.rows) {
+        if (!row.color || !(row.property || one.title || "").toLowerCase().replace("colour", "color").includes("border")) continue;
+        const [a, b] = [colour(row.before)[1], colour(row.after)[1]]; if (!a || !b) continue; const [was, now] = [a, b].map((c) => 1.05 / (lit(c) + 0.05));
+        if (now < was * 0.95 && now < 3) one.warn.push("the edge is fainter: contrast on white " + was.toFixed(1) + " -> " + now.toFixed(1) + " (3 is the minimum for a field or button edge)");
+      }
+    }
+    for (const chart of data.charts || []) {
+      const { before: a, after: b } = chart, sum = (list) => list.reduce((total, one) => total + one, 0), one = groups.find((it, at) => it.title === "Chart" || data.notes[at].inside === "Chart");
+      if (a.length !== b.length || !a.length || !a.every(Boolean) || a.join() === b.join()) continue;
+      const by = a.map((was, at) => b[at] / was), mid = [...by].sort((x, y) => x - y)[Math.floor(by.length / 2)], even = a.every((was, at) => Math.abs(b[at] - was * mid) <= Math.max(1.5, 0.03 * b[at])), list = (all) => "[" + all.join(", ") + "]";
+      const says = "chart " + quoted(chart.name) + ": " + (even ? "every " + (chart.kind === "bars" ? "bar" : "point") + " " + (sum(b) > sum(a) ? "is taller" : "is shorter") + " by the same factor, x" + mid.toFixed(2) + ". The chart is drawn at another size; its data keeps the same shape" : "the " + chart.kind + " changed by different amounts, " + list(a) + " -> " + list(b) + ": the data itself may differ");
+      if (one) (even ? one.hint : one.warn).push(says); else loose.push(says);
+    }
+    // A count of look-alikes says something only where nothing better explains the one that differs.
+    const lines = groups.flatMap((one) => [one.id + "  " + one.head + (one.hint.length ? "" : one.peers) + ": " + one.body, ...one.more, ...one.warn.map((words) => "! " + words), ...one.hint.map((words) => "= " + words)].map((line, at) => (at ? "     " + line : line)));
+    const heads = all.filter((node) => /^h[1-3]$/.test(node.localName) && shown(node)), top = heads.find((node) => node.localName === "h1"), title = page.querySelector("head > title");
+    return { lines, loose, page: text, top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
+      groups: groups.map(({ id, title, quote, rows, n, pairs, warn, hint }) => ({ id, title, quote, rows, n, pairs, warn, hint })) };
+  }
+
+  // How the annotations came out: which run into each other, and every word of them.
+  function laid(groups) {
+    const boxes = [...document.querySelectorAll(".note-box")], words = (box) => { const out = [], walker = document.createTreeWalker(box, 4); for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!node.data.trim()) continue; const range = document.createRange(); range.selectNodeContents(node); out.push(...range.getClientRects().filter((one) => one.width > 1 && one.height > 1)); } return out; };
+    const at = boxes.map((box) => (box.closest(".window") ? [] : words(box))), clash = [];
+    const called = (box) => { const n = (box.dataset.about || "").split(" ").map(Number), whole = groups.filter((one) => one.n.every((it) => n.includes(it))); return whole.length ? whole : groups.filter((one) => one.n.some((it) => n.includes(it))); };
+    boxes.forEach((box, i) => boxes.slice(0, i).forEach((other, j) => { if (at[i].some((a) => at[j].some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3))) clash.push(...called(box), ...called(other)); }));
+    // Not into each other, but past their own edge and under or over the next one.
+    const runs = boxes.some((box, i) => { const own = box.getBoundingClientRect(), past = Math.max(own.right, ...at[i].map((one) => one.right)); return box.classList.contains("callout") && past > own.right + 2 && boxes.some((other) => { const { left } = other.getBoundingClientRect(); return left > own.left && left < past; }); });
+    return { runs, clash: groups.filter((one) => clash.includes(one)).map((one) => one.id), words: boxes.map((box) => box.textContent).join("\n") };
+  }
+
+  const shell = (path) => (/^[\p{L}\p{N}\/._+@%,~-]+$/u.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'");
+  // What was found, and how to say what it means.
+  function found(data, seen, picture) {
+    const count = seen.groups.length, ids = seen.groups.map((one) => one.id); if (!count) return "No visible difference.\n" + (data.truncated ? "The page is too large: some elements were not compared.\n" : "");
+    const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture: " + picture];
+    if (seen.parts.length) out.push("Parts of the page: " + seen.parts.slice(0, 8).join(", ") + (seen.parts.length > 8 ? ", ..." : ""));
+    out.push("", ...seen.lines, ...seen.loose.map((words) => "! " + words));
+    if (data.consequences) out.push("", "Not listed: " + data.consequences + " that only moved because of these.");
+    if (data.truncated) out.push("", "The page is too large: some elements were not compared.");
+    if ((seen.clash || []).length) out.push("", clash(seen.clash, picture));
+    const warned = (seen.groups.find((one) => one.warn.length) || seen.groups.at(-1)).id, free = ids.filter((id) => id !== warned);
+    return out.join("\n") + `
+
+! = say something about it.  = is worked out for you; rely on it. ${seen.pictures ? "Nothing on a picture has a name: look at both, and give each a title." : "The HTML files hold nothing more you need."}
+
+Now say what it means:
+diff-anything annotate ${shell(picture)} <<'END'
+# the whole change in one line, the most important thing first
+${(free.length ? free : ids).slice(0, 2).join(" ")}: short title | what is different for the person using it
+${warned}?: short title | what looks like a loss or a mistake, as a question
+END
+- One line per decision: join letters that are one decision (a b c:). Most changes are 2 to 4 lines.
+- Under 20 words each. The values are drawn for you, so leave them out.
+- ?: is a check. It stands out on the picture, so use it 0 to 3 times: something lost, harder to read, broken, or done to
+  only some of a set. "Does it still fit?" about everything is noise.
+- You see what changed, never why. No reasons, no praise.
+- A letter you skip keeps its values. \`hide x\` leaves x off.
+`;
+  }
+  const clash = (ids, picture) => ids.join(" ") + ": these run into each other on the picture. diff-anything annotate " + shell(picture) + " --stack draws before above after, with room for them";
+
+  // ---- the agent's lines
+  const REF = "(?:[a-z]{1,2}|\\d{1,4})", REFS = REF + "(?:(?:\\s*[,&+]\\s*|\\s+and\\s+|\\s+|\\s*-\\s*)" + REF + ")*", LINE = new RegExp("^\\[?(" + REFS + ")\\]?\\s*(\\?|:|\\)|=|—|–|\\||\\.(?=\\s))\\s*[:|]?\\s*(.*)$", "i");
+  const span = (ids) => (ids.length ? ids[0] + (ids.length > 1 ? " to " + ids.at(-1) : "") : "none");
+  function refs(text, known, where) {
+    const { ids, numbers } = known, words = text.toLowerCase().replace(/\band\b/g, " ").replace(/\b([a-z]{1,2})\s*-\s*([a-z]{1,2})\b/g, (all, a, b) => (ids.includes(a) && ids.includes(b) ? ids.slice(ids.indexOf(a), ids.indexOf(b) + 1).join(" ") : all));
+    return unique((words.match(new RegExp(REF, "g")) || []).map((one) => { if (ids.includes(one)) return one; if (/^\d/.test(one) && numbers.includes(Number(one))) return Number(one); return stop(where + ': there is no "' + one + '". The differences here are ' + span(ids) + "."); }));
+  }
+  // The letters at the start of a line whose rest says why: hide d, it only moved.
+  function leading(text, known, where) {
+    const all = (new RegExp("^\\[?(" + REFS + ")(?![a-z0-9])", "i").exec(text.trim()) || ["", text])[1], some = all.split(/[\s,&+]+/).filter((one) => one && one !== "and"), wrong = some.findIndex((one) => !/-/.test(one) && !known.ids.includes(one.toLowerCase()) && !known.numbers.includes(Number(one)));
+    return refs(wrong > 0 ? some.slice(0, wrong).join(" ") : all, known, where);
+  }
+  const empty = () => ({ headline: "", summary: "", items: [], hide: [], zoom: [], forget: [], clear: false, rest: "" });
+  function parse(text, known) {
+    const said = empty(); let last = null; const example = known.ids[0] || "a";
+    text.replace(/^\uFEFF/, "").split(/\r?\n/).forEach((raw, at) => {
+      const line = raw.trim(), where = "line " + (at + 1); if (!line) { last = null; return; } if (line.startsWith("```") || line === "END" || line === "EOF") return;
+      const plain = line.replace(/^[-*•]\s+/, "").replace(/\*\*|`/g, "").trim(); let m = /^(#+|headline:|summary:|>)\s*(.*)$/i.exec(plain);
+      if (m) {
+        const body = m[2].trim(), kind = m[1].toLowerCase(); last = null;
+        if (kind === "summary:" || kind === ">" || (kind[0] === "#" && said.headline)) said.summary = [said.summary, body].filter(Boolean).join(" ");
+        else { const split = body.indexOf(" | "); said.headline = (split < 0 ? body : body.slice(0, split)).trim(); if (split >= 0 && body.slice(split + 3).trim()) said.summary = body.slice(split + 3).trim(); }
+        return;
+      }
+      if (/^clear[.!]?$/i.test(plain)) { Object.assign(said, empty(), { clear: true }); last = null; return; }
+      if ((m = /^(hide|zoom|clear)\b:?\s+(.*)$/i.exec(plain))) { const to = { hide: "hide", zoom: "zoom", clear: "forget" }[m[1].toLowerCase()]; said[to].push(...leading(m[2], known, where)); last = null; return; }
+      m = LINE.exec(plain);
+      // A sentence that ran on can start like a line: "by 4. Look again". Then it names nothing there is.
+      if (m && last && !/[?:]/.test(m[2]) && !m[1].toLowerCase().split(/[\s,&+-]+/).every((one) => known.ids.includes(one) || known.numbers.includes(Number(one)))) m = null;
+      if (m) {
+        const check = m[2] === "?", body = m[3].trim(), split = /\s*\|\s*|\s+[—–]\s+/.exec(body);
+        let [title, say] = split ? [body.slice(0, split.index), body.slice(split.index + split[0].length)] : body.length > 45 || /[.?]$/.test(body) ? ["", body] : [body, ""];
+        if (!title && !say) stop(where + ': "' + line + '" says nothing. Write it as\n  ' + m[1] + ": short title | what it means");
+        if (check && !(title + say).includes("?") && !/\b(check|confirm|verify|make sure|intended|meant)\b/i.test(title + say)) say = (say.replace(/[. ]+$/, "") + ". Was this intended?").replace(/^[. ]+/, "");
+        last = { refs: refs(m[1], known, where), title: title.trim(), say: say.trim(), check }; said.items.push(last); return;
+      }
+      if (last) { last.say = (last.say + " " + plain).trim(); return; }
+      stop(where + ': "' + cut(line, 60) + '" names no difference. Start it with the letters it is about:\n  ' + example + ": " + cut(line, 60) + "\nor with # if it is about the whole change.");
+    });
+    if (!said.headline && !said.summary && !["items", "hide", "zoom", "forget"].some((key) => said[key].length) && !said.clear) stop("Nothing to draw. Send lines on stdin, such as\n  # the whole change in one line\n  " + example + ": short title | what it means");
+    return said;
+  }
+  // A notes file as it always was, with letters where it names changes and "check": true for a check.
+  function file(given, known) {
+    const said = empty(), from = Array.isArray(given) ? { notes: given } : given; said.clear = true; said.headline = String(from.headline || ""); said.summary = String(from.summary || ""); said.rest = from.rest === "hide" ? "hide" : "";
+    if (from.notes !== undefined && !Array.isArray(from.notes)) stop('"notes" is a list: {"notes": [{"changes": [' + (known.numbers[0] || 1) + '], "title": "...", "say": "..."}]}');
+    for (const [at, note] of (from.notes || []).entries()) {
+      const named = refs([].concat(note.changes ?? []).join(" "), known, "note " + (at + 1)); if (!named.length) stop("note " + (at + 1) + ' names no difference: "changes" takes letters (' + span(known.ids) + ') or numbers, such as "changes": ["' + known.ids[0] + '"]');
+      if (note.hide === true) { said.hide.push(...named); continue; }
+      const extra = note.title === "" ? { title: "" } : {}; for (const key of ["properties", "values", "closeUp"]) if (note[key] !== undefined) extra[key] = note[key];
+      if (typeof extra.closeUp === "string") { const one = known.groups.find((it) => it.id === extra.closeUp.toLowerCase()); extra.closeUp = one ? one.n[0] : true; }
+      said.items.push({ refs: named, ...(note.title !== undefined ? { title: String(note.title) } : {}), say: [note.say, note.ask].filter(Boolean).join(" "), check: note.check === true, ...(Object.keys(extra).length ? { extra } : {}) });
+    }
+    return said;
+  }
+
+  const speaks = (item) => Boolean(item.title || item.say || (item.extra && (item.extra.properties || item.extra.values !== undefined)));
+  // Whether this item says something about a group: by its letter, or by the number of something in it.
+  const about = (item, one) => item.refs.some((ref) => (typeof ref === "string" ? ref === one.id : one.n.includes(ref) && (!item.extra || !item.extra.properties || item.extra.properties.some((name) => (one.pairs[ref] || []).some((own) => own.toLowerCase() === String(name).toLowerCase().replace("colour", "color"))))));
+
+  // Reads what came in, joins it to what was said before, and makes the notes the page takes. A later line replaces what
+  // was said about its letters and nothing else.
+  function read(text, state, plain) {
+    const { groups } = state.look, known = { ids: groups.map((one) => one.id), numbers: state.data.changes.map((change) => change.n), groups }, was = state.said;
+    if (!groups.length) stop("There are no differences to annotate.");
+    const bare = text.replace(/^\uFEFF/, "").replace(/^\s*```\w*\s*$/gm, "").trim(); let said;
+    if (!bare && plain && plain.again) said = empty();
+    else if (/^(\{|\[\s*[{\]])/.test(bare)) { let given; try { given = JSON.parse(bare); } catch (error) { stop("The JSON does not parse: " + (plain && plain.wrong ? plain.wrong : error.message) + ". Plain lines work too:\n  a: short title | what it means"); } said = file(given, known); }
+    else said = parse(text, known);
+    if (was && !said.clear) {
+      const now = new Set([...said.items.flatMap((item) => item.refs), ...said.hide, ...said.forget]), left = was.items.map((item) => ({ ...item, refs: item.refs.filter((ref) => !now.has(ref)) })).filter((item) => item.refs.length);
+      said.items = [...left, ...said.items]; const kept = new Set(said.items.flatMap((item) => item.refs));
+      said.hide = unique([...was.hide.filter((ref) => !said.forget.includes(ref)), ...said.hide]).filter((ref) => !kept.has(ref)); said.zoom = unique([...was.zoom.filter((ref) => !said.forget.includes(ref)), ...said.zoom]); said.rest = said.rest || was.rest || "";
+      if (!said.headline) { said.headline = was.headline; said.summary = said.summary || was.summary; }
+    }
+    delete said.clear; delete said.forget;
+    if (state.look.pictures) for (const item of said.items) if (!item.title) stop(item.refs.join(" ") + ": needs a title. These are pictures, so nothing on them has a name:\n  " + item.refs.join(" ") + ": what it is | " + (item.say || "what is different"));
+    // An edge that comes out the same once rounded is no question to put on a picture. What nobody spoke about is asked in the tool's own words. Hiding it is speaking about it.
+    const auto = plain && plain.today ? [] : groups.filter((one) => said.rest !== "hide" && !said.hide.includes(one.id) && !said.items.some((item) => speaks(item) && about(item, one))).flatMap((one) => {
+      const strong = one.warn.find((words) => !words.startsWith("facts") && !/contrast on white (\S+) -> \1 /.test(words)); if (!strong) return [];
+      return [{ refs: [one.id], title: one.title || (one.quote ? "“" + one.quote + "”" : "This"), say: upper(strong.replace(/^it also broke something: /, "")) + ". Was this intended?", check: true, auto: true }];
+    });
+    return { said, auto: auto.map((item) => item.refs[0]), items: [...said.items, ...auto], notes: notes({ ...said, items: [...said.items, ...auto] }, state) };
+  }
+
+  function notes(said, state) {
+    const { groups } = state.look, by = new Map(state.data.changes.map((change) => [change.n, change])), G = new Map(groups.map((one) => [one.id, one])), out = { notes: [] }; for (const key of ["headline", "summary"]) if (said[key]) out[key] = said[key];
+    const numbers = (list) => unique(list.flatMap((ref) => (typeof ref === "number" ? [ref] : G.get(ref).n)));
+    const zoomed = (list) => { const ref = said.zoom.find((one) => list.includes(one)); return ref === undefined ? undefined : numbers([ref])[0]; };
+    const made = (item) => { const note = {}; if (item.title) note.title = item.title; if (item.say) note.say = item.auto ? item.say.replace(/ -> /g, " → ") : item.say; if (item.check) note.check = true; Object.assign(note, item.extra || {}); const zoom = zoomed(item.refs); if (zoom !== undefined && note.closeUp === undefined) note.closeUp = zoom; return note; };
+    // Every note names whole groups: then every other group stays exactly as it was measured.
+    if ([...said.items.flatMap((item) => item.refs), ...said.hide, ...said.zoom].every((ref) => typeof ref === "string") && !said.items.some((item) => item.extra && item.extra.properties)) {
+      const at = (list) => list.map((id) => groups.indexOf(G.get(id)));
+      for (const item of said.items) out.notes.push({ changes: numbers(item.refs), groups: at(item.refs), ...made(item) });
+      for (const id of said.hide) out.notes.push({ changes: G.get(id).n, groups: at([id]), hide: true });
+      for (const id of said.zoom) if (!said.items.some((item) => item.refs.includes(id)) && !said.hide.includes(id)) out.notes.push({ changes: [G.get(id).n[0]], groups: at([id]), closeUp: G.get(id).n[0] });
+      if (said.rest) out.rest = said.rest; return out;
+    }
+    // Next to notes about single elements a group can only be said by its properties, as in any notes file.
+    const cover = (list) => {
+      const changes = numbers(list), pairs = new Set(), all = changes.flatMap((n) => keysOf(by.get(n)).map((key) => n + "|" + key));
+      for (const ref of list) if (typeof ref === "number") for (const key of keysOf(by.get(ref))) pairs.add(ref + "|" + key); else for (const [n, keys] of Object.entries(G.get(ref).pairs)) for (const key of keys) pairs.add(n + "|" + key);
+      return { changes, ...(all.every((pair) => pairs.has(pair)) || !pairs.size ? {} : { properties: unique([...pairs].map((pair) => pair.split("|")[1])).sort() }) };
+    };
+    for (const item of said.items) out.notes.push({ ...cover(item.refs), ...made(item) });
+    if (said.hide.length) {
+      // The page leaves out all or nothing, so what stays is written out with the name it had.
+      out.rest = "hide"; const spoken = said.items.flatMap((item) => item.refs), hidden = numbers(said.hide);
+      for (const one of groups) if (!said.hide.includes(one.id) && !spoken.includes(one.id) && !one.n.every((n) => hidden.includes(n) || spoken.includes(n))) { const zoom = zoomed([one.id]), title = (one.title || "") + (one.n.length > 1 ? " ×" + one.n.length : ""); out.notes.push({ ...cover([one.id]), ...(title ? { title } : {}), ...(zoom === undefined ? {} : { closeUp: zoom }) }); }
+    } else for (const ref of said.zoom) if (!said.items.some((item) => item.refs.includes(ref))) out.notes.push({ changes: [numbers([ref])[0]], closeUp: true });
+    if (said.rest) out.rest = said.rest; return out;
+  }
+
+  // ---- the agent's words against the measurements
+  const UP = "larger|bigger|taller|wider|rounder|roomier|looser|increase[sd]?", DOWN = "smaller|shorter|narrower|tighter|sharper|squarer|denser|decrease[sd]?|reduced";
+  const WHY = /\b(to (?:improve|enhance|increase|emphasi[sz]e|simplify|modernis?z?e|make (?:it|the|them)|better)|for (?:better|improved|clarity|consistency|a cleaner)|improv(?:es|ed|ing)|enhanc(?:es|ed|ing)|cleaner|more (?:modern|polished|professional))\b/i;
+  function reread(said, state) {
+    const { look: { groups, lines, loose, page } } = state, bad = [], shown = [...lines, ...loose].join("\n") + page, known = squash(shown), nums = new Set((shown.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) || []).map(Number));
+    // A difference between the two sides of one value can be said too.
+    const steps = groups.flatMap((one) => one.rows).map((row) => { const [a, b] = [row.before, row.after].map((raw) => parseFloat((/^[\d.]+/.exec(String(raw || "0").trim()) || ["0"])[0]) || 0); return Math.abs(a - b); });
+    const fair = (word) => { const v = Number(word.replace(/,/g, "").replace(/\.$/, "")); return (v <= 12 && Number.isInteger(v)) || nums.has(v) || known.includes(squash(word)) || steps.some((step) => step > 0 && Math.abs(step - v) < 0.06); };
+    for (const [who, text, list] of [["the headline", said.headline, []], ["the summary", said.summary, []], ...said.items.map((item) => [item.refs.join(" "), (item.title || "") + " " + item.say, item.refs])]) {
+      for (const word of unique((text || "").match(re(`(?<![\\p{L}\\p{N}_#.])\\d[\\d,]*(?:\\.\\d+)?`, "g")) || [])) if (!fair(word)) bad.push(who + ': "' + word + '" is neither measured nor on the page');
+      const rows = groups.filter((one) => list.includes(one.id)).flatMap((one) => one.rows), ways = (some) => unique(some.map(direction).filter(Boolean)), hues = ways(rows.filter((row) => row.color)), sizes = ways(rows.filter((row) => !row.color && !row.text));
+      for (const [have, up, down, fits] of [[hues, "lighter|paler", "darker", rows.some((row) => row.property === "Text color") || !sizes.length], [sizes, UP, DOWN, true]]) for (const [way, wrong, right] of [[1, down, up], [-1, up, down]]) {
+        const m = new RegExp("\\b(" + wrong + ")\\b", "i").exec(text || ""); if (fits && have.length === 1 && have[0] === way && m && !new RegExp("\\b(" + right + ")\\b", "i").test(text)) bad.push(who + ': says "' + m[1] + '", but it was measured going the other way');
+      }
+      const why = WHY.exec(text || ""); if (why && !text.includes("?")) bad.push(who + ': "' + why[1] + '" is a reason or a verdict, which the files do not show. Say the effect, or ask');
+    }
+    return bad;
+  }
+
+  // What the picture says now, and what is worth another line.
+  function drawn(state, { said, auto, items }, how, picture) {
+    const { groups } = state.look, out = ["Drawn: " + picture, "What it says now:"], line = (item) => [item.title, item.say].filter(Boolean).join(" | "); if (said.headline) out.push("  # " + said.headline + (said.summary ? " | " + said.summary : "")); else if (said.summary) out.push("  # | " + said.summary);
+    for (const item of items) if (line(item)) out.push("  " + (item.check ? "? " : "") + line(item));
+    const left = groups.filter((one) => !said.hide.includes(one.id) && !auto.includes(one.id) && !said.items.some((item) => speaks(item) && about(item, one)));
+    if (left.length) out.push(said.rest === "hide" ? "  (left off: " + left.map((one) => one.id).join(" ") + ". Tell the person.)" : "  (values only: " + left.map((one) => one.id).join(" ") + ")"); if (said.hide.length) out.push("  (left off: " + said.hide.join(" ") + ". Tell the person.)");
+    const bad = []; if (how.clash.length) bad.push(clash(how.clash, picture));
+    const lost = items.filter((item) => item.say && !squash(how.words).includes(squash(item.auto ? item.say.replace(/ -> /g, " → ") : item.say))); if (lost.length) bad.push(lost.map((item) => item.refs.join(" ")).join(", ") + ": no room for these words on the picture. Join letters, or hide what matters least");
+    bad.push(...reread(said, state)); if (auto.length) bad.push(auto.join(" ") + ": you said nothing about its !, so the tool asked for you. Say it better, or leave it");
+    for (const item of said.items) {
+      const who = item.refs.join(" "), count = item.say.split(/\s+/).filter(Boolean).length; if (count > 24) bad.push(who + ": " + count + " words. Under 20 gets read");
+      if (!item.check && /\?|\b(check|confirm|verify)\b/i.test(item.say)) bad.push(who + ": this asks inside a statement. Drop the question, or make it a check: " + who + "?: title | question");
+    }
+    const checks = said.items.filter((item) => item.check).length; if (checks > 3) bad.push(checks + " checks. More than 3 and none stands out: keep what is a loss or looks like a mistake"); if (!said.headline) bad.push("no headline yet: # the whole change in one line");
+    return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. This is all of the text on the picture."])].join("\n") + "\n";
+  }
+
+  // The width a page gives itself, where it says one.
+  const width = (html) => { const all = [...html.matchAll(/(?:^|[}\s,])(?:html|body)[^{}]*\{[^}]*?(?<![\w-])width\s*:\s*(\d{3,4})px/g)]; return all.length ? Number(all.at(-1)[1]) : null; };
+  return { look, laid, found, read, drawn, width, parse, letter, group };
+})();

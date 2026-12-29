@@ -1,0 +1,28 @@
+Two pictures of the same thing, such as two screenshots.
+
+  diff-anything before.png after.png --out diff.png       lists what changed, by where it is
+  diff-anything annotate diff.png <<'END'                 every line needs a title: a picture has no names in it
+  # the whole change in one line
+  a c: what it is | what is different
+  hide b d
+  END
+
+  --scale 2     a screenshot of a phone, or of a sharp screen that does not say so
+  --stack       after over before, larger. Wide pictures come out so by themselves. --side: beside each other
+  --labels, --theme, --html, --json as for pages. --json prints the list, as start and page take it
+
+- Look at both pictures before you name anything. It sees dots, not things: it can tell that words changed, not what they say.
+- Join what is one change (a c:), and hide what only follows from it: most things that "moved" do.
+- Use the original files at the same size. Squashed copies hide small changes and make up others.
+- If you have the HTML of both, compare that: it knows names, words and exact values.
+
+A page of your own round two pictures, or changes you measured yourself (a map, a 3D part, a recording):
+  diff-anything start before.png after.png --out page.html      writes changes.json: name what is in it, drop the rest
+  diff-anything page page.html --png picture.png
+  <diff-version id="was" src="before.png"></diff-version>
+  <diff-version id="now" src="after.png" changes="changes.json"></diff-version>
+  {"measuredBy": "compare_parts.py", "changes": [{"name": "The arm",
+     "whereBefore": {"left": 420, "top": 310, "width": 160, "height": 40}, "whereAfter": {"left": 420, "top": 310, "width": 160, "height": 60},
+     "measurements": {"Thickness": {"from": "6 mm", "to": "9 mm"}}, "comment": "why, or what to check"}]}
+  Places are in the picture's own pixels. Leave out whereBefore for something new, whereAfter for something gone.
+  Do not read numbers off a picture by eye.
