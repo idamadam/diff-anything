@@ -57,6 +57,7 @@ pub fn html_name(name: &str) -> QualName {
 
 impl Pages {
     pub fn new(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32) -> Self {
+        fit::allow();
         let main = HtmlDocument::from_html(
             html,
             DocumentConfig {
@@ -136,9 +137,9 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
-            for find in [fit::from_style, fit::from_lines] {
+            for find in [fit::from_style, fit::widest, fit::columns, fit::from_lines] {
                 let changed = self.with(page, |doc| {
-                    let all = find(doc);
+                    let all = find(doc, &mut own.tables);
                     let any = !all.is_empty();
                     own.put(doc, all);
                     any

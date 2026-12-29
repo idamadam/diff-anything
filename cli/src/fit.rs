@@ -12,7 +12,21 @@ pub const FIT: &str = "da-fit";
 const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
-const DEFAULTS: &str = "input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px}button{border-width:2px}";
+const DEFAULTS: &str = "input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
+button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
+input{width:12.8625em;border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
+input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:13px;margin:3px 3px 3px 4px;padding:0}input[type=radio]{margin:3px 3px 0 5px}\
+input[type=range]{width:129px;margin:2px}input[type=file],input[type=color]{width:auto;padding:0}";
+
+/// Turns on what the engine reads only when asked.
+pub fn allow() {
+    stylo_static_prefs::set_pref!("layout.css.text-wrap-style.balance.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.text-wrap-style.pretty.enabled", true);
+}
+
+/// Tables whose columns are being measured: how wide each is on the page, and how wide its columns would like to be.
+#[derive(Default)]
+pub struct Tables(HashMap<NodeId, (f64, Vec<f64>)>);
 
 #[derive(Default, Clone)]
 pub struct Fix {
@@ -34,6 +48,7 @@ impl Fix {
 #[derive(Default)]
 pub struct Fits {
     pub fixes: HashMap<NodeId, Fix>,
+    pub tables: Tables,
     keys: HashMap<String, usize>,
     document: usize,
     size: (f32, f32),
@@ -57,6 +72,7 @@ impl Fits {
 
     /// Takes everything off again. Says whether there was anything.
     pub fn clear(&mut self, doc: &mut BaseDocument) -> bool {
+        self.tables.0.clear();
         let old = std::mem::take(&mut self.fixes);
         let mut change = doc.mutate();
         for id in old.keys() {
@@ -138,21 +154,17 @@ fn elements(doc: &BaseDocument) -> Vec<NodeId> {
 }
 
 /// The fixes that follow from what the style sheets say.
-pub fn from_style(doc: &BaseDocument) -> HashMap<NodeId, Fix> {
+pub fn from_style(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     for id in elements(doc) {
         let Some(node) = doc.get_node(id) else { continue };
-        let Some(display) = node.display_style() else { continue };
-        let display = format!("{display:?}");
         let name = tag(node);
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
         } else if name == "input" {
             sit(doc, node, &mut out);
-        } else if display.contains("Inline") && !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed") {
-            if look(doc, id, "display") == "inline" {
-                pad(doc, node, &mut out);
-            }
+        } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table") && look(doc, id, "display") == "inline" {
+            pad(doc, node, &mut out);
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
             share(doc, node, &mut out);
         }
@@ -228,7 +240,7 @@ fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     }
     let Some(editor) = node.element_data().and_then(|e| e.text_input_data()) else { return };
     let Some(layout) = editor.editor.try_layout() else { return };
-    let Some((over, under)) = layout.lines().next().and_then(|l| l.runs().next().map(|r| (r.font_metrics().ascent.round() as f64, r.font_metrics().descent.round() as f64))) else { return };
+    let Some((over, under)) = layout.lines().next().map(|l| (l.metrics().baseline - l.metrics().block_min_coord, l.metrics().block_max_coord - l.metrics().baseline)).map(|(a, b)| (a as f64, b as f64)) else { return };
     let edge = |which: &str| px(doc, id, &format!("padding-{which}")) + px(doc, id, &format!("border-{which}-width"));
     let tall = node.unrounded_layout().size.height as f64;
     let inside = tall - edge("top") - edge("bottom");
@@ -356,8 +368,72 @@ fn share(doc: &BaseDocument, table: &Node, out: &mut HashMap<NodeId, Fix>) {
     out.insert(table.id, fix);
 }
 
+/// The cells of a table that take one column each, by column. Nothing where a column has none, or has a width of its own.
+fn by_column(doc: &BaseDocument, table: NodeId) -> Option<Vec<NodeId>> {
+    let mut first: Option<NodeId> = None;
+    let mut stack = vec![table];
+    while let Some(id) = stack.pop() {
+        for child in doc.get_node(id)?.children.iter().copied() {
+            let Some(node) = doc.get_node(child).filter(|n| n.is_element()) else { continue };
+            match look(doc, child, "display").as_str() {
+                "table-row" => first = first.or(Some(child)),
+                "table-row-group" | "table-header-group" | "table-footer-group" if first.is_none() => {
+                    first = node.children.iter().copied().find(|r| look(doc, *r, "display") == "table-row");
+                }
+                "table-column" | "table-column-group" => return None,
+                _ => {}
+            }
+        }
+    }
+    let cells: Vec<NodeId> = doc.get_node(first?)?.children.iter().copied().filter(|c| look(doc, *c, "display") == "table-cell").collect();
+    let plain = cells.iter().all(|c| doc.get_node(*c).is_some_and(|n| {
+        !n.attrs().unwrap_or(&[]).iter().any(|a| &*a.name.local == "colspan" && a.value != "1") && n.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) == "Auto")
+    }));
+    (plain && !cells.is_empty()).then_some(cells)
+}
+
+/// Asks each table that is wider than it needs to be how wide its columns would be if it weren't.
+pub fn widest(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for id in elements(doc) {
+        let Some(node) = doc.get_node(id).filter(|n| tag(n) == "table") else { continue };
+        if look(doc, id, "table-layout") == "fixed" || by_column(doc, id).is_none() {
+            continue;
+        }
+        tables.0.insert(id, (node.unrounded_layout().size.width as f64, vec![]));
+        let mut fix = Fix { own: "width:max-content;min-width:0px;max-width:none;".into(), ..Default::default() };
+        keep(doc, id, &mut fix, &["min-width", "max-width"]);
+        out.insert(id, fix);
+    }
+    out
+}
+
+/// Shares a table's spare room out as a browser does: to each column by how wide it would like to be.
+pub fn columns(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for (id, (room, _)) in tables.0.drain() {
+        let Some(cells) = by_column(doc, id) else { continue };
+        let wide = |id: NodeId| doc.get_node(id).map_or(0.0, |n| n.unrounded_layout().size.width as f64);
+        let likes: Vec<f64> = cells.iter().map(|c| wide(*c)).collect();
+        let (all, whole) = (likes.iter().sum::<f64>(), wide(id));
+        let mut fix = Fix { own: format!("width:{room}px;box-sizing:border-box;"), ..Default::default() };
+        keep(doc, id, &mut fix, &["box-sizing"]);
+        out.insert(id, fix);
+        let spare = room - whole;
+        if spare < 0.0 || all <= 0.0 {
+            continue;
+        }
+        for (cell, like) in cells.iter().zip(&likes) {
+            let mut fix = Fix { own: format!("box-sizing:border-box;width:{}px;", like + spare * like / all), ..Default::default() };
+            keep(doc, *cell, &mut fix, &["box-sizing"]);
+            out.insert(*cell, fix);
+        }
+    }
+    out
+}
+
 /// The fixes that need to know where lines break: `text-wrap: balance` and `pretty`.
-pub fn from_lines(doc: &BaseDocument) -> HashMap<NodeId, Fix> {
+pub fn from_lines(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     let mut done = HashSet::new();
     for id in elements(doc) {
