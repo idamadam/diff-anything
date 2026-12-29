@@ -28,7 +28,8 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
     let result = page.ask("(document.getElementById('diff-anything-result') || {}).textContent || null")?.unwrap_or_default();
     match read("")?.as_deref() {
         Some("ready") => {}
-        Some("failed") => return Err(format!("The page could not compare: {result}")),
+        // One thing wrong to a line, as the shell says it.
+        Some("failed") => return Err(format!("The page could not compare: {}", result.replace("\\n", "\n"))),
         Some("empty") => return Err("The page's two slots are still empty: put the before and the after HTML in them first.".into()),
         _ => return Err("The page did not finish comparing.".into()),
     }
