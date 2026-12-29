@@ -88,7 +88,7 @@ say '# x\na: Edge' "annotated somewhere else" 0 "Drawn: $work/other.png" "$work/
 wide=$here/../dev/bench/pairs/nav-header
 check "a wide piece" 0 "without your words yet: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out wide.png
 if grep -q "run into each other" out; then no "annotations run into each other"; else ok; fi
-say '# Shorter menu\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
+say '# Shorter menu, heading on two lines\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
 if grep -q "note-rows .note-row > .prop" wide.html; then ok; else no "long values were not given room"; fi
 
 # Only on a picture somebody wrote on does a line go on over it, to what it is about. As data it is as it was.

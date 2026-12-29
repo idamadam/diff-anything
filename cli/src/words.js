@@ -114,7 +114,10 @@ globalThis.Words = (() => {
     const cell = node && node.closest("td, th"); if (cell) node = cell;
     const up = node && node.parentElement; if (!up) return null;
     if (/^t[dh]$/.test(node.localName)) { const cells = up.cells || [], [head] = cells; if (cells.every((one) => one.localName === "th")) return null; return head && head !== node && clean(textOf(head)) ? "row " + quoted(textOf(head), 30) : null; }
-    const all = kids(up).filter((one) => clean(textOf(one))), own = clean(textOf(node)), at = all.indexOf(node); if (all.length > 4) return null;
+    const all = kids(up).filter((one) => clean(textOf(one))), own = clean(textOf(node)), at = all.indexOf(node), same = (a, b) => a.localName === b.localName && first(a) === first(b);
+    // One of a row of things alike, behind the word that names the row: in "Top". The one next to it is no name for it.
+    if (at > 0 && own.length <= 24 && all.length > 2 && all.slice(1).every((one) => same(one, node)) && !same(all[0], node) && clean(textOf(all[0])).length <= 24) return "in " + quoted(textOf(all[0]), 24);
+    if (all.length > 4 || (at > 0 && same(all[at - 1], node))) return null;
     if (!own) return all.length ? "beside " + quoted(bits(all[0]).map((one) => (one.nodeType === 3 ? one.data : "")).join(" ").trim() || textOf(all[0]), 30) : null;
     if (own.length > 24 || at < 1 || kids(node).length) return null; const said = clean(textOf(all[at - 1])); return said.length <= 30 ? "beside " + quoted(said, 30) : null;
   };
@@ -141,6 +144,8 @@ globalThis.Words = (() => {
     const visible = (node) => shown(node) && view.getComputedStyle(node).visibility !== "hidden";
     const words = [page.body, ...all].filter(visible).flatMap((node) => [...bits(node).filter((one) => one.nodeType === 3).map((one) => clean(one.data)), ...(/^(input|textarea)$/.test(node.localName) && !/^(checkbox|radio|hidden)$/.test(node.type) ? [clean(node.value || node.getAttribute("placeholder"))] : [])]).filter(Boolean), text = words.join(" \n ");
     const long = text.length > LONG, old = board.frames.before.contentWindow.document.body, over = long ? new Map([...headingsOf(old), ...headingsOf(page.body)]) : null, room = !long ? 160 : groups.length <= 20 ? 50 : groups.length <= 40 ? 35 : 20;
+    // A page under one heading: that it is in there says nothing.
+    const whole_page = (node, spot) => over && !place(node) && new Set(over.values()).size === 1 && under(node) === spot;
     const under = (node) => { const head = over && node && over.get(node); return head ? quoted(ownText(head)) : null; };
     const nodeOf = (change) => element(change, change.after ? "after" : "before");
     const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
@@ -173,10 +178,10 @@ globalThis.Words = (() => {
         if (note.inside) head += ", inside the " + note.inside.toLowerCase();
       }
       if (name === "Column" && texts.length) head = "Column " + quoted(texts[0], 26);
-      const named = many === 1 && nodes[0] && ((copy && !long) || !texts.length || nodes[0].closest("td, th")) ? label(nodes[0]) : null; one.named = named;
+      const named = many === 1 && nodes[0] && ((copy && !long) || !texts.length || note.kind === "added" || note.kind === "removed" || changes.every((change) => change.move) || nodes[0].closest("td, th")) ? label(nodes[0]) : null; one.named = named;
       const spots = unique(nodes.map((node) => node && (place(node) || under(node)))), spot = spots.length === 1 && spots[0];
-      if (spot && !["Sidebar", "Column"].includes(name) && squash(spot.replace(/^"|"$/g, "")) !== squash(texts.length === 1 ? texts[0] : "") && (!named || named.startsWith("row "))) head += ", in " + spot;
-      if (named) head += ", " + named;
+      if (spot && !["Sidebar", "Column"].includes(name) && squash(spot.replace(/^"|"$/g, "")) !== squash(texts.length === 1 ? texts[0] : "")) head += named && whole_page(nodes[0], spot) ? "" : ", in " + spot;
+      if (named && !(spot && !whole_page(nodes[0], spot) && named.startsWith("in ")) && !(name === "Column")) head += ", " + named;
       // How many look-alikes did the same.
       let peers = null; one.some = null;
       if (nodes[0] && !copy && !rewritten && !note.everywhere && note.kind === "changed" && !changes.every((change) => keysOf(change).includes("Moved"))) {
@@ -196,6 +201,11 @@ globalThis.Words = (() => {
         return row.text ? values(row) : row.before === undefined && row.after === undefined ? lower(clean(row.property)) : (property && !note.everywhere ? property + " " : "") + values(row, corner);
       });
       one.head = head; one.body = note.kind !== "changed" ? note.kind : said.join("; ") || "rewritten"; one.more = [];
+      // Where it was put, so that nobody has to guess. What is placed by hand has no place in a row.
+      if (note.kind === "added" && many === 1 && nodes[0] && nodes[0].parentElement && !/absolute|fixed/.test(nodes[0].ownerDocument.defaultView.getComputedStyle(nodes[0]).position)) {
+        const row = kids(nodes[0].parentElement).filter((one) => clean(textOf(one))), at = row.indexOf(nodes[0]), next = at > 0 ? row[at - 1] : row[at + 1];
+        if (at >= 0 && next && clean(textOf(next)).length <= 60) one.body += (at > 0 ? ", after " : ", first, before ") + quoted(textOf(next), 26);
+      }
       if (long && many > 1 && note.kind !== "changed") {
         const all = changes.map((change, at) => "- " + (spots.length > 1 && (place(nodes[at]) || under(nodes[at])) ? "in " + (place(nodes[at]) || under(nodes[at])) + ": " : "") + quoted(side(change).text, 60 + room));
         if (all.length < MEMBERS + 3) one.more.push(...all); else one.more.push(...all.slice(0, MEMBERS), "- and " + (all.length - MEMBERS) + " more. --json lists them all, with their numbers");
@@ -313,8 +323,9 @@ diff-anything annotate ${shell(picture)}${named ? "" : " --out THE-FILE-YOU-WERE
 ${(free.length ? free : ids).slice(0, 2).join(" ")}: short title | what is different for the person using it
 ${warned}?: short title | what looks like a loss or a mistake, as a question, and what goes wrong if it is one
 END
-- Always write the # line: it is the title on the picture.
+- Always write the # line: it is the title on the picture. If you ask something with ?, the # line says that first.
 - One line per decision: join letters that are one decision (a b c:). Most changes are 2 to 4 lines.
+- Name each thing that came, went or moved ("Lotte joins Tuesday", not "names reshuffled"). Say where it is or how big only as listed.
 - Under 20 words each. The values are drawn for you, so leave them out.
 - ?: is a check. It stands out on the picture, so use it 0 to 3 times: something lost, harder to read, broken, or done to
   only some of a set. "Does it still fit?" about everything is noise.
@@ -465,6 +476,13 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
     return bad;
   }
 
+  // The short names that came or went under these letters, where a note over several can lose them.
+  const passed = (state, one, several) => {
+    const { page, was = "" } = state.look, has = (text, words) => squash(text).includes(squash(words)), by = new Map(state.data.changes.map((change) => [change.n, change]));
+    return one.n.flatMap((n) => { const { before, after } = by.get(n) || {}, [a, b] = [before, after].map((side) => clean((side || {}).text)), short = (text) => text && text.split(" ").length <= 4 && /\p{L}{3}/u.test(text); return a === b || (a && b && !several) ? [] : [...(short(b) && !has(was, b) ? [b] : []), ...(short(a) && !has(page, a) ? [a] : [])]; });
+  };
+  const stems = (text) => (text || "").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)?.map((word) => word.slice(0, 5)) || [];
+
   // What the picture says now, and what is worth another line.
   function drawn(state, { said, auto, items, old = [], quiet = false }, how, picture, small) {
     const { groups } = state.look, out = ["Drawn: " + picture], line = (item) => [item.title, item.say].filter(Boolean).join(" | "), kept = state.said && old.some(Boolean) ? items.filter((item, at) => old[at]) : [], same = Boolean(state.said) && !quiet && said.headline === state.said.headline && said.summary === state.said.summary;
@@ -481,6 +499,13 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
       const who = item.refs.join(" "), count = item.say.split(/\s+/).filter(Boolean).length; if (count > 24) bad.push(who + ": " + count + " words. Under 20 gets read");
       if (item.turned) out.push("  (" + who + " asks something, so it is drawn as a check)");
     }
+    if (!state.look.pictures) for (const [at, item] of said.items.entries()) {
+      if (told[at]) continue;
+      const own = groups.filter((one) => item.refs.includes(one.id)), all = own.reduce((sum, one) => sum + one.n.length, 0), text = squash((item.title || "") + item.say), lost = all < 2 ? [] : unique(own.flatMap((one) => passed(state, one, own.length > 1))).filter((name) => !name.split(" ").some((word) => word.length > 2 && text.includes(squash(word))));
+      if (lost.length) bad.push(item.refs.join(" ") + ": does not name " + lost.slice(0, 5).map((name) => quoted(name, 24)).join(", ") + ". Say what came and what went");
+      const grew = /\b(longer|wider|bigger|larger|taller|narrower|smaller)\b/i.exec(item.title + " " + item.say); if (grew && own.length && own.every((one) => one.rows.length && one.rows.every((row) => row.text)) && !/\b(label|text|word|words|wording|name|title|sentence)\b/i.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + grew[1] + '", but only its words changed, not its size');
+    }
+    const asks = said.items.filter((item) => item.check), top = stems(said.headline + " " + said.summary); if (said.headline && asks.length && !(same || quiet) && !asks.some((item) => stems(item.title + " " + item.say + " " + groups.filter((one) => item.refs.includes(one.id)).map((one) => one.quote || "").join(" ")).some((stem) => top.includes(stem)))) bad.push("the headline leaves out what you ask in " + asks[0].refs.join(" ") + "?. That matters most: # say it first");
     const checks = said.items.filter((item) => item.check).length; if (checks > 3 && told.some((one) => !one)) bad.push(checks + " checks. More than 3 and none stands out: keep what is a loss or looks like a mistake"); if (!said.headline && !state.said) bad.push("no headline yet: # the whole change in one line");
     return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. Checked: nothing overlaps and all your words are there in full."]), ...(small ? ["To look at it, open " + small] : [])].join("\n") + "\n";
   }

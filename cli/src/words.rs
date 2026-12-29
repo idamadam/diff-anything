@@ -141,9 +141,9 @@ mod tests {
     fn what_is_worth_fixing() {
         for (text, says) in [
             ("a: Soft | To improve it", "\"To improve\" is a reason"), ("c: Corner | It is sharper", "says \"sharper\", but it was measured going the other way"), ("c: 77 now", "\"77\" is neither measured"), ("a: x | Is it fine?", "(a asks something, so it is drawn as a check)"),
-            ("b: x", "a: you said nothing about its !"), ("a: x", "no headline yet"), ("a: x | one two three four five six seven eight nine ten one two three four five six seven eight nine ten one two three four five", "25 words"),
+            ("b: x", "a: you said nothing about its !"), ("a: x", "no headline yet"), ("# Pay 120 now\na?: Edge | Too faint?", "the headline leaves out what you ask in a?"), ("a: x | one two three four five six seven eight nine ten one two three four five six seven eight nine ten one two three four five", "25 words"),
         ] { let heard = heard(text); let out = say("drawn", &[&state(), &heard, &json!({ "clash": [], "words": "" }), &json!("/x.png")]).unwrap(); assert!(out.contains(says), "{text}: {out}"); }
-        let heard = heard("# Pay 120 now\na?: Edge | Too faint?\nc: Rounder by 4");
+        let heard = heard("# Pay 120 now, faint edge\na?: Edge | Too faint?\nc: Rounder by 4");
         let out = say("drawn", &[&state(), &heard, &json!({ "clash": [], "words": "Too faint?" }), &json!("/x.png")]).unwrap();
         assert_eq!(out, "Drawn: /x.png\n  (values only: b d e)\nDone. Checked: nothing overlaps and all your words are there in full.\n");
     }

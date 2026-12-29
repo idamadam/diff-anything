@@ -11,7 +11,7 @@ diff-anything: draws what changed between two HTML files or two screenshots, wit
 2. diff-anything annotate PICTURE.png     with your words on stdin
    Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
-That is all most pictures need. Only for JSON, another layout, a theme or a page of your own: --help more
+That is all a picture needs, also with many small changes. Only for JSON, another layout or a theme: --help more
 ";
 pub const MORE: &str = include_str!("help/more.txt");
 pub const PAGE: &str = include_str!("help/page.txt");
