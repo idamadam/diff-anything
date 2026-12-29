@@ -184,5 +184,10 @@ if cmp -s err missing; then ok; else no "links that lead nowhere"; fi
 sed -n '/id="diff-anything-before"/,/^<\/script>$/p' linked.html | sed '1d;$d' > put
 if grep -q 'data:image/svg' put && cmp -s put inlined; then ok; else no "files put in the page"; diff put inlined | head; fi
 
+# A picture that could not be loaded is as big as what its alt says, as in Chrome.
+printf '<!doctype html><style>body{margin:10px;font:16px/1.4 Arial}img{width:120px;height:80px}</style><p><img src="gone.png" alt="Logo"></p><p><img src="gone.png" alt=""></p>' > gone.html
+echo 'JSON.stringify([...document.querySelectorAll("img")].map((one) => one.getBoundingClientRect()).map((box) => [box.width < 80, Math.round(box.height)]))' > gone.js
+if [ "$("$program" probe gone.html gone.js 640)" = '[[true,22],[false,80]]' ]; then ok; else no "a picture that is not there"; fi
+
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]

@@ -243,6 +243,7 @@ impl Pages {
             let all = own.work.within.is_none();
             if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
             if all { self.strip(page, &mut own, crate::strips::lay); }
+            if self.with(page, |doc| crate::missing::any(doc, &own)) == Some(true) { crate::missing::lay(&mut own, &mut |act| { self.with(page, |doc| act(doc)); self.main.resolve_at_frame_time(); }); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
             for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
@@ -280,6 +281,9 @@ impl Pages {
     fn strip(&mut self, page: usize, own: &mut Fits, act: fn(&BaseDocument, &mut crate::strips::Folds) -> HashMap<NodeId, Fix>) {
         if self.with(page, |doc| { let all = act(doc, &mut own.folds); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
     }
+
+    /// What is drawn for the pictures on a page that could not be loaded.
+    pub fn missing(&self, page: usize) -> HashMap<NodeId, crate::missing::Shown> { self.fits.get(&page).map(|own| own.missing.clone()).unwrap_or_default() }
 
     /// The columns on a page that words are split between.
     fn folds(&self, page: usize) -> crate::strips::Folds { self.fits.get(&page).map(|own| own.folds.clone()).unwrap_or_default() }
@@ -776,6 +780,7 @@ todo.push((id, vec![("style", own, style)], mark));
         crate::boxes::dress(self, self.frames.len());
         crate::tiles::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
+        crate::missing::dress(self, self.frames.len());
         self.dirty = true;
         self.settle();
         // A picture that a style sheet asked for just now is there once it is looked for.
@@ -1013,6 +1018,11 @@ pub fn stands_on(doc: &BaseDocument, id: NodeId, last: bool) -> Option<f64> {
     let text = root.element_data()?.inline_layout_data.as_ref()?;
     let line = if last { text.layout.lines().last() } else { text.layout.lines().next() }?;
     Some(top + line.metrics().baseline as f64 / scale)
+}
+
+/// How far down in an element the last line of its own words stands.
+pub fn baseline(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+    Some(doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?.layout.lines().last()?.metrics().baseline as f64 / DENSITY as f64)
 }
 
 /// How far the typeface an element asks for goes below the line, and how high its small letters are, for each dot of its size.

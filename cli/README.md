@@ -18,7 +18,7 @@ Not drawn as Chrome draws it:
 
 - Vertical text is drawn horizontally.
 - Small capitals in fonts that have none of their own, and bold Arabic, have other widths.
-- A picture that cannot be loaded keeps the size that the page gives it. Chrome shows its `alt` words there, at the size of the words. The program says which picture is missing.
+- The small sign for a picture that cannot be loaded is a likeness of Chrome's. Its `alt` words and its size are as in Chrome, but for pages with an old doctype that puts Chrome in quirks mode. The program says which picture is missing.
 - SVG filters of several steps, blur on text inside a line, and a mirrored blurred backdrop.
 - Some lines of text stand 1 or 2 device pixels higher or lower. List numbers in Inter can be 4 to 9 off.
 
