@@ -36,12 +36,15 @@ input[type=color]:disabled,:is(button,input[type=button],input[type=submit],inpu
 select:is(:disabled,fieldset[disabled] *){color:rgb(128,128,128);border-color:rgba(118,118,118,0.3)}option[disabled]{color:rgb(128,128,128)}";
 
 /// The parts of a control that a page can style by name, and the short names they go by here.
-const PARTS: [(&str, &str); 13] = [
+const PARTS: [(&str, &str); 14] = [
     ("placeholder", "words"), ("-webkit-input-placeholder", "words"), ("-webkit-progress-bar", "bar"), ("-webkit-progress-value", "value"),
     ("-webkit-meter-bar", "bar"), ("-webkit-meter-optimum-value", "value"), ("-webkit-slider-runnable-track", "bar"), ("-webkit-slider-thumb", "value"),
     ("-webkit-details-marker", "marker"), ("marker", "marker"), ("file-selector-button", "button"), ("-webkit-file-upload-button", "button"),
-    ("-webkit-calendar-picker-indicator", "icon"),
+    ("-webkit-calendar-picker-indicator", "icon"), ("first-letter", "letter"),
 ];
+
+/// The properties that the engine does not read.
+const NAMES: [&str; 17] = ["-webkit-line-clamp", "-webkit-box-orient", "accent-color", "field-sizing", "resize", "break-inside", "break-after", "break-before", "page-break-inside", "page-break-after", "page-break-before", "-webkit-column-break-inside", "column-rule", "column-rule-width", "column-rule-style", "column-rule-color", "column-fill"];
 
 /// What the engine does not read of a page's style sheets, said over again in properties of our own: `accent-color`,
 /// `field-sizing`, `resize`, `-webkit-line-clamp`, and everything said about a part of a control. Which rule wins is then for the engine to work out.
@@ -68,13 +71,15 @@ fn echo(css: &str, names: &mut Vec<String>) -> String {
         if head.contains("::-moz-") || head.contains("::-ms-") { continue; }
         let said: Vec<(&str, &str)> = split(body, ';').into_iter().filter_map(|one| one.split_once(':')).map(|(name, value)| (name.trim(), value.trim())).filter(|(name, _)| !name.contains(['{', '&', ' '])).collect();
         for one in split(head, ',') {
-            let one = one.trim();
+            // The one of them that can be written with a single colon.
+            let one = one.trim().strip_suffix(":first-letter").map_or(one.trim().to_string(), |own| format!("{}::first-letter", own.trim_end_matches(':')));
+            let one = one.as_str();
             let part = one.rsplit_once("::").and_then(|(base, name)| PARTS.iter().find(|(own, _)| *own == name).map(|(_, short)| (base.trim_end_matches(' '), *short, base.ends_with(' '))));
             let mut rule = String::new();
             for (name, value) in &said {
                 let own = match (part, *name) {
                     (Some((_, short, _)), name) if !name.starts_with("--") => format!("{short}-{name}"),
-                    (None, "accent-color" | "field-sizing" | "resize" | "-webkit-line-clamp" | "-webkit-box-orient") => name.to_string(),
+                    (None, name) if NAMES.contains(&name) => name.to_string(),
                     _ => continue,
                 };
                 rule.push_str(&format!("--da-{own}:{value};"));
@@ -121,11 +126,10 @@ pub fn without_comments(css: &str) -> String {
 }
 
 /// Reads the page's style sheets. Gives what to add to the engine's own, and which properties of ours are in it.
-pub fn read(doc: &BaseDocument) -> (String, Vec<String>) {
+pub fn read(sheets: &[(NodeId, String)]) -> (String, Vec<String>) {
     let (mut out, mut names) = (String::new(), vec![]);
-    for sheet in doc.query_selector_all("style").map(|all| all.to_vec()).unwrap_or_default() {
-        let css = text_of(doc, sheet);
-        if ["accent-color", "field-sizing", "resize", "-webkit-line-clamp", "-webkit-box-orient"].iter().chain(PARTS.iter().map(|(name, _)| name)).any(|name| css.contains(name)) { out.push_str(&echo(&without_comments(&css), &mut names)); }
+    for (_, css) in sheets {
+        if NAMES.iter().chain(PARTS.iter().map(|(name, _)| name)).any(|name| css.contains(name)) { out.push_str(&echo(&without_comments(css), &mut names)); }
     }
     // The longer name says less than the shorter one: `border`, then `border-radius`.
     names.sort_by_key(|name| name.len());
@@ -154,7 +158,7 @@ pub fn ours(doc: &BaseDocument, id: NodeId, name: &str) -> String {
 }
 
 /// Everything the page says about a part of a control, as CSS.
-fn part(doc: &BaseDocument, id: NodeId, short: &str, names: &[String]) -> String {
+pub fn part(doc: &BaseDocument, id: NodeId, short: &str, names: &[String]) -> String {
     names.iter().filter_map(|own| own.strip_prefix(short)?.strip_prefix('-').map(|name| (own, name))).filter_map(|(own, name)| {
         let value = look(doc, id, &format!("--da-{own}"));
         let value = value.trim().trim_end_matches("!important").trim();

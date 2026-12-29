@@ -191,7 +191,7 @@ pub fn opened<R>(d: &mut BaseDocument, id: NodeId, look: impl FnOnce(&ImageData)
 }
 
 /// Red, green, blue and alpha (0 to 255) of a colour written any way a style sheet can, or nothing.
-fn colour(doc: &BaseDocument, value: &str) -> Vec<f64> {
+pub fn colour(doc: &BaseDocument, value: &str) -> Vec<f64> {
     if !doc.css_declaration_is_valid("color", value) {
         return vec![];
     }

@@ -1,13 +1,16 @@
 mod boxes;
 mod cli;
+mod containers;
 mod controls;
 mod counting;
 mod dom;
 mod drawing;
 mod fit;
 mod fonts;
+mod grids;
 mod guest;
 mod inline;
+mod letters;
 mod pages;
 mod picture;
 mod pictures;
@@ -17,7 +20,9 @@ mod ruby;
 mod script;
 mod shadow;
 mod shot;
+mod strips;
 mod tiles;
+mod turns;
 mod words;
 
 use std::io::{IsTerminal, Read};

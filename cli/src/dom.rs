@@ -228,6 +228,15 @@ impl Pages {
                 self.main.resolve_at_frame_time();
             }
             const LAST: usize = 9;
+            // A container may be in another, and what is asked of it may make it bigger or smaller.
+            for _ in 0..if own.containers.asked() && own.work.within.is_none() { 8 } else { 0 } {
+                let more = self.with(page, |doc| { let all = own.containers.answer(doc, &own.fixes); let any = !all.is_empty(); own.put(doc, all); any });
+                if more != Some(true) { break }
+                self.main.resolve_at_frame_time();
+            }
+            let all = own.work.within.is_none();
+            if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
+            if all { self.strip(page, &mut own, crate::strips::lay); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
             for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
@@ -243,13 +252,30 @@ impl Pages {
                     // A table in a table is as wide as the room it gets there.
                     if if step == LAST { own.work.boxes.done() } else { own.work.shared() } { break }
                 }
+                if step == 6 {
+                    let subs = self.with(page, |doc| crate::grids::subs(doc)).unwrap_or_default();
+                    if !subs.is_empty() { crate::grids::line_up(subs, &mut own, &mut |act| { self.with(page, |doc| act(doc)); self.main.resolve_at_frame_time(); }); }
+                }
                 if step == 5 {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
             }
+            // The engine takes it that lines beside a float stay as they are where only what is above them grew.
+            if all && self.with(page, |doc| { let any = crate::letters::any(doc); if any { doc.set_incremental_layout(false); } any }) == Some(true) {
+                self.main.resolve_at_frame_time();
+                self.with(page, |doc| doc.set_incremental_layout(true));
+            }
+            if all && !own.folds.is_empty() { self.strip(page, &mut own, crate::strips::cut); }
         }
         self.fits.insert(page, own);
     }
+
+    fn strip(&mut self, page: usize, own: &mut Fits, act: fn(&BaseDocument, &mut crate::strips::Folds) -> HashMap<NodeId, Fix>) {
+        if self.with(page, |doc| { let all = act(doc, &mut own.folds); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
+    }
+
+    /// The columns on a page that words are split between.
+    fn folds(&self, page: usize) -> crate::strips::Folds { self.fits.get(&page).map(|own| own.folds.clone()).unwrap_or_default() }
 
     pub fn named(&self, page: usize) -> Vec<String> { self.fits.get(&page).map(|own| own.work.names.clone()).unwrap_or_default() }
 
@@ -403,8 +429,8 @@ impl Pages {
         const RAW: [&str; 7] = ["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext"];
         fn write(doc: &BaseDocument, node: &Node, raw: bool, own: &dyn Fn(NodeId, &str) -> Option<Option<String>>, out: &mut String) {
             match &node.data {
-                NodeData::Text(text) if raw => out.push_str(&text.content),
-                NodeData::Text(text) => out.push_str(&escaped(&text.content, false)),
+                NodeData::Text(text) if raw => out.push_str(&crate::letters::said(doc, node.id, &text.content)),
+                NodeData::Text(text) => out.push_str(&escaped(&crate::letters::said(doc, node.id, &text.content), false)),
                 NodeData::Comment { contents } => { out.push_str("<!--"); out.push_str(contents); out.push_str("-->"); }
                 _ => {
                     let Some(element) = node.element_data() else { return };
@@ -496,7 +522,7 @@ impl Pages {
         }
         let nudge = self.nudge(page, id);
         let round = self.fix(page, id).filter(|f| f.spaced()).is_some();
-        let part = self.part(page, id);
+        let (part, folds) = (self.part(page, id), self.folds(page));
         if let Some(part) = part {
             return self.with(page, |doc| flat(turned(doc, id, part))).unwrap_or_default();
         }
@@ -505,7 +531,9 @@ impl Pages {
             if !node.is_element() || !node.has_boxes() {
                 return vec![];
             }
-            let mut rects = inline_boxes(doc, id).unwrap_or_else(|| {
+            let inline = inline_boxes(doc, id);
+            let words = inline.is_some();
+            let mut rects = inline.unwrap_or_else(|| {
                 (if doc.get_node(id).and_then(|n| n.parent).is_none_or(|up| placed(doc, up)) { doc.node_client_rects(id) } else { Default::default() }).iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect()
             });
             for r in &mut rects {
@@ -516,7 +544,8 @@ impl Pages {
                 rects[0].x0 += px("margin-left");
                 rects[last].x1 -= px("margin-right");
             }
-            rects.into_iter().flat_map(|r| flat(turned(doc, id, r))).collect()
+            let rects = rects.into_iter().map(|r| turned(doc, id, r)).collect();
+            crate::strips::folded(doc, &folds, id, rects, words).into_iter().flat_map(flat).collect()
         })
         .unwrap_or_default()
     }
@@ -543,7 +572,21 @@ impl Pages {
             self.dress();
             return self.with(page, |doc| crate::drawing::text_boxes(doc, id, from, to).into_iter().flat_map(flat).collect()).unwrap_or_default();
         }
-        self.with(page, |doc| text_boxes(doc, id, from, to).into_iter().flat_map(|r| flat(turned(doc, id, r))).collect()).unwrap_or_default()
+        let folds = self.folds(page);
+        self.with(page, |doc| {
+            let rects = match crate::letters::of(doc, id) {
+                Some((of, first, last, more)) => {
+                    let there = |at: usize| if at >= last { at.saturating_add_signed(more) } else { at.min(first) };
+                    let mut out = if to > last { text_boxes(doc, id, there(from.max(last)), there(to)) } else { text_boxes(doc, id, there(from), there(to.min(first))) };
+                    let own = doc.get_node(of).and_then(|n| n.before()).and_then(|b| doc.get_node(b)?.children.first().copied());
+                    if let Some(own) = own.filter(|_| from < last && to > first) { out.splice(0..0, text_boxes(doc, own, from.saturating_sub(first), to.min(last) - first)); }
+                    out
+                }
+                None => text_boxes(doc, id, from, to),
+            };
+            let rects = rects.into_iter().map(|r| turned(doc, id, r)).collect();
+            crate::strips::folded(doc, &folds, id, rects, true).into_iter().flat_map(flat).collect()
+        }).unwrap_or_default()
     }
 
     /// offset left, top, width, height; client left, top, width, height; scroll width, height.
@@ -553,6 +596,7 @@ impl Pages {
         if !self.placed(page, id) { return vec![]; }
         let part = self.part(page, id);
         let (nudge, spaced) = (self.nudge(page, id), self.fix(page, id).is_some_and(|f| f.spaced()));
+        let folds = self.folds(page);
         self.with(page, |doc| {
             let root = doc.try_root_element().map(|n| n.id);
             let body = doc.find_body_node().map(|n| n.id);
@@ -573,6 +617,8 @@ impl Pages {
             } else {
                 blitz_dom::BoundingRect { x: at.x, y: at.y, width: at.width + nudge[2] - nudge[0], height: at.height + nudge[3] - nudge[1] }
             };
+            let mut at = at;
+            if !folds.is_empty() { let far = crate::strips::moved(doc, &folds, id); (at.x, at.y) = (at.x + far.0, at.y + far.1); }
             let border = node.unrounded_layout().border;
             let inside = |all: f64, a: f32, b: f32, own: f64| if own == 0.0 { 0.0 } else { whole(all - a as f64 - b as f64) };
             let (wide, tall) = (inside(at.width, border.left, border.right, node.client_width() as f64), inside(at.height, border.top, border.bottom, node.client_height() as f64));
@@ -704,12 +750,13 @@ impl Pages {
         let mut order: Vec<usize> = (1..=self.frames.len()).collect();
         order.sort_by_key(|page| std::cmp::Reverse(self.chain(*page).len()));
         for page in order {
+            let folds = self.folds(page);
             let drawn = self.with(page, |doc| {
                 let (w, h) = doc.viewport().logical_size();
                 let (w, h) = ((w * DENSITY).round() as u32, (h * DENSITY).round() as u32);
                 let mut scene = anyrender::Scene::new();
                 anyrender::PaintScene::push_clip_layer(&mut scene, peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, w as f64, h as f64));
-                blitz_paint::paint_scene(&mut scene, doc, 1.0, w, h, 0, 0);
+                crate::strips::paint(&mut scene, doc, &folds, (w, h));
                 anyrender::PaintScene::pop_layer(&mut scene);
                 scene
             });
@@ -769,11 +816,12 @@ impl Pages {
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
+        let folds = self.folds(0);
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         renderer.render_to_vec(
             |scene| {
                 scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::default());
-                blitz_paint::paint_scene(scene, &mut self.main, 1.0, w, h, 0, 0);
+                crate::strips::paint(scene, &mut self.main, &folds, (w, h));
             },
             &mut pixels,
         );
@@ -860,7 +908,7 @@ pub fn drawing_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
 
 /// A box as it comes out after everything around it has been turned, scaled or nudged with `transform`.
 pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
-    let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| Point::new(x, y));
+    let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| euclid::default::Point3D::new(x, y, 0.0));
     let (mut at, mut any) = (Some(id), false);
     while let Some(id) = at {
         let Some(node) = doc.get_node(id) else { break };
@@ -873,8 +921,11 @@ pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
             let turn = Affine::new([c[0], c[1], c[2], c[3], c[4] / scale, c[5] / scale]);
             for corner in &mut corners {
                 let moved = turn * Point::new(corner.x - own.x, corner.y - own.y);
-                *corner = Point::new(moved.x + own.x, moved.y + own.y);
+                (corner.x, corner.y) = (moved.x + own.x, moved.y + own.y);
             }
+            any = true;
+        } else if let Some(turn) = crate::turns::turn(doc, id) {
+            crate::turns::move_points(doc, id, &turn, &mut corners);
             any = true;
         }
         at = node.parent;
@@ -1167,7 +1218,7 @@ pub fn make(doc: &mut BaseDocument, space: &str, tag: &str) -> NodeId {
 pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
     match doc.get_node(id) {
         Some(node) => match &node.data {
-            NodeData::Text(text) => text.content.to_string(),
+            NodeData::Text(text) => crate::letters::said(doc, id, &text.content),
             NodeData::Comment { contents } => contents.to_string(),
             _ => { let mut out = String::new(); gather(doc, node, &mut out); out }
         },
@@ -1178,7 +1229,7 @@ pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
 fn gather(doc: &BaseDocument, node: &Node, out: &mut String) {
     for child in &node.children {
         if let Some(child) = doc.get_node(*child) {
-            if let NodeData::Text(text) = &child.data { out.push_str(&text.content) } else { gather(doc, child, out) }
+            if let NodeData::Text(text) = &child.data { out.push_str(&crate::letters::said(doc, child.id, &text.content)) } else { gather(doc, child, out) }
         }
     }
 }
