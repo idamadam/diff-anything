@@ -154,6 +154,7 @@ type".
 | `cut` | Words no longer fit and are clipped or end in an ellipsis |
 | `covers` | The component lies over words it did not touch |
 | `faint` | Its words fell under 4.5 to 1 against what is behind them, or 3 to 1 for large ones |
+| `unseen` | It could be seen, and now has the same colour as what is behind it. Its own colour may not have changed. Where only its background went, it says so |
 | `wraps` | Its words take more lines |
 | `fewer` | Rows grew, and fewer show in a box that clips or scrolls |
 | `drops` | Something beside it moved to a line of its own |
