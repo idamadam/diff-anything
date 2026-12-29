@@ -71,7 +71,7 @@ fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>> {
     });
     give!("remove", |p, at: usize, id: f64| { p.change(at, |d| d.mutate().remove_node(node(id))); });
     give!("setMarkup", |p, at: usize, id: f64, html: String| { p.change(at, |d| d.mutate().set_inner_html(node(id), &html)); });
-    give!("markup", |p, at: usize, id: f64| ask(&mut p, at, |d| d.get_node(node(id)).map(|n| n.outer_html()).unwrap_or_default()));
+    give!("markup", |p, at: usize, id: f64| ask(&mut p, at, |d| d.get_node(node(id)).map(|n| dom::bare(n.outer_html())).unwrap_or_default()));
     give!("attribute", |p, at: usize, id: f64, name: String| p.attribute(at, node(id), &name));
     give!("attributes", |p, at: usize, id: f64| p.attribute_names(at, node(id)));
     give!("setAttribute", |p, at: usize, id: f64, name: String, value: Option<String>| {

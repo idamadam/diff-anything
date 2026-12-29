@@ -10,6 +10,7 @@ use blitz_dom::{
 use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_traits::net::NetProvider;
 use blitz_traits::shell::{ColorScheme, Viewport};
+use crate::fit::{self, FIT, Fits, Fix};
 use kurbo::{Affine, Point, Rect};
 
 pub const DENSITY: f32 = 2.0;
@@ -42,13 +43,15 @@ pub struct Pages {
     frames: Vec<Place>,
     dirty: bool,
     dressed: bool,
+    /// What stands in for the parts of CSS that the engine leaves out, for each page.
+    fits: HashMap<usize, Fits>,
     /// The style a part of a drawing had before the page's own was written on it.
     undressed: HashMap<(usize, NodeId), Option<String>>,
     pub width: u32,
     pub height: u32,
 }
 
-fn html_name(name: &str) -> QualName {
+pub fn html_name(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
 }
 
@@ -65,7 +68,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, undressed: HashMap::new(), width, height }
+        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), width, height }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -109,6 +112,9 @@ impl Pages {
     pub fn change<R>(&mut self, page: usize, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
         self.dirty = true;
+        if let Some(own) = self.fits.get_mut(&page) {
+            own.stale = true;
+        }
         self.with(page, act)
     }
 
@@ -116,8 +122,37 @@ impl Pages {
         if self.dirty {
             self.main.resolve_at_frame_time();
             // A frame takes its size from its element, and what it holds can only be laid out after that.
+            for page in 0..=self.frames.len() {
+                self.fit(page);
+            }
             self.dirty = false;
         }
+    }
+
+    fn fit(&mut self, page: usize) {
+        let mut own = self.fits.remove(&page).unwrap_or_default();
+        let (moved, fresh) = self.with(page, |doc| own.moved(doc)).unwrap_or_default();
+        if moved {
+            if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
+                self.main.resolve_at_frame_time();
+            }
+            for find in [fit::from_style, fit::from_lines] {
+                let changed = self.with(page, |doc| {
+                    let all = find(doc);
+                    let any = !all.is_empty();
+                    own.put(doc, all);
+                    any
+                });
+                if changed == Some(true) {
+                    self.main.resolve_at_frame_time();
+                }
+            }
+        }
+        self.fits.insert(page, own);
+    }
+
+    fn fix(&self, page: usize, id: NodeId) -> Option<&Fix> {
+        self.fits.get(&page).and_then(|own| own.fixes.get(&id))
     }
 
     fn undress(&mut self) {
@@ -206,7 +241,7 @@ impl Pages {
         }
         self.with(page, |doc| {
             let found = doc.get_node(id)?.attrs()?.iter().find(|a| qualified(&a.name) == name).map(|a| a.value.to_string())?;
-            (name != "id" || !found.starts_with(MARK)).then_some(found)
+            ((name != "id" || !found.starts_with(MARK)) && name != FIT).then_some(found)
         })?
     }
 
@@ -214,13 +249,28 @@ impl Pages {
         let bare = matches!(self.undressed.get(&(page, id)), Some(None));
         self.with(page, |doc| {
             let attrs = doc.get_node(id).and_then(|n| n.attrs()).unwrap_or(&[]);
-            attrs.iter().filter(|a| !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !(bare && &*a.name.local == "style")).map(|a| qualified(&a.name)).collect()
+            attrs.iter().filter(|a| &*a.name.local != FIT && !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !(bare && &*a.name.local == "style")).map(|a| qualified(&a.name)).collect()
         })
         .unwrap_or_default()
     }
 
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {
         self.settle();
+        if let Some(fix) = self.fix(page, id) {
+            let ours = match pseudo { "before" => !fix.before.is_empty(), "after" => !fix.after.is_empty(), _ => false };
+            if ours {
+                return if name == "content" { "none".into() } else { String::new() };
+            }
+            if pseudo.is_empty() && let Some(said) = fix.said.get(name) {
+                return said.clone();
+            }
+        }
+        if pseudo.is_empty() && matches!(name, "width" | "height") {
+            let part = self.part(page, id);
+            if let Some(part) = part {
+                return format!("{}px", if name == "width" { part.width() } else { part.height() } as f32);
+            }
+        }
         // What was written on a drawing's parts is what they came to, so it reads the same either way.
         self.with(page, |doc| {
             let id = match pseudo {
@@ -248,17 +298,43 @@ impl Pages {
             self.dress();
             return self.with(page, |doc| shape_box(doc, id).map(flat).unwrap_or_default()).unwrap_or_default();
         }
+        let nudge = self.nudge(page, id);
+        let round = self.fix(page, id).filter(|f| f.spaced()).is_some();
+        let part = self.part(page, id);
+        if let Some(part) = part {
+            return self.with(page, |doc| flat(turned(doc, id, part))).unwrap_or_default();
+        }
         self.with(page, |doc| {
             let Some(node) = doc.get_node(id) else { return vec![] };
             if !node.is_element() || !node.has_boxes() {
                 return vec![];
             }
-            let rects = inline_boxes(doc, id).unwrap_or_else(|| {
+            let mut rects = inline_boxes(doc, id).unwrap_or_else(|| {
                 doc.node_client_rects(id).iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect()
             });
+            for r in &mut rects {
+                *r = Rect::new(r.x0 + nudge[0], r.y0 + nudge[1], r.x1 + nudge[2], r.y1 + nudge[3]);
+            }
+            if round && let Some(last) = rects.len().checked_sub(1) {
+                let px = |name: &str| doc.resolved_style_value(id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+                rects[0].x0 += px("margin-left");
+                rects[last].x1 -= px("margin-right");
+            }
             rects.into_iter().flat_map(|r| flat(turned(doc, id, r))).collect()
         })
         .unwrap_or_default()
+    }
+
+    /// The box of a part of a table.
+    fn part(&mut self, page: usize, id: NodeId) -> Option<Rect> {
+        let fits = self.fits.remove(&page).unwrap_or_default();
+        let found = self.with(page, |doc| table_part(doc, &fits, id)).flatten();
+        self.fits.insert(page, fits);
+        found
+    }
+
+    fn nudge(&self, page: usize, id: NodeId) -> [f64; 4] {
+        self.fix(page, id).map(|f| f.nudge).unwrap_or_default()
     }
 
     /// The boxes of part of a text node: one a line.
@@ -274,10 +350,15 @@ impl Pages {
     /// offset left, top, width, height; client left, top, width, height; scroll width, height.
     pub fn metrics(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        let part = self.part(page, id);
         self.with(page, |doc| {
             let root = doc.try_root_element().map(|n| n.id);
             let body = doc.find_body_node().map(|n| n.id);
             let node = doc.get_node(id)?;
+            if let Some(part) = part {
+                let (wide, tall) = (part.width().round(), part.height().round());
+                return Some(vec![part.x0.round(), part.y0.round(), wide, tall, 0.0, 0.0, wide, tall, wide, tall]);
+            }
             if !node.is_element() || !node.has_boxes() {
                 return None;
             }
@@ -413,6 +494,62 @@ fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
     Rect::new(low(xs), low(ys), high(xs), high(ys))
 }
 
+/// The box of a row of a table or of a group of rows, which the engine has none for: round the cells in it, and as
+/// wide as the table's.
+fn table_part(doc: &BaseDocument, fits: &Fits, id: NodeId) -> Option<Rect> {
+    let node = doc.get_node(id)?;
+    if !node.element_data().is_some_and(|e| matches!(&*e.name.local, "tr" | "tbody" | "thead" | "tfoot")) {
+        return None;
+    }
+    let mut table = node;
+    while &*table.element_data()?.name.local != "table" {
+        table = doc.get_node(table.parent?)?;
+    }
+    let cells = |from: &Node, single: bool| {
+        let mut all: Option<Rect> = None;
+        let mut stack = from.children.to_vec();
+        while let Some(at) = stack.pop() {
+            let Some(node) = doc.get_node(at) else { continue };
+            let Some(e) = node.element_data() else { continue };
+            match &*e.name.local {
+                "td" | "th" if node.has_boxes() && !(single && e.attrs().iter().any(|a| &*a.name.local == "rowspan" && a.value != "1")) => {
+                    let Some(r) = doc.get_client_bounding_rect(at) else { continue };
+                    let nudge = fits.fixes.get(&at).map(|f| f.nudge).unwrap_or_default();
+                    let own = Rect::new(r.x + nudge[0], r.y + nudge[1], r.x + r.width + nudge[2], r.y + r.height + nudge[3]);
+                    all = Some(all.map_or(own, |all| all.union(own)));
+                }
+                "tr" | "tbody" | "thead" | "tfoot" => stack.extend(node.children.iter().copied()),
+                _ => {}
+            }
+        }
+        all
+    };
+    let (own, whole) = (cells(node, true).or_else(|| cells(node, false))?, cells(table, false)?);
+    Some(Rect::new(whole.x0, own.y0, whole.x1, own.y1))
+}
+
+/// How far the typeface of an element's first words goes above and below the line they stand on, in dots.
+pub fn typeface(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
+    let (root, wanted) = first_words(doc, id)?;
+    let text = root.element_data()?.inline_layout_data.as_ref()?;
+    let font = text.layout.lines().flat_map(|line| line.runs()).find(|run| run.text_range().start < wanted.end && run.text_range().end > wanted.start).map(|run| *run.font_metrics())?;
+    Some((font.ascent.round() as f64, font.descent.round() as f64))
+}
+
+pub fn lines_of(doc: &BaseDocument, id: NodeId) -> usize {
+    inline_boxes(doc, id).map_or(0, |all| all.len())
+}
+
+fn first_words(doc: &BaseDocument, id: NodeId) -> Option<(&Node, std::ops::Range<usize>)> {
+    let node = doc.get_node(id)?;
+    if node.is_text_node() {
+        let root = text_root(doc, id)?;
+        let range = root.element_data()?.inline_layout_data.as_ref()?.offset_map.layout_range(id.as_u64())?;
+        return (!range.is_empty()).then_some((root, range.start..range.end));
+    }
+    node.children.iter().find_map(|child| first_words(doc, *child))
+}
+
 /// Where the text of an inline formatting context starts, and its scale.
 fn text_origin(doc: &BaseDocument, root: &Node) -> Option<(f64, f64, f64)> {
     let text = root.element_data()?.inline_layout_data.as_ref()?;
@@ -474,7 +611,7 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
                 }
                 let Some(left) = cluster.visual_offset() else { continue };
                 let (left, wide) = (left as f64, cluster.advance() as f64);
-                let own = Rect::new(left, (metrics.baseline - font.ascent) as f64, left + wide, (metrics.baseline + font.descent) as f64);
+                let own = Rect::new(left, (metrics.baseline - font.ascent.round()) as f64, left + wide, (metrics.baseline + font.descent.round()) as f64);
                 found = Some(found.map_or(own, |all| all.union(own)));
             }
         }
@@ -577,4 +714,14 @@ pub fn set_attribute(doc: &mut BaseDocument, id: NodeId, name: &str, value: Opti
         Some(value) => change.set_attribute(id, name, value),
         None => change.clear_attribute(id, name),
     }
+}
+
+/// Markup without what was put on it here.
+pub fn bare(mut html: String) -> String {
+    let start = format!(" {FIT}=\"");
+    while let Some(at) = html.find(&start) {
+        let end = html[at + start.len()..].find('"').map_or(html.len(), |end| at + start.len() + end + 1);
+        html.replace_range(at..end, "");
+    }
+    html
 }

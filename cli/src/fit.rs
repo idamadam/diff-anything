@@ -1,0 +1,434 @@
+//! What a browser lays out and the engine does not, said in CSS that it does know. The room round words that flow
+//! (the padding of a <code> or a chip), a button that is only as wide as its label, borders that cells share, the
+//! line a text field sits on, and headings whose lines are balanced. Each is worked out from the page as it was
+//! written, put on it through a style sheet of our own, and never shown to anyone who asks about the page.
+
+use blitz_dom::{BaseDocument, Node, NodeId, UserAgentStylesheet};
+use std::collections::{HashMap, HashSet};
+
+/// The attribute our own style sheet goes by.
+pub const FIT: &str = "da-fit";
+
+const SCALE: f64 = crate::dom::DENSITY as f64;
+
+/// What a browser's own style sheet says and the engine's does not.
+const DEFAULTS: &str = "input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px}button{border-width:2px}";
+
+#[derive(Default, Clone)]
+pub struct Fix {
+    own: String,
+    pub before: String,
+    pub after: String,
+    /// What the page itself says for what was changed.
+    pub said: HashMap<String, String>,
+    /// How far each side of the box is from where a browser has it: left, top, right, bottom.
+    pub nudge: [f64; 4],
+}
+
+impl Fix {
+    pub fn spaced(&self) -> bool {
+        !self.before.is_empty() || !self.after.is_empty()
+    }
+}
+
+#[derive(Default)]
+pub struct Fits {
+    pub fixes: HashMap<NodeId, Fix>,
+    keys: HashMap<String, usize>,
+    document: usize,
+    size: (f32, f32),
+    pub stale: bool,
+}
+
+impl Fits {
+    /// Whether anything has changed since last time, and whether this is another document altogether.
+    pub fn moved(&mut self, doc: &mut BaseDocument) -> (bool, bool) {
+        let size = doc.viewport().logical_size();
+        let fresh = self.document != doc.id();
+        if fresh {
+            *self = Fits { document: doc.id(), stale: true, ..Default::default() };
+            doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(DEFAULTS));
+        }
+        let moved = self.stale || (size != self.size && !self.fixes.is_empty());
+        self.size = size;
+        self.stale = false;
+        (moved, fresh)
+    }
+
+    /// Takes everything off again. Says whether there was anything.
+    pub fn clear(&mut self, doc: &mut BaseDocument) -> bool {
+        let old = std::mem::take(&mut self.fixes);
+        let mut change = doc.mutate();
+        for id in old.keys() {
+            if change.doc.get_node(*id).is_some() {
+                change.clear_attribute(*id, crate::dom::html_name(FIT));
+            }
+        }
+        !old.is_empty()
+    }
+
+    pub fn put(&mut self, doc: &mut BaseDocument, all: HashMap<NodeId, Fix>) {
+        let mut sheet = String::new();
+        for (id, fix) in all {
+            let mut names = vec![];
+            let held = self.fixes.entry(id).or_default();
+            held.own.push_str(&fix.own);
+            held.before.push_str(&fix.before);
+            held.after.push_str(&fix.after);
+            for (name, value) in fix.said {
+                held.said.entry(name).or_insert(value);
+            }
+            if fix.nudge != [0.0; 4] {
+                held.nudge = fix.nudge;
+            }
+            for (part, css) in [("", &held.own), ("::before", &held.before), ("::after", &held.after)] {
+                if css.is_empty() {
+                    continue;
+                }
+                let next = self.keys.len();
+                let key = *self.keys.entry(format!("{part}{css}")).or_insert_with(|| {
+                    let css: String = css.split_terminator(';').map(|one| format!("{one}!important;")).collect();
+                    sheet.push_str(&format!("[{FIT}~=\"k{next}\"]{part}{{{css}}}"));
+                    next
+                });
+                names.push(format!("k{key}"));
+            }
+            doc.mutate().set_attribute(id, crate::dom::html_name(FIT), &names.join(" "));
+        }
+        if !sheet.is_empty() {
+            doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(&sheet));
+        }
+    }
+}
+
+fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String {
+    doc.resolved_style_value(id, name)
+}
+
+fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
+    look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0)
+}
+
+fn tag(node: &Node) -> &str {
+    node.element_data().map_or("", |e| &e.name.local)
+}
+
+/// The `type` of an input.
+fn kind(node: &Node) -> String {
+    node.attrs().and_then(|all| all.iter().find(|a| &*a.name.local == "type")).map(|a| a.value.to_string().to_lowercase()).unwrap_or_default()
+}
+
+fn plain(css: f64) -> f64 {
+    (css * 10000.0).round() / 10000.0
+}
+
+/// Every element that takes part in the page, but for what is in a drawing.
+fn elements(doc: &BaseDocument) -> Vec<NodeId> {
+    let mut out = vec![];
+    let mut stack: Vec<NodeId> = doc.find_body_node().map(|n| n.id).into_iter().collect();
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        if !node.is_element() || crate::dom::is_svg(node) || matches!(tag(node), "script" | "style" | "template" | "iframe") {
+            continue;
+        }
+        out.push(id);
+        stack.extend(node.children.iter().rev().copied());
+    }
+    out
+}
+
+/// The fixes that follow from what the style sheets say.
+pub fn from_style(doc: &BaseDocument) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for id in elements(doc) {
+        let Some(node) = doc.get_node(id) else { continue };
+        let Some(display) = node.display_style() else { continue };
+        let display = format!("{display:?}");
+        let name = tag(node);
+        if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
+            hug(doc, node, &mut out);
+        } else if name == "input" {
+            sit(doc, node, &mut out);
+        } else if display.contains("Inline") && !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed") {
+            if look(doc, id, "display") == "inline" {
+                pad(doc, node, &mut out);
+            }
+        } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
+            share(doc, node, &mut out);
+        }
+    }
+    out
+}
+
+fn keep(doc: &BaseDocument, id: NodeId, fix: &mut Fix, names: &[&str]) {
+    for name in names {
+        fix.said.insert(name.to_string(), look(doc, id, name));
+    }
+}
+
+/// The room to the left and right of words that flow: a space with no size but for its spacing. A line can't break
+/// between it and the word it is next to.
+fn pad(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let id = node.id;
+    let side = |which: &str| (px(doc, id, &format!("margin-{which}")), px(doc, id, &format!("padding-{which}")) + px(doc, id, &format!("border-{which}-width")));
+    let ((ml, pl), (mr, pr)) = (side("left"), side("right"));
+    if ml == 0.0 && mr == 0.0 && pl == 0.0 && pr == 0.0 {
+        return;
+    }
+    let ways = ["top", "right", "bottom", "left"];
+    let seen = !matches!(look(doc, id, "background-color").as_str(), "rgba(0, 0, 0, 0)" | "transparent")
+        || look(doc, id, "background-image") != "none"
+        || look(doc, id, "box-shadow") != "none"
+        || ways.iter().any(|w| px(doc, id, &format!("border-{w}-width")) > 0.0);
+    let taken = node.before().is_some() || node.after().is_some();
+    let mut fix = Fix::default();
+    if ((ml != 0.0 || mr != 0.0) && seen) || taken {
+        // The space would be painted too. On one line, a box of its own comes out the same.
+        let Some((over, under)) = crate::dom::typeface(doc, id) else { return };
+        if crate::dom::lines_of(doc, id) != 1 {
+            return;
+        }
+        let tall = over + under;
+        let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().map_or(tall, |own| own * SCALE);
+        let above = over + ((line - tall) / 2.0).floor();
+        let edge = |which: &str| px(doc, id, &format!("padding-{which}")) + px(doc, id, &format!("border-{which}-width"));
+        keep(doc, id, &mut fix, &["display", "line-height", "margin", "margin-top", "margin-bottom", "width", "height"]);
+        fix.own = format!("display:inline-block;width:auto;height:auto;line-height:{}px;margin-top:{}px;margin-bottom:{}px;",
+            plain(tall / SCALE), plain((above - over) / SCALE - edge("top")), plain((line - above - under) / SCALE - edge("bottom")));
+    } else {
+        let space = |wide: f64| if wide == 0.0 { String::new() } else {
+            format!("content:\"\\a0\";display:inline;position:static;float:none;font-size:0;line-height:0;padding:0;margin:0;border:0;letter-spacing:{}px;", plain(wide))
+        };
+        fix.before = space(ml + pl);
+        fix.after = space(mr + pr);
+    }
+    out.insert(id, fix);
+}
+
+/// A button is as wide as its label where any other box would fill the row.
+fn hug(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let id = node.id;
+    let Some(style) = node.primary_styles() else { return };
+    if format!("{:?}", style.slow_clone_width()) != "Auto" || look(doc, id, "display").starts_with("inline") || matches!(look(doc, id, "position").as_str(), "absolute" | "fixed") || look(doc, id, "float") != "none" {
+        return;
+    }
+    let round = node.parent.map(|up| look(doc, up, "display")).unwrap_or_default();
+    if !matches!(round.as_str(), "block" | "flow-root" | "list-item" | "table-cell" | "inline-block" | "inline") {
+        return;
+    }
+    let fix = Fix { own: "width:fit-content;".into(), ..Default::default() };
+    out.insert(id, fix);
+}
+
+/// A text field sits on the line by the words in it, and not by its bottom edge.
+fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let id = node.id;
+    if matches!(kind(node).as_str(), "checkbox" | "radio" | "range" | "color" | "file" | "image" | "hidden") || !look(doc, id, "display").starts_with("inline") || look(doc, id, "vertical-align") != "baseline" {
+        return;
+    }
+    let Some(editor) = node.element_data().and_then(|e| e.text_input_data()) else { return };
+    let Some(layout) = editor.editor.try_layout() else { return };
+    let Some((over, under)) = layout.lines().next().and_then(|l| l.runs().next().map(|r| (r.font_metrics().ascent.round() as f64, r.font_metrics().descent.round() as f64))) else { return };
+    let edge = |which: &str| px(doc, id, &format!("padding-{which}")) + px(doc, id, &format!("border-{which}-width"));
+    let tall = node.unrounded_layout().size.height as f64;
+    let inside = tall - edge("top") - edge("bottom");
+    let below = edge("bottom") + (inside - (over + under) / SCALE) / 2.0 + under / SCALE;
+    let mut fix = Fix { own: format!("vertical-align:-{}px;", plain((below * SCALE).round() / SCALE)), ..Default::default() };
+    keep(doc, id, &mut fix, &["vertical-align"]);
+    out.insert(id, fix);
+}
+
+#[derive(Clone, Default)]
+struct Edge {
+    wide: f64,
+    style: String,
+    colour: String,
+}
+
+/// Cells that share their borders. Each line between two of them is given to the one above it or to the left of it.
+fn share(doc: &BaseDocument, table: &Node, out: &mut HashMap<NodeId, Fix>) {
+    const RANK: [&str; 8] = ["inset", "groove", "outset", "ridge", "dotted", "dashed", "solid", "double"];
+    let edge = |id: NodeId, side: &str| {
+        let style = look(doc, id, &format!("border-{side}-style"));
+        let wide = if matches!(style.as_str(), "none" | "hidden") { 0.0 } else { px(doc, id, &format!("border-{side}-width")) };
+        Edge { wide, colour: look(doc, id, &format!("border-{side}-color")), style }
+    };
+    let wins = |all: Vec<Edge>| {
+        if all.iter().any(|e| e.style == "hidden") {
+            return Edge::default();
+        }
+        let rank = |e: &Edge| RANK.iter().position(|r| *r == e.style).map_or(-1, |at| at as i32);
+        all.into_iter().reduce(|a, b| if b.wide > a.wide || (b.wide == a.wide && rank(&b) > rank(&a)) { b } else { a }).unwrap_or_default()
+    };
+    let mut rows: Vec<(NodeId, NodeId)> = vec![];
+    let kids = |id: NodeId| doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
+    let shows = |id: NodeId| if doc.get_node(id).is_some_and(|n| n.is_element()) { look(doc, id, "display") } else { String::new() };
+    let mut parts: [Vec<(NodeId, NodeId)>; 3] = Default::default();
+    for group in kids(table.id) {
+        let at = match shows(group).as_str() { "table-header-group" => 0, "table-footer-group" => 2, "table-row-group" => 1, "table-row" => { parts[1].push((group, group)); continue } _ => continue };
+        parts[at].extend(kids(group).into_iter().filter(|r| shows(*r) == "table-row").map(|r| (r, group)));
+    }
+    // The engine keeps the order they are written in.
+    rows.extend(parts.into_iter().flatten());
+    let mut grid: Vec<Vec<Option<usize>>> = vec![vec![]; rows.len()];
+    // The cell, its first row and column, and how many of each it takes.
+    let mut cells: Vec<(NodeId, usize, usize, usize, usize)> = vec![];
+    for (y, (row, _)) in rows.iter().enumerate() {
+        let mut x = 0;
+        for cell in kids(*row) {
+            if shows(cell) != "table-cell" {
+                continue;
+            }
+            let span = |name: &str| doc.get_node(cell).and_then(|n| n.attrs()).and_then(|all| all.iter().find(|a| &*a.name.local == name)).and_then(|a| a.value.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let (wide, tall) = (span("colspan").min(1000), span("rowspan").min(rows.len() - y));
+            while grid[y].get(x).is_some_and(|c| c.is_some()) {
+                x += 1;
+            }
+            for line in &mut grid[y..y + tall] {
+                if line.len() < x + wide {
+                    line.resize(x + wide, None);
+                }
+                line[x..x + wide].fill(Some(cells.len()));
+            }
+            cells.push((cell, y, x, tall, wide));
+            x += wide;
+        }
+    }
+    let columns = grid.iter().map(|r| r.len()).max().unwrap_or(0);
+    let of = |id: NodeId, side: &str| edge(id, side);
+    let mut lines: Vec<[Edge; 4]> = vec![];
+    for (cell, y, x, tall, wide) in &cells {
+        let (row, group) = rows[*y];
+        let (low, low_group) = rows[y + tall - 1];
+        let (first, last, left, right) = (*y == 0, y + tall == rows.len(), *x == 0, x + wide == columns);
+        let mut top = vec![];
+        if first {
+            top = vec![of(*cell, "top"), of(row, "top"), of(group, "top"), of(table.id, "top")];
+        }
+        let mut bottom = vec![of(*cell, "bottom")];
+        if last {
+            bottom.extend([of(low, "bottom"), of(low_group, "bottom"), of(table.id, "bottom")]);
+        } else {
+            let (next, next_group) = rows[y + tall];
+            bottom.extend(grid[y + tall].get(*x).copied().flatten().map(|n| of(cells[n].0, "top")));
+            bottom.extend([of(low, "bottom"), of(next, "top")]);
+            if next_group != low_group {
+                bottom.extend([of(low_group, "bottom"), of(next_group, "top")]);
+            }
+        }
+        let mut before = vec![];
+        if left {
+            before = vec![of(*cell, "left"), of(row, "left"), of(group, "left"), of(table.id, "left")];
+        }
+        let mut after = vec![of(*cell, "right")];
+        if right {
+            after.extend([of(row, "right"), of(group, "right"), of(table.id, "right")]);
+        } else {
+            after.extend(grid[*y].get(x + wide).copied().flatten().map(|n| of(cells[n].0, "left")));
+        }
+        lines.push([wins(before), wins(top), wins(after), wins(bottom)]);
+    }
+    for (at, (cell, y, x, ..)) in cells.iter().enumerate() {
+        let mut fix = Fix::default();
+        for (side, own) in ["left", "top", "right", "bottom"].iter().zip(&lines[at]) {
+            let names = ["width", "style", "color"].map(|what| format!("border-{side}-{what}"));
+            keep(doc, *cell, &mut fix, &names.each_ref().map(|n| n.as_str()));
+            keep(doc, *cell, &mut fix, &[&format!("border-{side}")]);
+            if own.wide == 0.0 {
+                fix.own.push_str(&format!("border-{side}-width:0px;border-{side}-style:none;"));
+            } else {
+                fix.own.push_str(&format!("border-{side}-width:{}px;border-{side}-style:{};border-{side}-color:{};", own.wide, own.style, own.colour));
+            }
+        }
+        keep(doc, *cell, &mut fix, &["border-width", "border-style", "border-color", "border"]);
+        // Half of a shared line is this cell's, and half is its neighbour's.
+        let beside = |line: usize, column: usize, side: usize| grid.get(line).and_then(|r| r.get(column)).copied().flatten().map_or(0.0, |n| lines[n][side].wide / 2.0);
+        fix.nudge = [
+            if *x == 0 { lines[at][0].wide / 2.0 } else { -beside(*y, x - 1, 2) },
+            if *y == 0 { lines[at][1].wide / 2.0 } else { -beside(y - 1, *x, 3) },
+            -lines[at][2].wide / 2.0,
+            -lines[at][3].wide / 2.0,
+        ];
+        out.insert(*cell, fix);
+    }
+    let mut fix = Fix { own: "border-collapse:separate;border-spacing:0px;border-width:0px;padding:0px;".into(), ..Default::default() };
+    keep(doc, table.id, &mut fix, &["border-collapse", "border-spacing", "border-width", "border", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "padding"]);
+    out.insert(table.id, fix);
+}
+
+/// The fixes that need to know where lines break: `text-wrap: balance` and `pretty`.
+pub fn from_lines(doc: &BaseDocument) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    let mut done = HashSet::new();
+    for id in elements(doc) {
+        let Some(node) = doc.get_node(id) else { continue };
+        let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
+        let count = text.layout.len();
+        if count < 2 || !done.insert(id) {
+            continue;
+        }
+        let style = look(doc, id, "text-wrap-style");
+        let style = if style.is_empty() { look(doc, id, "text-wrap") } else { style };
+        let (balance, pretty) = (style.contains("balance"), style.contains("pretty"));
+        if !(balance && count <= 6 || pretty) || text.text.contains('\n') {
+            continue;
+        }
+        let layout = node.unrounded_layout();
+        let room = (layout.size.width - layout.border.left - layout.border.right - layout.padding.left - layout.padding.right) as f64;
+        let broken = |wide: f64| {
+            let mut copy = text.layout.clone();
+            copy.break_all_lines(Some((wide * SCALE) as f32));
+            copy
+        };
+        let ends = |wide: f64| {
+            let copy = broken(wide);
+            (copy.len(), copy.lines().last().map_or(0.0, |l| { let m = l.metrics(); (m.advance - m.hanging_advance) as f64 / SCALE }))
+        };
+        let good = |wide: f64| {
+            let (lines, last) = ends(wide);
+            lines <= count && (balance || last >= room / 3.0)
+        };
+        if pretty && ends(room).1 >= room / 3.0 {
+            continue;
+        }
+        // The narrowest that keeps to as many lines, or for `pretty` the widest that leaves no short last one.
+        let found = if balance {
+            let (mut low, mut high) = (room / 2.0 / count as f64, room);
+            while high - low > 0.5 {
+                let mid = (low + high) / 2.0;
+                if good(mid) { high = mid } else { low = mid }
+            }
+            high
+        } else {
+            let mut at = room;
+            while at > room * 0.6 && !good(at) {
+                at -= 1.0;
+            }
+            if !good(at) { continue }
+            at
+        };
+        let spare = room - found.ceil();
+        if spare < 1.0 {
+            continue;
+        }
+        let align = look(doc, id, "text-align");
+        let rtl = look(doc, id, "direction") == "rtl";
+        let (left, right) = match align.as_str() {
+            "center" => (spare / 2.0, spare / 2.0),
+            "right" => (spare, 0.0),
+            "left" => (0.0, spare),
+            "end" if !rtl => (spare, 0.0),
+            _ if rtl => (spare, 0.0),
+            _ => (0.0, spare),
+        };
+        let mut fix = Fix::default();
+        keep(doc, id, &mut fix, &["padding", "padding-left", "padding-right", "width", "min-width", "max-width", "box-sizing"]);
+        fix.own = format!("box-sizing:border-box;width:{0}px;min-width:{0}px;max-width:{0}px;padding-left:{1}px;padding-right:{2}px;",
+            layout.size.width, plain(layout.padding.left as f64 + left), plain(layout.padding.right as f64 + right));
+        if look(doc, id, "box-sizing") != "border-box" && !look(doc, id, "height").is_empty() && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_height()) != "Auto") {
+            continue;
+        }
+        out.insert(id, fix);
+    }
+    out
+}
