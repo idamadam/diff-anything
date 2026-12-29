@@ -193,5 +193,26 @@ if [ "$("$program" probe gone.html gone.js 640)" = '[[true,22],[false,80]]' ]; t
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
 if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi
 
+# Several ideas beside today's version.
+page() { printf '<!doctype html><style>body{margin:0;padding:16px;font:15px/22px Arial}button{display:block;margin:8px 0}</style>%s' "$2" > "$1.html"; }
+page now '<h2>Your order</h2><p>Arrives Tuesday</p><p>3 items</p><button>Track it</button><p>Help</p>'
+page idea1 '<h2>Your order</h2><p>Arrives Tuesday</p><p>3 items, 1 is late</p><button>Track it</button><p>Help</p>'
+page idea2 '<h2>Your order</h2><p>The driver is 4 stops away</p><p>Help</p>'
+check "ideas, listed" 0 "2 ideas, 390 wide" "1  idea1.html  nothing of today's is gone" '2  idea2.html  gone: "Arrives Tuesday", "3 items", "Track it" (could be pressed)' "diff-anything annotate $work/ideas.png <<'END'" -- ideas now.html idea1.html idea2.html
+if [ -e ideas.png ]; then no "ideas are not drawn before there are words"; else ok; fi
+kept=ideas.state.json
+say '# You cannot see what is late | Two ways\n0: Today | Says when\n1: Say what is late\n"1 is late": Which one | Before you ask.\n2: Show the driver | Live\n"stops away": A live count | No refreshing.\n"Track it"?: Would you miss the map? | The button is gone.' "ideas, drawn" 0 "Drawn: $work/ideas.png" "Done. Checked" '"ask":true' -- annotate ideas.png --html ideas.html
+if grep -q 'about="body > p:nth-child(2)" name="A live count"' ideas.html && grep -q 'about="body > p:nth-child(2)" name="Would you miss the map?" class="ask"' ideas.html; then ok; else no "a line goes to the words, or to where they were"; fi
+cp ideas.png ideas.keep
+say '' "ideas, drawn again" 0 "Done. Checked" -- annotate ideas.png
+if cmp -s ideas.png ideas.keep; then ok; else no "the same words give the same picture"; fi
+say '2: Show the driver | Live\n"stops away": A live count' "ideas, one of them again" 0 "2: asks nothing about what it loses" '"title":"Which one"' -- annotate ideas.png
+if grep -q "miss the map" ideas.state.json; then no "an idea said again replaces all that was said of it"; else ok; fi
+kept=
+say '1: x\n"Arrives Sunday": T' "words that are nowhere" 1 'line 2: "Arrives Sunday" is not on idea 1, nor on today' -- annotate ideas.png
+check "ideas are pages" 1 "Ideas are HTML files" -- ideas now.html diff.png
+check "ideas, one file" 1 "Give today's version first" -- ideas now.html
+check "help ideas" 0 "Design the ideas first" -- ideas --help
+
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]

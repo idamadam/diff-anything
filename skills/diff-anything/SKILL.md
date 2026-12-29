@@ -1,6 +1,6 @@
 ---
 name: diff-anything
-description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, or two pictures of anything: it finds what changed between two screenshots, and draws changes you measured yourself in a 3D part, a map, a tune. For source code a text diff is the better tool."
+description: "A visual diff of anything. Shows what changed between two or more versions of a thing, with changed words struck and underlined, every change named with its old and new value, and the list as data. Use to see, check or show what changed in a UI, design, component, message, document, prompt, plan or drawing: a before and after picture for a pull request or a message, comparing design directions, showing somebody ideas for a screen (\"show me ideas for this\"), explaining a design or copy change, or checking your own edit did what you meant and nothing else. For a change to a shared component or design token, finds what it broke in every place it is used: labels that wrap or are cut short, buttons that drop, rows that no longer fit. Has parts to lay out your own diff page with. The way in is HTML, or two pictures of anything: it finds what changed between two screenshots, and draws changes you measured yourself in a 3D part, a map, a tune. For source code a text diff is the better tool."
 license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
@@ -15,6 +15,9 @@ A measured drawing of what is different between two versions of anything.
 The skill finds every difference, measures it, and draws the marks, lines and
 close-ups on the thing itself. You decide what matters to the person who gets it,
 name it, and lay it out.
+
+**Asked for ideas, and there is no second version yet?** Read `references/ideas.md` now,
+and only that. The designs come first, without the diff, and the picture after.
 
 ## First: what is this difference about?
 
@@ -132,6 +135,7 @@ with **what each change means in a callout at its place**:
 | --- | --- |
 | `tell-someone.html` | Showing somebody what changed, as above |
 | `directions.html` | Choosing between designs, lined up on the same things |
+| `ideas.html` | Ideas for a screen: today, and each idea with its notes |
 | `rollout.html` | A change to a shared component: what it broke in every place |
 | `written-note.html` | Explaining a change in prose |
 | `one-picture.html` | The new version only, large, with every change on it |
@@ -197,6 +201,7 @@ When you have the HTML, use it: it gives exact values and sharp close-ups.
 
 | Read | When |
 | --- | --- |
+| `references/ideas.md` | They want ideas for a screen, and nothing is designed yet |
 | `references/data.md`, `engine.md` | You need more from the JSON, or to call the engine from code |
 | `references/picture.md` | Somebody asks what a mark on the picture means |
 | `references/limits.md` | Something came out wrong, or it is a large or unusual page |

@@ -9,6 +9,7 @@ mod fit;
 mod fonts;
 mod grids;
 mod guest;
+mod ideas;
 mod inline;
 mod ink;
 mod letters;
@@ -378,6 +379,14 @@ fn run(args: &[String]) -> Result<String, Failure> {
             if json { return Ok(with_places(&result, Some(&picture), page.as_deref())); }
             words::say("found", &[&state["data"], &state["look"], &json!(picture), &json!(shot::small_name(&picture)), &json!(named)])
         }
+        cli::Ask::Ideas { files, look, wide, picture, page, notes, json } => {
+            shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
+            free(&picture)?;
+            let (mut state, told) = ideas::start(&files, &look, wide, &picture)?;
+            let Some(from) = notes else { keep(&picture, &state)?; return Ok(told) };
+            let look = look_from(&state["options"]);
+            ideas::annotate(&mut state, &look, &heard(&from)?, &picture, page.as_deref(), json)
+        }
         cli::Ask::Annotate { picture, out, page, notes, json, set } => {
             shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
             let mut state: Value = std::fs::read_to_string(beside(&picture)).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(|s: &Value| s[MARK].is_string())
@@ -393,6 +402,11 @@ fn run(args: &[String]) -> Result<String, Failure> {
                 None => picture,
             };
             let text = heard(notes.as_deref().unwrap_or("-"))?;
+            if state["ideas"].is_array() {
+                if state["ideas"].as_array().into_iter().flatten().any(|f| f.as_str().is_some_and(|f| Path::new(f) == picture)) { return Err(wrong("That would write over one of the ideas. Choose another --out.")); }
+                state["options"] = options(&look);
+                return ideas::annotate(&mut state, &look, &text, &picture, page.as_deref(), json);
+            }
             let pair = if state["pictures"] == true { pictures::pair(&files[0], &files[1], &look)? } else { Pair::open(&files[0], &files[1], &look)? };
             if state["inputs"] != pair.print() {
                 return Err(wrong(format!("The files have changed since this was drawn, so the letters may mean something else now. Draw it again:\n  diff-anything {} {} --width {} --out {}", files[0].display(), files[1].display(), look.width, picture.display())));

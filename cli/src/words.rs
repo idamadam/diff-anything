@@ -26,6 +26,9 @@ pub fn call(name: &str, args: &[&Value]) -> Result<Value, Failure> {
 /// The same, where the answer is something to print.
 pub fn say(name: &str, args: &[&Value]) -> Result<String, Failure> { Ok(call(name, args)?.as_str().unwrap_or_default().into()) }
 
+/// A file's name as a shell takes it.
+pub fn shell(path: &std::path::Path) -> String { say("shell", &[&json!(path)]).unwrap_or_else(|_| path.display().to_string()) }
+
 /// The width a page gives itself in its own style, if it does.
 pub fn width(html: &str) -> Option<u32> { call("width", &[&json!(html)]).ok()?.as_u64().map(|w| w as u32) }
 

@@ -1,0 +1,38 @@
+<!--
+  Ideas for a screen, before anything is decided: today once, unmarked, then each idea with its notes to the right.
+  Design the ideas first (references/ideas.md). A note is about a place on its idea. A question is about what they
+  would lose, at the place where it was, or about what has to be true.
+  For a phone's screen, 400 wide. For another width, or more ideas, change the width of the views and of the body.
+  Wide screens go two by two.
+-->
+<title>Two ideas for the booking screen</title>
+<diff-version id="today" src="today.html" width="400"></diff-version>
+<diff-version id="one" src="idea1.html" width="400" from="today"></diff-version>
+<diff-version id="two" src="idea2.html" width="400" from="today"></diff-version>
+<style>
+:root { --sans: system-ui, sans-serif }
+body { box-sizing: border-box; width: 1596px; margin: 0; padding: 32px; background: var(--paper); color: var(--ink); font-family: var(--sans) }  /* 312 + 40 + 570 + 40 + 570 + 64 */
+h1 { margin: 0 0 10px; font-size: 44px; line-height: 54px; font-weight: 650; letter-spacing: -.015em }  .lead { margin: 0 0 40px; font-size: 25px; line-height: 36px; color: var(--ink-2) }
+main { display: grid; grid-template-columns: 312px 570px 570px; column-gap: 40px }
+h2 { margin: 0 0 4px; font-size: 27px; line-height: 34px; font-weight: 650 }  .sub { margin: 0 0 20px; font-size: 21px; line-height: 28px; color: var(--ink-2) }
+.pair { display: flex; gap: 36px; align-items: flex-start }  .pair > diff-callouts { width: 222px }
+diff-callout .note-title, diff-callout .note-say { font-size: 20px !important; line-height: 27px !important }  diff-callout.ask .note-title { color: #a34700 !important }
+</style>
+<h1>You can book without seeing what you chose</h1>
+<p class="lead">Two ways to make the chosen time clear before you confirm. The booking is made up.</p>
+<main>
+  <div><h2>Today</h2><p class="sub">Marks it in pale green</p></div>
+  <div><h2>1. See it at a glance</h2><p class="sub">Your time stands out</p></div>
+  <div><h2>2. Read it on the button</h2><p class="sub">You confirm what it says</p></div>
+
+  <diff-view of="today" width="312"></diff-view>
+  <div class="pair"><diff-view of="one" id="p1" width="312"></diff-view>
+    <diff-callouts on="p1" show="written">
+      <diff-callout about=".slot.chosen" name="One dark time">You find it without reading the others.</diff-callout>
+    </diff-callouts></div>
+  <div class="pair"><diff-view of="two" id="p2" width="312"></diff-view>
+    <diff-callouts on="p2" show="written">
+      <diff-callout about=".slots" name="Would fewer in a row slow you down?" class="ask">Times take more room, so the list is longer.</diff-callout>
+      <diff-callout about=".go" name="The button has your time">A wrong one is caught before you tap.</diff-callout>
+    </diff-callouts></div>
+</main>

@@ -531,5 +531,5 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
 
   // The width a page gives itself, where it says one.
   const width = (html) => { const all = [...html.matchAll(/(?:^|[}\s,])(?:html|body)[^{}]*\{[^}]*?(?<![\w-])width\s*:\s*(\d{3,4})px/g)]; return all.length ? Number(all.at(-1)[1]) : null; };
-  return { look, laid, found, read, drawn, width, parse, letter, group };
+  return { look, laid, found, read, drawn, width, parse, letter, group, shell };
 })();

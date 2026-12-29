@@ -273,6 +273,16 @@ pub fn board(files: [&Path; 2], list: &Value, words: &Words, theme_file: Option<
     let _ = std::fs::remove_dir_all(&folder);
     made
 }
+/// A page of the parts that this program wrote itself.
+pub fn from_text(page: &str, theme_file: Option<&Path>) -> Result<String, String> {
+    let folder = std::env::temp_dir().join(format!("diff-anything-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let file = folder.join("page.html").to_string_lossy().into_owned();
+    let theme = theme_file.map_or(Theme::None, |file| Theme::File(file.to_string_lossy().into_owned()));
+    let made = put(&file, page).and_then(|_| build(&file, &PageOptions { theme, ..Default::default() }));
+    let _ = std::fs::remove_dir_all(&folder);
+    made
+}
 /// What stands round two pictures, and how wide each is drawn.
 pub struct Words<'a> { pub headline: &'a str, pub summary: &'a str, pub labels: [&'a str; 2], pub width: u32, pub stack: bool }
 

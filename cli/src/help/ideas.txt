@@ -1,0 +1,20 @@
+Ideas for a screen, in one picture: today once, each idea beside it, and your notes joined to what they are about.
+Design the ideas first, as far as they want to go, without this tool. Then show them with it, and leave the designs as they are.
+
+1. diff-anything ideas today.html idea1.html idea2.html idea3.html --width 390 --out ideas.png
+     Lists what each idea no longer has. --width is the screen's own. Each file is a whole page, one to six ideas.
+2. diff-anything annotate ideas.png <<'END'
+   # what gets in the way today, in one line | what the ideas have in common, and what is invented
+   0: Today | what it does now
+   1: the idea in a few words | what the person gets from it
+   "words on the idea": short title | one sentence
+   "words"?: Would you miss ...? | what is gone, or what it could cost
+   2: ...
+   END
+
+  "words"     words that are on the idea, or on today's version where they are gone. The line goes to them, or to where they were
+  .selector   works in place of words, for a thing that has none
+  ?           a question for the person: what they would lose, or what has to be true for it to work
+  Later       annotate again with only the ideas that change: a number replaces all that was said of that idea.
+              After an edit to a file, annotate again with nothing on stdin.
+  --theme file|none, --html page.html, --notes file    as for two files

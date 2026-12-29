@@ -12,8 +12,10 @@ diff-anything: draws what changed between two HTML files or two screenshots, wit
    Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
 That is all a picture needs, also with many small changes. Only for JSON, another layout or a theme: --help more
+Several ideas for one screen, in one picture beside today's version: diff-anything ideas --help
 ";
 pub const MORE: &str = include_str!("help/more.txt");
+pub const IDEAS: &str = include_str!("help/ideas.txt");
 pub const PAGE: &str = include_str!("help/page.txt");
 pub const PICTURES: &str = include_str!("help/pictures.txt");
 
@@ -45,6 +47,8 @@ pub enum Ask {
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
     Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool },
+    /// Today's version, and the ideas after it.
+    Ideas { files: Vec<PathBuf>, look: Look, wide: bool, picture: PathBuf, page: Option<PathBuf>, notes: Option<String>, json: bool },
     /// `out`: another place for the annotated picture than over the one that was drawn.
     Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
@@ -103,10 +107,10 @@ pub fn dress(look: &mut Look, set: &[Set]) -> Result<(), Failure> {
 pub fn read(args: &[String]) -> Result<Ask, Failure> {
     let command = args.first().map(String::as_str).unwrap_or("");
     if args.is_empty() || command == "help" || args.iter().any(|a| a == "--help" || a == "-h") {
-        return Ok(Ask::Help(match args.iter().rfind(|a| !a.starts_with('-') && *a != "help").map(String::as_str) { Some("more" | "annotate") => MORE, Some("page" | "start") => PAGE, Some("pictures" | "read-pictures") => PICTURES, _ => HELP }));
+        return Ok(Ask::Help(match args.iter().rfind(|a| !a.starts_with('-') && *a != "help").map(String::as_str) { Some("more" | "annotate") => MORE, Some("ideas") => IDEAS, Some("page" | "start") => PAGE, Some("pictures" | "read-pictures") => PICTURES, _ => HELP }));
     }
     // A file of that name is still a file to compare.
-    let named = ["annotate", "render"].into_iter().find(|c| *c == command);
+    let named = ["annotate", "render", "ideas"].into_iter().find(|c| *c == command);
     let (mut files, mut out, mut page, mut notes, mut json, mut set) = (vec![], None, None, None, false, Vec::<Set>::new());
     let mut rest = args[named.is_some() as usize..].iter();
     while let Some(arg) = rest.next() {
@@ -139,6 +143,16 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
         dress(&mut Look::default(), &set)?;
         return Ok(Ask::Annotate { picture: whole(Path::new(picture)).with_extension("png"), out: out.map(|p| place(&p, &["png"])).transpose()?, page: page.map(|p| place(&p, &["html", "htm"])).transpose()?, notes, json, set });
     }
+    if named == Some("ideas") {
+        if files.len() < 2 || files.len() > 7 { return Err(wrong("Give today's version first, then one to six ideas:\n  diff-anything ideas today.html idea1.html idea2.html idea3.html --width 390 --out ideas.png")); }
+        let files = files.iter().map(|f| exists(Path::new(f))).collect::<Result<Vec<_>, _>>()?;
+        if let Some((name, _)) = set.iter().find(|(name, _)| name != "--width" && name != "--theme") { return Err(wrong(format!("There is no option {name} for ideas. See diff-anything ideas --help."))); }
+        if files.iter().any(|f| !f.extension().is_some_and(|e| ["html", "htm"].iter().any(|own| e.eq_ignore_ascii_case(own)))) { return Err(wrong("Ideas are HTML files. Save each as a page first: words are read from it, and a picture has none.")); }
+        let mut look = Look::default();
+        if !set.iter().any(|(name, _)| name == "--theme") { look.theme = nearest_theme(); }
+        dress(&mut look, &set)?;
+        return Ok(Ask::Ideas { files, look, wide: set.iter().any(|(name, _)| name == "--width"), picture: place(out.as_deref().unwrap_or("ideas.png"), &["png"])?, page: page.map(|p| place(&p, &["html", "htm"])).transpose()?, notes, json });
+    }
     let [before, after] = &files[..] else { return Err(wrong("Give two HTML files, or two pictures:\n  diff-anything before.html after.html --out diff.png")) };
     let (before, after) = (exists(Path::new(before))?, exists(Path::new(after))?);
     let mut look = Look::default();
@@ -168,7 +182,7 @@ mod tests {
             let Ok(Ask::Compare { picture, page, .. }) = ask(words) else { panic!("{words}") };
             assert_eq!((picture, page), (whole(Path::new("target/x.png")), Some(whole(Path::new("target/y.html")))), "{words}");
         }
-        for (words, says) in [("--help", HELP), ("--help more", MORE), ("page --help", PAGE), ("--help pictures", PICTURES)] { assert_eq!(ask(words).unwrap(), Ask::Help(says)); }
+        for (words, says) in [("--help", HELP), ("--help more", MORE), ("page --help", PAGE), ("--help pictures", PICTURES), ("ideas --help", IDEAS)] { assert_eq!(ask(words).unwrap(), Ask::Help(says)); }
     }
 
     #[test]
@@ -177,7 +191,7 @@ mod tests {
             ("Cargo.toml", "Give two HTML files"), ("Cargo.toml nope", "No such file: nope"), ("Cargo.toml Cargo.lock --wide 3", "There is no option --wide. See diff-anything --help."),
             ("Cargo.toml Cargo.lock --width 3x", "--width takes a whole number of pixels, not \"3x\"."), ("Cargo.toml Cargo.lock --fit", "--fit needs a value"),
             ("Cargo.toml Cargo.lock --close-ups all", "--close-ups takes auto, chosen or none, not \"all\"."), ("Cargo.toml Cargo.lock --out x.json", ".png"),
-            ("Cargo.toml Cargo.lock --out no/x.png", "No such folder"), ("annotate a.png --width 3", "goes with the two files"), ("annotate", "Name the picture to annotate"),
+            ("Cargo.toml Cargo.lock --out no/x.png", "No such folder"), ("annotate a.png --width 3", "goes with the two files"), ("annotate", "Name the picture to annotate"), ("ideas Cargo.toml", "Give today's version first"), ("ideas Cargo.toml Cargo.lock --stack", "no option --stack for ideas"), ("ideas Cargo.toml Cargo.lock", "Ideas are HTML files"),
         ] {
             let failure = ask(words).unwrap_err();
             assert!(failure.code == 1 && failure.says.contains(says), "{words}: {}", failure.says);

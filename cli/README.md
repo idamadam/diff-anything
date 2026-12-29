@@ -2,6 +2,8 @@
 
 One program that does what the skill does with Chrome: `diff-anything before.html after.html`, then `diff-anything annotate`. `diff-anything --help` says the rest. The skill's own compare page runs in it unchanged, so what it reports is worked out by the same code.
 
+`diff-anything ideas today.html idea1.html idea2.html` puts several ideas for a screen in one picture, beside today's version. The Chrome version has the same layout to fill in by hand, in `cases/ideas.html`.
+
 Build it with `cargo build --release`. Test it with `cargo test`, `sh test.sh` and `sh test-scripts.sh`.
 
 ## How it differs from the Chrome version

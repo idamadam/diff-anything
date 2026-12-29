@@ -210,6 +210,7 @@ def cases(work, only):
         for file in sorted(os.listdir(os.path.join(ROOT, "skills/diff-anything/cases"))):
             name = file[:-5]; folder = os.path.join(work, "case-" + name); os.makedirs(folder); shutil.copy(os.path.join(ROOT, "skills/diff-anything/cases", file), folder)
             if name in real: [shutil.copy(os.path.join(E, a), os.path.join(folder, b)) for a, b in zip(real[name], ("before.html", "after.html"))]
+            elif name == "ideas": [shutil.copy(os.path.join(E, a), os.path.join(folder, b)) for a, b in (("booking-before.html", "today.html"), ("booking-after.html", "idea1.html"), ("pages/booking-bold.html", "idea2.html"))]
             elif name == "directions": [shutil.copy(os.path.join(E, a), os.path.join(folder, b)) for a, b in (("booking-before.html", "today.html"), ("booking-after.html", "calm.html"), ("pages/booking-bold.html", "bold.html"))]
             elif name == "pictures": [shutil.copy(os.path.join(E, "pictures", a), os.path.join(folder, b)) for a, b in (("hook-before.png", "before.png"), ("hook-after.png", "after.png"), ("hook.json", "changes.json"))]
             elif name == "rollout": [shutil.copytree(os.path.join(R, side), os.path.join(folder, side)) for side in ("before", "after")]
