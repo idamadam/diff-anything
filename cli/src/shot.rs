@@ -28,10 +28,10 @@ impl NetProvider for Inside {
     }
 }
 
-pub fn save(path: &str, (width, height, pixels): (u32, u32, Vec<u8>)) -> Result<(), String> {
+pub fn save(path: &str, (width, height, pixels): &(u32, u32, Vec<u8>)) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("The picture could not be saved to {path}: {e}"))?;
     let _span = crate::times::span("write the png");
-    picture::write(std::io::BufWriter::new(file), width, height, &pixels).map_err(|e| format!("The picture could not be saved to {path}: {e}"))
+    picture::write(std::io::BufWriter::new(file), *width, *height, pixels).map_err(|e| format!("The picture could not be saved to {path}: {e}"))
 }
 
 /// Where the small copy of a picture goes: for whoever only wants to check it. A model pays for a picture by its dots,
@@ -47,7 +47,7 @@ fn small(path: &str, (width, height, pixels): &(u32, u32, Vec<u8>)) -> Result<()
         let (one, two) = (&pixels[2 * y * wide..][..w * 8], &pixels[(2 * y + 1) * wide..][..w * 8]);
         for (a, b) in one.chunks_exact(8).zip(two.chunks_exact(8)) { for c in 0..4 { out.push(((a[c] as u32 + a[c + 4] as u32 + b[c] as u32 + b[c + 4] as u32 + 2) / 4) as u8); } }
     }
-    save(&small_name(path.as_ref()).to_string_lossy(), (w as u32, h as u32, out))
+    save(&small_name(path.as_ref()).to_string_lossy(), &(w as u32, h as u32, out))
 }
 
 /// Whether a small copy is wanted: where an agent reads what is printed, and not for the scripts' own commands.
@@ -76,16 +76,17 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
 }
 
 /// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
-pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> { look(html, width, png, None).map(|found| found.0) }
+pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> { look(html, width, png, None, |_, _| true).map(|found| found.0) }
 
-/// The same, and what the finished page answers to a question of ours.
-pub fn look(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
+/// The same, and what the finished page answers to a question of ours. `keep` is told both, and says whether this is the
+/// page to take a picture of.
+pub fn look(html: &str, width: u32, png: Option<&str>, asks: Option<&str>, keep: impl Fn(&str, &str) -> bool + Send + Sync + 'static) -> Result<(String, String), String> {
     fonts::begin();
     let (html, png, asks) = (html.to_string(), png.map(str::to_string), asks.map(str::to_string));
-    crate::guest::watched(move || take(&html, width, png.as_deref(), asks.as_deref()))?
+    crate::guest::watched(move || take(&html, width, png.as_deref(), asks.as_deref(), &keep))?
 }
 
-fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
+fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>, keep: &dyn Fn(&str, &str) -> bool) -> Result<(String, String), String> {
     // Never cleaned up, as the program ends soon after: that would take as long as a small layout.
     let (page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
     let mut page = std::mem::ManuallyDrop::new(page);
@@ -93,7 +94,8 @@ fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result
     if asks.is_some() { page.read_words()?; }
     let answer = asks.map(|asks| page.ask(asks)).transpose()?.flatten().unwrap_or_default();
     drop(asking);
-    if let Some(path) = png {
+    let kept = keep(&result, &answer);
+    if let Some(path) = png && kept {
         let places = crate::times::span("places");
         // The picture is taken in a window as big as the page. Where that changes the layout, the page is drawn again in it.
         let before = page.pages.borrow_mut().places();
@@ -102,8 +104,10 @@ fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result
         if after != before { page = std::mem::ManuallyDrop::new(read(html, w, h)?.0); }
         drop(places);
         let picture = page.pages.borrow_mut().picture(w, h);
-        small(path, &picture)?;
-        save(path, picture)?;
+        std::thread::scope(|all| {
+            let small = all.spawn(|| small(path, &picture));
+            save(path, &picture).and(small.join().unwrap_or_else(|_| Err("The small copy could not be made.".into())))
+        })?;
     }
     Ok((result, answer))
 }

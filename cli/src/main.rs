@@ -35,6 +35,7 @@ mod words;
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
@@ -79,11 +80,12 @@ fn probe(args: &[String]) -> Result<String, String> {
     let (pages, engine) = dom::Pages::new(&read(0)?, std::sync::Arc::new(shot::Inside), width, 900, script::Engine::new);
     let page = script::Page::open(pages, engine?)?;
     let answer = page.ask(&read(1)?)?.unwrap_or_default();
-    if let Some(png) = args.get(3) { let picture = page.pages.borrow_mut().picture(width, 900); shot::save(png, picture)?; }
+    if let Some(png) = args.get(3) { let picture = page.pages.borrow_mut().picture(width, 900); shot::save(png, &picture)?; }
     Ok(answer)
 }
 
 /// The two inputs as the page takes them, and the options that go with them.
+#[derive(Clone)]
 struct Pair { before: String, after: String, look: cli::Look, theme: Value }
 
 impl Pair {
@@ -147,35 +149,51 @@ impl Pair {
     /// Draws it: the result, the page, and what Words says of it. Without `groups` that is everything the list needs.
     /// Where callouts run into each other it is drawn again with room for them, unless it is asked for `as_it_was`. Where the
     /// line of somebody's own note stops short, the notes are tried beside the piece, if it stays big enough to read there.
-    fn draw(&self, notes: &Value, picture: Option<&Path>, groups: Option<&Value>, as_it_was: bool) -> Result<(String, String, Value), Failure> {
-        let own = self.draw_as(notes, picture, groups, as_it_was)?;
+    fn draw(&self, notes: &Value, picture: Option<&Path>, groups: Option<&Value>, as_it_was: bool) -> Result<Drawn, Failure> {
         let short = |seen: &Value| seen["short"].as_u64().unwrap_or(0);
-        if as_it_was || groups.is_none() || REACH == "never" || short(&own.2) == 0 || self.look.layout != "auto" || self.look.fit.is_some() || self.look.width > WIDE { return Ok(own); }
-        let beside = Pair { before: self.before.clone(), after: self.after.clone(), theme: self.theme.clone(), look: cli::Look { layout: "side".into(), fit: Some(WIDEST), ..self.look.clone() } };
-        let other = beside.draw_as(notes, None, groups, false)?;
-        let big = data(&other.0)?["scale"].as_f64().is_some_and(|s| s >= 0.45);
-        if big && short(&other.2) < short(&own.2) && other.2["clash"].as_array().is_none_or(Vec::is_empty) { return beside.draw_as(notes, picture, groups, false); }
-        Ok(own)
+        if as_it_was || groups.is_none() || REACH == "never" || self.look.layout != "auto" || self.look.fit.is_some() || self.look.width > WIDE { return self.draw_as(notes, picture, groups, as_it_was, |_, _| true); }
+        // Of two that are tried, only the one that is kept has its picture taken: the first waits for how the other comes out.
+        let other: Arc<Mutex<Option<Result<Drawn, Failure>>>> = Arc::default();
+        let (found, pair, notes_too, picture_too, groups_too) = (other.clone(), self.clone(), notes.clone(), picture.map(Path::to_path_buf), groups.cloned());
+        let own = self.draw_as(notes, picture, groups, false, move |_, seen| {
+            let least = short(seen);
+            if least == 0 { return true }
+            let beside = Pair { look: cli::Look { layout: "side".into(), fit: Some(WIDEST), ..pair.look.clone() }, ..pair.clone() };
+            let better = move |result: &str, seen: &Value| {
+                let big = data(result).ok().is_some_and(|data| data["scale"].as_f64().is_some_and(|s| s >= 0.45));
+                big && short(seen) < least && seen["clash"].as_array().is_none_or(Vec::is_empty)
+            };
+            let drawn = beside.draw_as(&notes_too, picture_too.as_deref(), groups_too.as_ref(), false, better);
+            let keeps = drawn.as_ref().is_ok_and(|(result, _, seen)| !better(result, seen));
+            *found.lock().unwrap_or_else(|broken| broken.into_inner()) = if keeps { None } else { Some(drawn) };
+            keeps
+        })?;
+        let other = other.lock().unwrap_or_else(|broken| broken.into_inner()).take();
+        other.unwrap_or(Ok(own))
     }
 
-    fn draw_as(&self, notes: &Value, picture: Option<&Path>, groups: Option<&Value>, as_it_was: bool) -> Result<(String, String, Value), Failure> {
+    /// `keep` says whether what came out is the one to take a picture of.
+    fn draw_as(&self, notes: &Value, picture: Option<&Path>, groups: Option<&Value>, as_it_was: bool, keep: impl Fn(&str, &Value) -> bool + Send + Sync + 'static) -> Result<Drawn, Failure> {
         let asks = words::asking(&match groups {
             Some(groups) => format!("Words.laid({groups})"),
             None => "((look) => ({ ...look, ...Words.laid(look.groups) }))(Words.look(window.diffAnythingResult))".into(),
         });
         let png = picture.map(|p| p.to_string_lossy());
-        let mut room = false;
+        let (mut room, wrote, keep) = (as_it_was, groups.is_some(), Arc::new(keep));
+        // A picture nobody wrote on stays as it is unless something can't be read.
+        let fine = move |seen: &Value| seen["clash"].as_array().is_none_or(Vec::is_empty) && (!wrote || seen["runs"] != true);
         loop {
-            let html = self.page(notes, room, as_it_was);
-            let (result, seen) = shot::look(&html, self.look.width, png.as_deref(), Some(&asks))?;
+            let (html, keep) = (self.page(notes, room && !as_it_was, as_it_was), keep.clone());
+            let (result, seen) = shot::look(&html, self.look.width, png.as_deref(), Some(&asks), move |result, seen| serde_json::from_str(seen).is_ok_and(|seen| (room || fine(&seen)) && keep(result, &seen)))?;
             let seen: Value = serde_json::from_str(&seen).map_err(|e| format!("The page could not be read: {e}"))?;
-            // A picture nobody wrote on stays as it is unless something can't be read.
-            let fine = seen["clash"].as_array().is_none_or(Vec::is_empty) && (groups.is_none() || seen["runs"] != true);
-            if room || as_it_was || fine { return Ok((result, html, seen)); }
+            if room || fine(&seen) { return Ok((result, html, seen)); }
             room = true;
         }
     }
 }
+
+/// The result, the page, and what Words says of it.
+type Drawn = (String, String, Value);
 
 /// How wide a piece the page puts notes beside at most, and how wide a picture it makes for that.
 const WIDE: u32 = 1000;

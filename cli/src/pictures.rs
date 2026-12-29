@@ -117,6 +117,6 @@ pub fn draw(pair: &Pair, state: &Value, said: &Value, picture: &Path, page: Opti
     let reach = crate::reach(!said.is_null());
     if !reach.is_empty() { html = LINES.iter().fold(html, |html, (own, ours)| html.replace(own, ours)).replacen("</head>", &(reach + "</head>"), 1); }
     write(page, &html)?;
-    let (_, seen) = shot::look(&html, 700, Some(&picture.to_string_lossy()), Some(&words::asking("Words.laid([])")))?;
+    let (_, seen) = shot::look(&html, 700, Some(&picture.to_string_lossy()), Some(&words::asking("Words.laid([])")), |_, _| true)?;
     serde_json::from_str(&seen).map_err(|e| format!("The page could not be read: {e}").into())
 }
