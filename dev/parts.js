@@ -1029,8 +1029,8 @@
       const { open, side, n } = item.lead;
       const [out, end, across] = [item.lead.edge + 8, left - 8, Math.abs(item.to - item.from) * slope];
       const dot = open ? item.lead.x + 5 : out, turn = out + 8 + (item.rank || 0) * step;
-      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, ...(item.note.check ? { "data-check": "true" } : {}), "data-side": side, "data-open": open }));
+      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, "data-side": side, "data-open": open }));
       item.lead.drawn = true;
-      lines.appendChild(shape("path", { "data-n": n, ...(item.note.check ? { "data-check": "true" } : {}), "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
+      lines.appendChild(shape("path", { "data-n": n, "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
     }
   }

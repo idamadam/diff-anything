@@ -642,7 +642,7 @@
     const start = item.start || startOf(item, side); if (!start) { missing += 1; problems.push("The callout “" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” is about something outside what its view shows. Widen the view's `crop`, or put the callout on a view that shows it."); continue; }
     const through = (x1, y1, x2, y2) => callouts.some((other) => other !== item && [other.node, ...all(".window", other.node)].some((node) => { const box = node.getBoundingClientRect(); for (let step = 0; step <= 40; step += 1) { const [x, y] = [x1 + (x2 - x1) * step / 40, y1 + (y2 - y1) * step / 40]; if (x > box.left - 2 && x < box.right + 2 && y > box.top + 1 && y < box.bottom - 1) return true; } return false; }));
     const put = (cx, cy, d) => {
-      const asks = item.node.querySelector("[data-check]") ? { "data-check": "true" } : {}, path = make("path", { d, ...asks }), dot = make("circle", { cx, cy, r: 2.5, ...asks }); svg.append(path, dot);
+      const path = make("path", { d }), dot = make("circle", { cx, cy, r: 2.5 }); svg.append(path, dot);
       if (!start.open) cutShort.push({ dot, paths: [path], box: start.at, shown: shell, view: item.view, lanes: [-36, -27, -18, -9, 9, 18, 27, 36] });
     };
     if (side === "right" || side === "left") {

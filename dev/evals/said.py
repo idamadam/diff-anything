@@ -74,7 +74,7 @@ def drawn(at, ok):
     code, out, err = sh("annotate.sh", "diff.png", said="# Shorter menu, heading on two lines\nb: Docs moved\nf?: Heading | Two lines now?\n", cwd=at)
     ok("words on a wide piece", code == 0 and "Done." in out, out + err)
     ok("no count beside somebody's own words", "change" not in dump(at / "diff.html", "figcaption"))
-    dom = dump(at / "diff.html"); ok("a check has its colour, on the note and on its line", 'class="note-box' in dom and dom.count('data-check="true"') >= 2)
+    dom = dump(at / "diff.html"); ok("a check is marked, on its note alone", len(re.findall(r'<div class="note-box[^>]*data-check="true"', dom)) == 1 and not re.search(r'<(path|circle)[^>]*data-check', dom))
 
 def paths(at, ok):
     folder = at / "it's a % folder"; folder.mkdir(); pair(folder, "subtle")
@@ -90,7 +90,7 @@ def screens(at, ok):
     for side in ("before", "after"): shot(at / f"{side}.html", at / f"{side}.png", 380, 620)
     code, out, err = sh("list.sh", "before.png", "after.png", cwd=at); ok("two pictures: where things are", re.search(r"^b  top left, \d+ px from the left and \d+ px down", out, re.M) and "give each a title" in out, out + err)
     code, out, err = sh("annotate.sh", "diff.png", said="# The example address is a company's\na b c: Labels | Heavier than before.\ne?: Example address | Is a company address meant?\nhide d\n", cwd=at); ok("with names", code == 0 and "(left off: d." in out, out + err)
-    dom = dump(at / "diff.html"); ok("and a check stands out there too", dom.count('data-check="true"') >= 2 and "<h1>The example address" in dom)
+    dom = dump(at / "diff.html"); ok("and a check is marked there too", 'data-check="true"' in dom and "<h1>The example address" in dom)
     ok("a picture needs titles", "needs a title" in sh("annotate.sh", "diff.png", said="a: It is a good deal lower on the page than it was before.\n", cwd=at)[2])
     ok("two pictures alike", sh("list.sh", "before.png", "before.png", "--png", "same.png", cwd=at)[1] == "No visible difference.\n")
     ok("one of each", "Give two of a kind" in sh("list.sh", "before.png", "after.html", "--png", "x.png", cwd=at)[2])

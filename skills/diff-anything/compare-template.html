@@ -3924,9 +3924,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const { open, side, n } = item.lead;
       const [out, end, across] = [item.lead.edge + 8, left - 8, Math.abs(item.to - item.from) * slope];
       const dot = open ? item.lead.x + 5 : out, turn = out + 8 + (item.rank || 0) * step;
-      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, ...(item.note.check ? { "data-check": "true" } : {}), "data-side": side, "data-open": open }));
+      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, "data-side": side, "data-open": open }));
       item.lead.drawn = true;
-      lines.appendChild(shape("path", { "data-n": n, ...(item.note.check ? { "data-check": "true" } : {}), "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
+      lines.appendChild(shape("path", { "data-n": n, "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
     }
   }
   // What a change did to the things around it. Read off the two renderings and never typed by anyone: words that
@@ -4848,8 +4848,8 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
         const turn = end - way * 16;
         const drop = Math.abs(entry.x - entry.grip) * Math.min(1, (Math.abs(turn - start) - 5) / widest);
         const d = "M" + entry.x + " " + (dot - way * 3.5) + (Math.abs(entry.grip - entry.x) <= 1.5 ? "" : "V" + turn + "L" + entry.grip + " " + (turn - way * drop)) + "V" + start;
-        shape("path", { class: "stem", d, "data-n": entry.change.n, ...(entry.note.check ? { "data-check": "true" } : {}), "data-side": side });
-        shape("circle", { class: "stem", cx: entry.x, cy: dot, r: 2.5, "data-n": entry.change.n, ...(entry.note.check ? { "data-check": "true" } : {}), "data-side": side, "data-open": open });
+        shape("path", { class: "stem", d, "data-n": entry.change.n, "data-side": side });
+        shape("circle", { class: "stem", cx: entry.x, cy: dot, r: 2.5, "data-n": entry.change.n, "data-side": side, "data-open": open });
       }
     }
   }

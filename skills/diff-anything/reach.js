@@ -30,7 +30,7 @@ window.diffAnythingReach = (() => {
   // [r, g, b]. `more`: what else a stretch costs.
   function draw(svg, short, words, marks, ground, more = () => 0) {
     // A light piece on dark paper, or the other way round, has the colours of its own ground.
-    const pale = !ground || ground.length < 3 || ground[0] * 0.3 + ground[1] * 0.59 + ground[2] * 0.11 > 128, own = pale !== document.documentElement.hasAttribute("data-dark") ? null : pale ? { halo: "#fff", line: "#71717a", check: "#b45309" } : { halo: "#17181c", line: "#b4b4bd", check: "#fbbf24" };
+    const pale = !ground || ground.length < 3 || ground[0] * 0.3 + ground[1] * 0.59 + ground[2] * 0.11 > 128, own = pale !== document.documentElement.hasAttribute("data-dark") ? null : pale ? { halo: "#fff", line: "#71717a" } : { halo: "#17181c", line: "#b4b4bd" };
     const make = (name, attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); return node; };
     const lines = [...svg.querySelectorAll("path")].flatMap((path) => { const all = points(path); return all.slice(1).map((to, at) => Object.assign([all[at], to], { path })); }), ends = [...svg.querySelectorAll("circle")].filter((one) => !short.some(({ dot }) => dot === one)).map((one) => [+one.getAttribute("cx"), +one.getAttribute("cy")]);
     words = words.map(plain); marks = marks.map(plain);
@@ -123,11 +123,11 @@ window.diffAnythingReach = (() => {
       // Nor is one worth drawing a long way round.
       const long = (route) => route.slice(1).reduce((sum, to, at) => sum + Math.hypot(to[0] - route[at][0], to[1] - route[at][1]), 0), [first, ending] = [best.route[0], best.route.at(-1)];
       if (long(best.route) > long([first, ending]) * 1.7 + 60 || best.route.slice(1).some((to, at) => !clear(best.route[at], to))) continue;
-      const { route } = best, end = route.at(-1), d = "M" + route.map((one) => one.map((n) => Math.round(n * 2) / 2).join(" ")).join("L"), check = paths.some((path) => path.dataset.check) ? { "data-check": "true" } : {}, tone = own && (check["data-check"] ? own.check : own.line);
+      const { route } = best, end = route.at(-1), d = "M" + route.map((one) => one.map((n) => Math.round(n * 2) / 2).join(" ")).join("L");
       // It ends in the thing, so the dot moves there: over the line, with an edge of paper.
       const whose = Object.fromEntries(["n", "side"].filter((key) => dot.dataset[key]).map((key) => ["data-" + key, dot.dataset[key]]));
-      svg.append(...paths, make("path", { class: "reached", d, ...whose, ...check, ...(own ? { style: "stroke: " + tone + " !important" } : {}) }));
-      if (own) dot.setAttribute("style", "fill: " + tone + "; stroke: " + own.halo);
+      svg.append(...paths, make("path", { class: "reached", d, ...whose, ...(own ? { style: "stroke: " + own.line + " !important" } : {}) }));
+      if (own) dot.setAttribute("style", "fill: " + own.line + "; stroke: " + own.halo);
       for (const path of paths) path.setAttribute("class", "reached");
       dot.setAttribute("cx", end[0]); dot.setAttribute("cy", end[1]); dot.setAttribute("class", "reached"); dot.setAttribute("r", 3.25); dot.dataset.open = dot.dataset.reached = "true"; svg.append(dot);
       for (let i = 1; i < route.length; i += 1) lines.push([route[i - 1], route[i]]); ends.push(end);

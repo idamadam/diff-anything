@@ -3779,9 +3779,9 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const { open, side, n } = item.lead;
       const [out, end, across] = [item.lead.edge + 8, left - 8, Math.abs(item.to - item.from) * slope];
       const dot = open ? item.lead.x + 5 : out, turn = out + 8 + (item.rank || 0) * step;
-      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, ...(item.note.check ? { "data-check": "true" } : {}), "data-side": side, "data-open": open }));
+      if (!item.lead.drawn) dots.appendChild(shape("circle", { cx: dot, cy: item.from, r: 2.5, "data-n": n, "data-side": side, "data-open": open }));
       item.lead.drawn = true;
-      lines.appendChild(shape("path", { "data-n": n, ...(item.note.check ? { "data-check": "true" } : {}), "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
+      lines.appendChild(shape("path", { "data-n": n, "data-side": side, d: "M" + (dot + 3.5) + " " + item.from + (Math.abs(item.to - item.from) <= 1.5 ? "" : "H" + turn + "L" + (turn + across) + " " + item.to) + "H" + end }));
     }
   }
   // What a change did to the things around it. Read off the two renderings and never typed by anyone: words that
@@ -4911,7 +4911,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const start = item.start || startOf(item, side); if (!start) { missing += 1; problems.push("The callout “" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” is about something outside what its view shows. Widen the view's `crop`, or put the callout on a view that shows it."); continue; }
     const through = (x1, y1, x2, y2) => callouts.some((other) => other !== item && [other.node, ...all(".window", other.node)].some((node) => { const box = node.getBoundingClientRect(); for (let step = 0; step <= 40; step += 1) { const [x, y] = [x1 + (x2 - x1) * step / 40, y1 + (y2 - y1) * step / 40]; if (x > box.left - 2 && x < box.right + 2 && y > box.top + 1 && y < box.bottom - 1) return true; } return false; }));
     const put = (cx, cy, d) => {
-      const asks = item.node.querySelector("[data-check]") ? { "data-check": "true" } : {}, path = make("path", { d, ...asks }), dot = make("circle", { cx, cy, r: 2.5, ...asks }); svg.append(path, dot);
+      const path = make("path", { d }), dot = make("circle", { cx, cy, r: 2.5 }); svg.append(path, dot);
       if (!start.open) cutShort.push({ dot, paths: [path], box: start.at, shown: shell, view: item.view, lanes: [-36, -27, -18, -9, 9, 18, 27, 36] });
     };
     if (side === "right" || side === "left") {
