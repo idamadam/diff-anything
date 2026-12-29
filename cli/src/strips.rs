@@ -21,7 +21,7 @@ pub struct Fold { wide: f64, gap: f64, whole: f64, count: usize, right: bool, ta
 pub type Folds = HashMap<NodeId, Fold>;
 
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { value_of(doc, id, name) }
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+use crate::dom::px;
 
 /// What a page says of an element that the engine doesn't read, but for what it only has from the one it is in.
 fn said(doc: &BaseDocument, id: NodeId, name: &str) -> String {

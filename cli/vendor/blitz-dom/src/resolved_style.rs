@@ -38,6 +38,12 @@ use crate::local_name;
 
 /// Serialize a used length (in CSS pixels) the way stylo serializes computed lengths
 fn format_px(px: f32) -> String {
+    // diff-anything: six figures, and what is right between two of them goes to the even one.
+    if px.is_finite() && px.fract() != 0.0 && px.abs() < 100_000.0 && px.abs() >= 0.001 {
+        let places = 5 - (px.abs().max(1.0).log10() as usize);
+        let own = format!("{:.places$}", f64::from(px));
+        return format!("{}px", own.trim_end_matches('0').trim_end_matches('.'));
+    }
     CSSPixelLength::new(px).to_css_string()
 }
 
@@ -376,6 +382,34 @@ impl BaseDocument {
         let zoom = styles.effective_zoom.value();
         let format_used_px = |px: f32| format_px(px / zoom);
 
+        // diff-anything: a margin or padding said as a length is that length, whatever parts the layout counts in.
+        // One that the layout works out is in those parts.
+        let said_length = {
+            use style::values::generics::length::GenericMargin;
+            let margin = |own: style::values::computed::Margin| match own {
+                GenericMargin::LengthPercentage(own) => own.to_length().map(|l| l.px()),
+                _ => None,
+            };
+            match property_name {
+                "margin-top" => margin(styles.slow_clone_margin_top()),
+                "margin-right" => margin(styles.slow_clone_margin_right()),
+                "margin-bottom" => margin(styles.slow_clone_margin_bottom()),
+                "margin-left" => margin(styles.slow_clone_margin_left()),
+                "padding-top" => styles.slow_clone_padding_top().0.to_length().map(|l| l.px()),
+                "padding-right" => styles.slow_clone_padding_right().0.to_length().map(|l| l.px()),
+                "padding-bottom" => styles.slow_clone_padding_bottom().0.to_length().map(|l| l.px()),
+                "padding-left" => styles.slow_clone_padding_left().0.to_length().map(|l| l.px()),
+                _ => None,
+            }
+        };
+        if let Some(own) = said_length.filter(|_| has_layout_box) {
+            return format_used_px(own);
+        }
+        let in_parts = |px: f32| {
+            let part = 64.0 * self.viewport.scale();
+            (px * part + 0.02).floor() / part
+        };
+
         // Layout-dependent "used value" special cases
         match property_name {
             // Shorthands of longhands that resolve to used values
@@ -504,7 +538,7 @@ impl BaseDocument {
                     "margin-left" => layout.margin.left,
                     _ => unreachable!(),
                 };
-                return format_used_px(margin);
+                return format_used_px(in_parts(margin));
             }
             "padding-top" | "padding-right" | "padding-bottom" | "padding-left"
                 if has_layout_box =>
@@ -519,7 +553,7 @@ impl BaseDocument {
                     "padding-left" => layout.padding.left,
                     _ => unreachable!(),
                 };
-                return format_used_px(padding);
+                return format_used_px(in_parts(padding));
             }
             "transform-origin" | "perspective-origin" if has_layout_box => {
                 // Used value: percentages resolved against the transform reference box
@@ -549,7 +583,11 @@ impl BaseDocument {
                     format!("{x} {y}")
                 };
             }
-            "top" | "right" | "bottom" | "left" if has_layout_box => {
+            // diff-anything: also for words in a line that are moved.
+            "top" | "right" | "bottom" | "left"
+                if has_layout_box
+                    || (generates_box && styles.clone_position() == Position::Relative) =>
+            {
                 let position = styles.clone_position();
                 let parent_layout = node
                     .containing_block()

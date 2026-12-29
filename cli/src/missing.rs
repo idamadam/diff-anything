@@ -8,7 +8,7 @@ use kurbo::{Affine, Rect};
 use std::collections::HashMap;
 
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { value_of(doc, id, name) }
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+use crate::dom::px;
 fn attr<'a>(node: &'a Node, name: &str) -> Option<&'a str> { node.attrs()?.iter().find(|a| &*a.name.local == name).map(|a| &*a.value) }
 fn around(doc: &BaseDocument, id: NodeId, ways: [&str; 2]) -> f64 { ways.iter().map(|w| px(doc, id, &format!("padding-{w}")) + px(doc, id, &format!("border-{w}-width"))).sum() }
 /// The sign is as wide and as high as this.

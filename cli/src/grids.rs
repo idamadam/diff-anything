@@ -15,7 +15,7 @@ type Spot = [(u16, u16); 2];
 const AXES: [(&str, [&str; 2]); 2] = [("column", ["left", "right"]), ("row", ["top", "bottom"])];
 
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { crate::dom::value_of(doc, id, name) }
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+use crate::dom::px;
 
 /// Every grid that takes something from the one it is in, the outer ones first.
 pub fn subs(doc: &BaseDocument) -> Vec<Sub> {

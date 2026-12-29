@@ -237,9 +237,7 @@ fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String {
     crate::dom::value_of(doc, id, name)
 }
 
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
-    look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0)
-}
+use crate::dom::px;
 
 fn tag(node: &Node) -> &str {
     node.element_data().map_or("", |e| &e.name.local)
@@ -795,6 +793,13 @@ fn down(css: f64) -> f64 {
     ((css * 128.0) + 0.001).floor() / 128.0
 }
 
+/// The share of `spare` that is due to `by` of `all`, in whole parts of a dot and never rounded up.
+fn shared(spare: f64, by: f64, all: f64) -> f64 {
+    let parts = |css: f64| (css * 128.0).round();
+    // By columns that count as one each, or by how wide they are: the parts cancel out either way.
+    (parts(spare) * by / all + 1e-7).floor() / 128.0
+}
+
 /// How wide the engine makes something that may be as narrow, or as wide, as it likes.
 pub fn alone(doc: &mut BaseDocument, id: NodeId, least: bool) -> f64 {
     use taffy::{AvailableSpace, LayoutInput, LayoutPartialTree, Line, RequestedAxis, RunMode, Size, SizingMode};
@@ -827,7 +832,7 @@ fn said(doc: &BaseDocument, id: NodeId, which: &str) -> (Option<f64>, Option<f64
 /// Shares `room` out over columns as a browser does. First each has what it needs, then the parts of the whole that were
 /// asked for, then the widths that were, then what the rest would like, and what is left goes by how wide they are.
 fn share_out(columns: &[Room], room: f64) -> Vec<f64> {
-    let part = |c: &Room| if c.part > 0.0 { (room * c.part / 100.0).max(c.least) } else { c.least };
+    let part = |c: &Room| if c.part > 0.0 { down(room * c.part / 100.0).max(c.least) } else { c.least };
     let steps: [Vec<f64>; 4] = [
         columns.iter().map(|c| c.least).collect(),
         columns.iter().map(part).collect(),
@@ -835,18 +840,19 @@ fn share_out(columns: &[Room], room: f64) -> Vec<f64> {
         columns.iter().map(|c| if c.part == 0.0 { c.most } else { part(c) }).collect(),
     ];
     let sum = |all: &[f64]| all.iter().sum::<f64>();
-    let grow = |from: &[f64], by: Vec<f64>, spare: f64| {
+    let grow = |from: &[f64], by: Vec<f64>, spare: f64, kind: &dyn Fn(&Room) -> bool| {
         let all = sum(&by);
-        let mut out: Vec<f64> = from.iter().zip(&by).map(|(own, by)| own + if all > 0.0 { down(spare * by / all) } else { 0.0 }).collect();
-        // What rounding leaves over is the last one's.
-        if all > 0.0 && let Some(last) = by.iter().rposition(|b| *b > 0.0) { out[last] += from.iter().sum::<f64>() + spare - sum(&out); }
+        let mut out: Vec<f64> = from.iter().zip(&by).map(|(own, by)| own + if all > 0.0 { shared(spare, *by, all) } else { 0.0 }).collect();
+        // What rounding leaves over is the last one's of the kind that shares, also if that one has nothing to gain.
+        if all > 0.0 && let Some(last) = columns.iter().rposition(kind) { out[last] += from.iter().sum::<f64>() + spare - sum(&out); }
         out
     };
     if room <= sum(&steps[0]) { return steps[0].clone(); }
+    let kinds: [&dyn Fn(&Room) -> bool; 4] = [&|_| true, &|c| c.part > 0.0, &|c| c.part == 0.0 && c.set, &|c| c.part == 0.0 && !c.set];
     for at in 1..4 {
         let (low, high) = (&steps[at - 1], &steps[at]);
         if room < sum(high) {
-            return grow(low, low.iter().zip(high).map(|(a, b)| b - a).collect(), room - sum(low));
+            return grow(low, low.iter().zip(high).map(|(a, b)| b - a).collect(), room - sum(low), kinds[at]);
         }
     }
     let last = &steps[3];
@@ -858,8 +864,9 @@ fn share_out(columns: &[Room], room: f64) -> Vec<f64> {
         by(&|c| c.part),
         by(&|_| 1.0),
     ];
-    let way = ways.into_iter().find(|w| sum(w) > 0.0).unwrap_or_default();
-    grow(last, way, room - sum(last))
+    let Some(way) = ways.iter().position(|w| sum(w) > 0.0) else { return last.clone() };
+    let kind = [3, 3, 2, 1, 0][way];
+    grow(last, ways[way].clone(), room - sum(last), &|c| kinds[kind](c) || (way == 2 && c.part == 0.0))
 }
 
 /// Each cell of a table with its first column and how many it takes, and how many columns there are. The columns that
@@ -901,9 +908,28 @@ pub fn cells_of(doc: &BaseDocument, table: NodeId) -> (Vec<(NodeId, usize, usize
     (out, said)
 }
 
-/// The padding and the borders to the left and right of what is in a box.
-fn edges(doc: &BaseDocument, id: NodeId) -> f64 {
-    ["left", "right"].iter().map(|s| px(doc, id, &format!("padding-{s}")) + px(doc, id, &format!("border-{s}-width"))).sum()
+/// Whether a cell's padding on one side goes by how wide its table is.
+fn parted(doc: &BaseDocument, cell: NodeId, side: &str) -> bool {
+    doc.get_node(cell).and_then(|n| n.primary_styles()).is_some_and(|own| {
+        let own = own.get_padding();
+        match side { "left" => &own.padding_left, "right" => &own.padding_right, "top" => &own.padding_top, _ => &own.padding_bottom }.0.has_percentage()
+    })
+}
+
+/// The padding of a cell on one side. A percentage is one of the room for the table's columns, or nothing where that is
+/// not known yet.
+fn padding(doc: &BaseDocument, cell: NodeId, side: &str, room: Option<f64>) -> f64 {
+    let part = doc.get_node(cell).and_then(|n| n.primary_styles()).and_then(|own| {
+        let own = own.get_padding();
+        let said = match side { "left" => &own.padding_left, "right" => &own.padding_right, "top" => &own.padding_top, _ => &own.padding_bottom };
+        said.0.has_percentage().then(|| said.0.resolve(style::values::computed::Length::new(room.unwrap_or(0.0) as f32)).px() as f64)
+    });
+    part.map_or_else(|| px(doc, cell, &format!("padding-{side}")), |own| down(own.max(0.0)))
+}
+
+/// The padding and the borders to the left and right of what is in a cell.
+fn cell_edges(doc: &BaseDocument, cell: NodeId, room: Option<f64>) -> f64 {
+    ["left", "right"].iter().map(|s| padding(doc, cell, s, room) + px(doc, cell, &format!("border-{s}-width"))).sum()
 }
 
 /// Asks each table how wide its columns need to be, and how wide they would like to be.
@@ -911,8 +937,8 @@ pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, F
     for id in elements(doc, &work.within) {
         let Some(node) = doc.get_node(id) else { continue };
         if !matches!(look(doc, id, "display").as_str(), "table" | "inline-table") { continue }
-        if look(doc, id, "table-layout") == "fixed" && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) != "Auto") { continue }
         let wide_set = node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) != "Auto");
+        let fixed = wide_set && look(doc, id, "table-layout") == "fixed";
         let parent = node.parent;
         let (cells, cols) = cells_of(doc, id);
         if cells.is_empty() { continue }
@@ -931,8 +957,13 @@ pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, F
         // A cell that shares its borders has all of one here, where a browser gives it half of two.
         let over = |cell: NodeId| fixes.get(&cell).map_or(0.0, |f| f.nudge[2] - f.nudge[0]);
         let mut found = vec![];
+        if fixed {
+            let cells = cells.into_iter().map(|(cell, x, wide)| (cell, x, wide, Room::default())).collect();
+            work.tables.insert(id, Table { deep, cells, columns: vec![], round, between, whole: Room { set: true, ..Default::default() } });
+            continue;
+        }
         for (cell, x, wide) in cells {
-            let edge = edges(doc, cell);
+            let edge = cell_edges(doc, cell, None);
             let more = if look(doc, cell, "box-sizing") == "border-box" { 0.0 } else { edge };
             let of = |which: &str| said(doc, cell, which);
             let ((set, part), (low, _), (high, _)) = (of("width"), of("min-width"), of("max-width"));
@@ -1008,7 +1039,15 @@ pub fn columns(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>
             let inside = (l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right) as f64 - px(doc, id, "margin-left").max(0.0) - px(doc, id, "margin-right").max(0.0);
             wide = table.whole.most.min(inside).max(px(doc, id, "min-width"));
         }
+        // The engine has the room round the cells beside the width that is said, where that is for what is inside.
+        if table.whole.set && look(doc, id, "box-sizing") == "content-box" { wide -= table.between * 2.0; }
         let wide = wide.max(table.whole.least);
+        let room = wide - table.round;
+        for (cell, ..) in &table.cells {
+            let own: String = ["top", "right", "bottom", "left"].iter().filter(|side| parted(doc, *cell, side)).map(|side| format!("padding-{side}:{}px;", plain(padding(doc, *cell, side, Some(room))))).collect();
+            if !own.is_empty() { add(&mut out, *cell, Fix { own, ..Default::default() }); }
+        }
+        if table.columns.is_empty() { continue }
         let gaps = table.round + table.between * table.columns.len().saturating_sub(1) as f64;
         let widths = share_out(&table.columns, wide - gaps);
         let mut fix = Fix { own: format!("width:{0}px;min-width:{0}px;max-width:none;box-sizing:border-box;", plain(wide)), ..Default::default() };
@@ -1023,7 +1062,7 @@ pub fn columns(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>
         let held = |cell: NodeId| fixes.get(&cell).map_or(0.0, |f| f.nudge[0] - f.nudge[2]);
         for (cell, x, span, _) in &table.cells {
             let own = held(*cell) + widths[*x..x + span].iter().sum::<f64>() + table.between * (span - 1) as f64;
-            let own = plain(if look(doc, *cell, "box-sizing") == "border-box" { own } else { own - edges(doc, *cell) }.max(0.0));
+            let own = plain(if look(doc, *cell, "box-sizing") == "border-box" { own } else { own - cell_edges(doc, *cell, Some(room)) }.max(0.0));
             let mut fix = Fix { own: format!("width:{0};min-width:{own}px;max-width:{own}px;", if *span == 1 { format!("{own}px") } else { "auto".into() }), ..Default::default() };
             keep(doc, *cell, &mut fix, &["min-width", "max-width"]);
             add(&mut out, *cell, fix);

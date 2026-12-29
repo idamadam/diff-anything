@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 const SCALE: f64 = DENSITY as f64;
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { value_of(doc, id, name) }
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+use crate::dom::px;
 fn tag(node: &Node) -> &str { node.element_data().map_or("", |e| &e.name.local) }
 fn keep(doc: &BaseDocument, id: NodeId, fix: &mut Fix, names: &[&str]) { for name in names { fix.said.insert(name.to_string(), look(doc, id, name)); } }
 

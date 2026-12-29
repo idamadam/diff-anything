@@ -18,7 +18,7 @@ pub struct Boxes { left: Vec<NodeId>, started: bool }
 impl Boxes { pub fn done(&self) -> bool { self.left.is_empty() } }
 
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { value_of(doc, id, name) }
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+use crate::dom::px;
 fn tag(node: &Node) -> &str { node.element_data().map_or("", |e| &e.name.local) }
 fn has(node: &Node, name: &str) -> bool { node.attrs().is_some_and(|all| all.iter().any(|a| &*a.name.local == name)) }
 fn keep(doc: &BaseDocument, id: NodeId, fix: &mut Fix, names: &[&str]) { for name in names { fix.said.insert(name.to_string(), look(doc, id, name)); } }

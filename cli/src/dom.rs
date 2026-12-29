@@ -637,7 +637,6 @@ todo.push((id, vec![("style", own, style)], mark));
                 // The engine doesn't put it together where there are more pictures than sizes for them.
                 "background" if value.is_empty() => ["color", "image", "repeat", "attachment", "position", "size", "origin", "clip"].map(|part| value_of(doc, id, &format!("background-{part}"))).join(" "),
                 "text-align" => value.replace("-moz-", "-webkit-"),
-                "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
                 "transform" if value.contains('e') => without_dust(&value),
                 "display" if value == "inline" && doc.get_node(id).is_some_and(|n| is_svg(n) && n.element_data().is_some_and(|e| &*e.name.local == "text")) => "block".into(),
                 _ => value,
@@ -677,7 +676,7 @@ todo.push((id, vec![("style", own, style)], mark));
                 *r = Rect::new(r.x0 + nudge[0], r.y0 + nudge[1], r.x1 + nudge[2], r.y1 + nudge[3]);
             }
             if round && let Some(last) = rects.len().checked_sub(1) {
-                let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+                let px = |name: &str| px(doc, id, name);
                 rects[0].x0 += px("margin-left");
                 rects[last].x1 -= px("margin-right");
             }
@@ -990,18 +989,6 @@ fn nearby(value: &str) -> String {
     }
 }
 
-/// A length that came out of the layout, in the 64ths of a dot that a browser counts in.
-fn in_parts(length: &str) -> String {
-    const PART: f64 = 64.0 * DENSITY as f64;
-    let Some(own) = length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.fract() != 0.0) else { return length.into() };
-    let near = (own * PART).round();
-    // It has been cut to six figures on its way here.
-    let places = 5usize.saturating_sub((own.abs().max(1.0)).log10() as usize);
-    let own = if (own * PART - near).abs() < 0.01 + 0.5 * PART / 10f64.powi(places as i32) { near } else { (own * PART).floor() } / PART;
-    let text = format!("{own:.places$}");
-    format!("{}px", text.trim_end_matches('0').trim_end_matches('.'))
-}
-
 /// A quarter turn has a cosine of nought, and not of one part in a million million.
 fn without_dust(turn: &str) -> String {
     let Some((name, rest)) = turn.split_once('(') else { return turn.into() };
@@ -1172,7 +1159,7 @@ pub fn field_line(doc: &BaseDocument, id: NodeId) -> Option<f64> {
     let field = doc.get_node(id)?;
     if field.element_data()?.text_input_data()?.is_multiline { return None }
     let (over, under) = face(doc, id)?;
-    let px = |name: String| value_of(doc, id, &name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+    let px = |name: String| px(doc, id, &name);
     let edge = |which: &str| px(format!("padding-{which}")) + px(format!("border-{which}-width"));
     let (inside, scale) = (field.unrounded_layout().size.height as f64 - edge("top") - edge("bottom"), DENSITY as f64);
     // Set in the middle of the box, whether or not there is anything in it.
@@ -1256,8 +1243,12 @@ fn text_origin(doc: &BaseDocument, root: &Node) -> Option<(f64, f64, f64)> {
     ))
 }
 
-fn side(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
-    value_of(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0)
+use px as side;
+/// How long that is for the layout, which counts in 64ths of a dot and drops what is left over.
+pub fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
+    const PART: f64 = 64.0 * DENSITY as f64;
+    let own = value_of(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0);
+    if name.starts_with("padding") || name.starts_with("margin") { (own * PART + 0.02).floor() / PART } else { own }
 }
 
 /// Hands the engine the boxes of what flows with the words and has a ground, an edge or a shadow, as it draws none itself.
@@ -1446,7 +1437,7 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     if words.is_empty() && style.is_none() {
         return Some(whole.iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect());
     }
-    let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+    let px = |name: &str| px(doc, id, name);
     let (up, down) = (px("padding-top") + px("border-top-width"), px("padding-bottom") + px("border-bottom-width"));
     // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
     let origin = text_origin(doc, first).zip(style);

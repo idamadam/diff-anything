@@ -440,6 +440,9 @@ struct ContentWidthsMeasurer {
 
     running_min_width: f32,
     running_max_width: f32,
+    /// diff-anything: how far into its stretch of text the measuring is, and where in it the fragment started.
+    place: f32,
+    began: f32,
 
     /// Whether anything has been placed on the current line yet. If not, a soft wrap opportunity
     /// doesn't end it, and if the layout ends there (e.g., directly after a forced break), the line
@@ -477,6 +480,8 @@ impl ContentWidthsMeasurer {
             max_width: 0.,
             running_min_width: first_line_indent,
             running_max_width: first_line_indent,
+            place: 0.0,
+            began: 0.0,
             running_hanging_whitespace: 0.,
             hangs_conditionally: false,
             text_wrap_mode: TextWrapMode::Wrap,
@@ -500,7 +505,8 @@ impl ContentWidthsMeasurer {
         }
         self.min_width = self
             .min_width
-            .max(self.running_min_width - self.running_hanging_whitespace);
+            .max(self.running_min_width - self.running_hanging_whitespace + self.snapped());
+        self.began = self.place;
         self.running_min_width = self.soft_indent;
     }
 
@@ -515,14 +521,31 @@ impl ContentWidthsMeasurer {
     fn whole(&mut self) {
         if self.quantize {
             self.running_max_width = (self.running_max_width * 64.0 - 0.003).ceil() / 64.0;
+            self.running_min_width += self.snapped();
         }
+        self.place = 0.0;
+        self.began = 0.0;
+    }
+
+    /// diff-anything: what a word gains by starting and ending at whole 64ths, as Chromium counts from the start of the
+    /// stretch of text it is in.
+    #[inline(always)]
+    fn snapped(&self) -> f32 {
+        if !self.quantize || self.place <= self.began {
+            return 0.0;
+        }
+        let up = |length: f32| (length * 64.0 - 0.003).ceil() / 64.0;
+        let end = (self.place - self.running_hanging_whitespace).max(self.began);
+        up(end) - up(self.began) - (end - self.began)
     }
 
     #[inline(always)]
     fn hard_break(&mut self) {
         self.min_width = self
             .min_width
-            .max(self.running_min_width - self.running_hanging_whitespace);
+            .max(self.running_min_width - self.running_hanging_whitespace + self.snapped());
+        self.place = 0.0;
+        self.began = 0.0;
         if !self.hangs_conditionally {
             self.running_max_width -= self.running_hanging_whitespace;
         }
@@ -627,6 +650,7 @@ impl ContentWidthsMeasurer {
                     .total();
             }
             self.running_min_width += advance;
+            self.place += advance;
             self.running_max_width += advance;
 
             // A cluster hangs if all of its characters hang. Its first character is checked via the

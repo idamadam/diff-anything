@@ -138,7 +138,7 @@ pub fn read(sheets: &[(NodeId, String)]) -> (String, Vec<String>) {
 }
 
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { value_of(doc, id, name) }
-fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+use crate::dom::px;
 pub fn tag(node: &Node) -> &str { node.element_data().map_or("", |e| &e.name.local) }
 fn attr<'a>(node: &'a Node, name: &str) -> Option<&'a str> { node.attrs()?.iter().find(|a| &*a.name.local == name).map(|a| &*a.value) }
 fn number(node: &Node, name: &str) -> Option<f64> { attr(node, name).and_then(|v| v.trim().parse().ok()).filter(|v: &f64| v.is_finite()) }

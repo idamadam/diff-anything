@@ -15,6 +15,32 @@ pub(crate) fn whole(length: f32) -> f32 {
     if (parts - near).abs() < 0.01 { near / 128.0 } else { parts as i32 as f32 / 128.0 }
 }
 
+/// diff-anything: a percentage of a length, by the same steps and with the same precision as in Chrome: from the number
+/// that was written, which is kept here as a hundredth of it, in device pixels, and cut to whole 64ths.
+pub(crate) fn share(length: f32, part: f32) -> f32 {
+    let hundred = part * 100.0;
+    let written = if hundred == (hundred as i32) as f32 {
+        hundred
+    } else {
+        // Thirds and the like first, which are written with as many figures as somebody liked.
+        let part = part as f64;
+        let third = (3..=12).map(|n| n as f64).find_map(|n| {
+            let own = ((part * n + if part < 0.0 { -0.5 } else { 0.5 }) as i64) as f64 / n;
+            (own as f32 == part as f32).then_some(own)
+        });
+        let short = || {
+            [1e3, 1e4, 1e5, 1e6, 1e7, 1e8].into_iter().find_map(|n| {
+                let own = ((part * n + if part < 0.0 { -0.5 } else { 0.5 }) as i64) as f64 / n;
+                (own as f32 == part as f32).then_some(own)
+            })
+        };
+        (third.or_else(short).unwrap_or(part) * 100.0) as f32
+    };
+    let own = length * 2.0 * written / 100.0;
+    if own.abs() > 1e7 { return own / 2.0; }
+    (own * 64.0) as i32 as f32 / 128.0
+}
+
 /// diff-anything: half of what is left over, which a browser counts in whole parts too.
 #[inline(always)]
 pub(crate) fn half(length: f32) -> f32 {
@@ -49,7 +75,7 @@ impl MaybeResolve<Option<f32>, Option<f32>> for LengthPercentage {
     fn maybe_resolve(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> Option<f32> {
         match self.0.tag() {
             CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
-            CompactLength::PERCENT_TAG => context.map(|dim| whole(dim * self.0.value())),
+            CompactLength::PERCENT_TAG => context.map(|dim| share(dim, self.0.value())),
             #[cfg(feature = "calc")]
             _ if self.0.is_plain_calc() => context.map(|dim| whole(calc(self.0.calc_value(), dim))),
             _ => unreachable!(),
@@ -74,7 +100,7 @@ impl MaybeResolve<Option<f32>, Option<f32>> for LengthPercentageAuto {
         match self.0.tag() {
             CompactLength::AUTO_TAG => None,
             CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
-            CompactLength::PERCENT_TAG => context.map(|dim| whole(dim * self.0.value())),
+            CompactLength::PERCENT_TAG => context.map(|dim| share(dim, self.0.value())),
             #[cfg(feature = "calc")]
             _ if self.0.is_plain_calc() => context.map(|dim| whole(calc(self.0.calc_value(), dim))),
             _ => unreachable!(),
@@ -92,7 +118,7 @@ impl MaybeResolve<Option<f32>, Option<f32>> for Dimension {
             // The content keyword is only valid for flex-basis. In any other context it behaves as auto.
             CompactLength::CONTENT_TAG => None,
             CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
-            CompactLength::PERCENT_TAG => context.map(|dim| whole(dim * self.0.value())),
+            CompactLength::PERCENT_TAG => context.map(|dim| share(dim, self.0.value())),
             #[cfg(feature = "calc")]
             _ if self.0.is_plain_calc() => context.map(|dim| whole(calc(self.0.calc_value(), dim))),
             // Intrinsic sizing keywords cannot be resolved to a definite size out of context.
