@@ -1258,6 +1258,22 @@ fn way_to(doc: &BaseDocument, id: NodeId) -> String {
     if out.is_empty() { ":root".into() } else { out }
 }
 
+type Selectors = std::rc::Rc<selectors::SelectorList<style::selector_parser::SelectorImpl>>;
+
+/// A selector as the engine reads it, or nothing for one that it can't. The same few are asked about again and again.
+fn selector_of(doc: &BaseDocument, selector: &str) -> Option<Selectors> {
+    thread_local! { static KNOWN: std::cell::RefCell<HashMap<String, Option<Selectors>>> = Default::default(); }
+    KNOWN.with_borrow_mut(|known| {
+        if let Some(own) = known.get(selector) { return own.clone(); }
+        if known.len() > 4000 { known.clear(); }
+        let own = doc.try_parse_selector_list(selector).ok().map(std::rc::Rc::new);
+        known.insert(selector.into(), own.clone());
+        own
+    })
+}
+pub fn matches(doc: &BaseDocument, id: NodeId, selector: &str) -> bool { selector_of(doc, selector).is_some_and(|own| doc.get_node(id).is_some_and(|n| n.matches_selector_raw(&own))) }
+pub fn closest(doc: &BaseDocument, id: NodeId, selector: &str) -> Option<NodeId> { selector_of(doc, selector).and_then(|own| doc.get_node(id)?.closest_raw(&own)) }
+
 /// What a selector is about inside a node, or on the page, in order: the first so many. The engine's own way there counts through
 /// a node's neighbours at every step.
 pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> { find_in(doc, None, inside, selector, most) }
@@ -1265,7 +1281,7 @@ pub fn find_in(doc: &BaseDocument, folds: Option<&crate::shadow::Folds>, inside:
     let root = inside.unwrap_or(doc.root_node().id);
     // The engine takes `:scope` for the top of the page, so where the node is gets written out.
     let own = selector.contains(":scope").then(|| selector.replace(":scope", &way_to(doc, root)));
-    let Ok(list) = doc.try_parse_selector_list(own.as_deref().unwrap_or(selector)) else { return vec![] };
+    let Some(list) = selector_of(doc, own.as_deref().unwrap_or(selector)) else { return vec![] };
     let mut stack = vec![root];
     let mut out = vec![];
     while let Some(id) = stack.pop() {

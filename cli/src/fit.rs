@@ -95,6 +95,8 @@ pub struct Fits {
     pub stale: bool,
     /// The page's own rules that the engine doesn't read, said in a way that it does.
     echo: (String, Option<UserAgentStylesheet>),
+    /// The style sheets that was read from.
+    heard: Option<Vec<(NodeId, String)>>,
     pub containers: crate::containers::Held,
     pub folds: crate::strips::Folds,
     /// What script put on the page itself, and which of it has changed since last time.
@@ -126,8 +128,9 @@ impl Fits {
         if moved {
             let sheets: Vec<(NodeId, String)> = crate::dom::find(doc, None, "style", usize::MAX).into_iter().map(|id| (id, crate::dom::text_of(doc, id))).collect();
             if self.containers.read(doc, &sheets) { (self.work.within, again) = (None, true); }
-            let (sheet, names) = crate::controls::read(&sheets);
-            if sheet != self.echo.0 {
+            let new = (self.heard.as_ref() != Some(&sheets)).then(|| crate::controls::read(&sheets));
+            self.heard = Some(sheets);
+            if let Some((sheet, names)) = new && sheet != self.echo.0 {
                 if let Some(old) = &self.echo.1 { doc.remove_user_agent_stylesheet(old); }
                 let own = UserAgentStylesheet::parse(&sheet);
                 doc.add_user_agent_stylesheet(own.clone());

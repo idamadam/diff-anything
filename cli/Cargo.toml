@@ -28,6 +28,8 @@ peniko = "0.6"
 parley = { version = "0.14", default-features = false, features = ["std"] }
 # Turns on the parts of its CSS that the engine leaves off.
 stylo_static_prefs = "0.26"
+# The version stylo uses, to keep selectors that it has read.
+selectors = "0.44"
 usvg = { version = "0.51", default-features = false }
 png = "0.18"
 # Reads the pictures somebody hands in. Already here for the layout.
@@ -73,3 +75,8 @@ lto = false
 codegen-units = 16
 opt-level = 2
 incremental = true
+
+# Parley 0.14.0 with one line changed, in src/builder.rs: a line breaks where Chromium breaks it, so that a long web
+# address runs over the edge here too. Parley has the setting, and blitz-dom has no way to reach it.
+[patch.crates-io]
+parley = { path = "vendor/parley" }

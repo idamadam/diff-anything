@@ -124,11 +124,11 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     });
     give!("query", |p, at: At, id: Id, selector: String, all: bool| asked(&mut p, at, |d, f|
         dom::find_in(d, Some(f), Some(node(id)), &selector, if all { usize::MAX } else { 1 }).into_iter().map(number).collect::<Vec<f64>>()));
-    give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && d.matches_selector(node(id), &selector).unwrap_or(false)));
+    give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && dom::matches(d, node(id), &selector)));
     give!("closest", |p, at: At, id: Id, selector: String| asked(&mut p, at, |d, f| {
         let mut own = Some(node(id)).filter(|id| d.get_node(*id).is_some_and(|n| n.is_element()));
         while let Some(from) = own {
-            let found = d.closest(from, &selector).ok().flatten();
+            let found = dom::closest(d, from, &selector);
             if !found.is_some_and(|id| f.hides(id)) { return Found(some(found)); }
             // It came to a part of a shadow root on its way up, so it goes on above that.
             own = found;

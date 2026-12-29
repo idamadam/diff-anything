@@ -161,8 +161,8 @@
   class Element extends Node {
     get nodeName() { return this.tagName; }
     get localName() { return $.tag(this.$page.at, this.$id); }
-    get tagName() { return this.namespaceURI === HTML ? this.localName.toUpperCase() : this.localName; }
-    get namespaceURI() { return $.space(this.$page.at, this.$id); }
+    get tagName() { return (this.$tag ??= this.namespaceURI === HTML ? this.localName.toUpperCase() : this.localName); }
+    get namespaceURI() { return (this.$space ??= $.space(this.$page.at, this.$id)); }
     get children() { return $.children(this.$page.at, this.$id, true).map((id) => wrap(this.$page, id)); }
     get childElementCount() { return this.children.length; }
     get firstElementChild() { return this.children[0] || null; } get lastElementChild() { return this.children.at(-1) || null; }
