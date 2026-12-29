@@ -4,18 +4,14 @@ use std::path::{Path, PathBuf};
 use crate::{Failure, inline::whole, wrong};
 
 pub const HELP: &str = "\
-diff-anything: draws what changed between two HTML files or two screenshots, with your words on it. Two steps.
+diff-anything: draws what changed between two HTML files or two screenshots, with your words on it. Two steps:
 
-1. diff-anything before.html after.html --out diff.png --width N     N = the piece's own width
-   Or two screenshots: before.png after.png (png, jpg, webp, gif)
-   Lists the differences as a, b, c... and says how to do step 2.
-2. diff-anything annotate diff.png <<'END'
-   # headline
-   a c: title | what it means
-   b?: title | what to check
-   END
+1. diff-anything before.html after.html --out diff.png     (or before.png after.png)
+   Reads both files, draws the picture, and lists every difference as a, b, c... No need to open or diff the files first.
+2. diff-anything annotate diff.png     with your words on stdin
+   Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
-More (JSON notes, layout, themes, your own page): diff-anything --help more
+That is all most pictures need. Only for JSON, another layout, a theme or a page of your own: --help more
 ";
 pub const MORE: &str = include_str!("help/more.txt");
 pub const PAGE: &str = include_str!("help/page.txt");
@@ -49,7 +45,8 @@ pub enum Ask {
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
     Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, page: Option<PathBuf>, notes: Option<String>, json: bool },
-    Annotate { picture: PathBuf, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
+    /// `out`: another place for the annotated picture than over the one that was drawn.
+    Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
 
 const VALUED: &[&str] = &["--labels", "--fit", "--close-ups", "--theme", "--width", "--scale"];
@@ -117,7 +114,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
         let (name, joined) = match arg.split_once('=') { Some((n, v)) => (n, Some(v.to_string())), None => (arg.as_str(), None) };
         let mut value = || joined.clone().or_else(|| rest.next().cloned()).ok_or_else(|| wrong(format!("{name} needs a value after it.")));
         match name {
-            "--out" if named.is_none() => out = Some(value()?),
+            "--out" if named != Some("render") => out = Some(value()?),
             "--png" if named != Some("annotate") => out = match (out, value()?) { (Some(o), v) if o.ends_with(".html") || o.ends_with(".htm") => { page = Some(o); Some(v) } (_, v) => Some(v) },
             "--html" if named != Some("render") => page = Some(value()?),
             "--notes" if named != Some("render") => notes = Some(value()?),
@@ -140,7 +137,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
             _ => return Err(wrong("Name the picture to annotate:\n  diff-anything annotate diff.png <<'END'\n  a: short title | what it means\n  END")),
         };
         dress(&mut Look::default(), &set)?;
-        return Ok(Ask::Annotate { picture: whole(Path::new(picture)).with_extension("png"), page: page.map(|p| place(&p, &["html", "htm"])).transpose()?, notes, json, set });
+        return Ok(Ask::Annotate { picture: whole(Path::new(picture)).with_extension("png"), out: out.map(|p| place(&p, &["png"])).transpose()?, page: page.map(|p| place(&p, &["html", "htm"])).transpose()?, notes, json, set });
     }
     let [before, after] = &files[..] else { return Err(wrong("Give two HTML files, or two pictures:\n  diff-anything before.html after.html --out diff.png")) };
     let (before, after) = (exists(Path::new(before))?, exists(Path::new(after))?);

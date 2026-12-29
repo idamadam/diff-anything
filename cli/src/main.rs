@@ -286,7 +286,7 @@ fn annotate(pair: &Pair, state: &mut Value, text: &str, picture: &Path, page: Op
         (result, seen)
     };
     // What it says is told against what it said before.
-    let told = if json { with_places(&result, Some(picture), page) } else { words::say("drawn", &[state, &said, &seen, &json!(picture)])? };
+    let told = if json { with_places(&result, Some(picture), page) } else { words::say("drawn", &[state, &said, &seen, &json!(picture), &json!(shot::small_name(picture))])? };
     state["said"] = said["said"].clone();
     keep(picture, state)?;
     Ok(told)
@@ -314,6 +314,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
             Ok(with_places(&draw(&html, png.as_deref())?, png.as_deref(), Some(&page)))
         }
         cli::Ask::Compare { before, after, mut look, wide, picture, page, notes, json } => {
+            shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
             let pictures = match (is_picture(&before), is_picture(&after)) {
                 (true, true) => true,
                 (false, false) => false,
@@ -329,7 +330,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
                 if let Some(text) = text { return annotate(&pair, &mut state, &text, &picture, page.as_deref(), json, false); }
                 pictures::draw(&pair, &state, &Value::Null, &picture, page.as_deref())?;
                 keep(&picture, &state)?;
-                return if json { Ok(format!("{:#}\n", state["list"])) } else { words::say("found", &[&state["data"], &seen, &json!(picture)]) };
+                return if json { Ok(format!("{:#}\n", state["list"])) } else { words::say("found", &[&state["data"], &seen, &json!(picture), &json!(shot::small_name(&picture))]) };
             }
             let mut pair = Pair::open(&before, &after, &look)?;
             // The scripts draw at 640 when no width is given, and their data is the same here.
@@ -341,9 +342,10 @@ fn run(args: &[String]) -> Result<String, Failure> {
             write(page.as_deref(), &html)?;
             keep(&picture, &state)?;
             if json { return Ok(with_places(&result, Some(&picture), page.as_deref())); }
-            words::say("found", &[&state["data"], &state["look"], &json!(picture)])
+            words::say("found", &[&state["data"], &state["look"], &json!(picture), &json!(shot::small_name(&picture))])
         }
-        cli::Ask::Annotate { picture, page, notes, json, set } => {
+        cli::Ask::Annotate { picture, out, page, notes, json, set } => {
+            shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
             let mut state: Value = std::fs::read_to_string(beside(&picture)).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(|s: &Value| s[MARK].is_string())
                 .ok_or_else(|| wrong(format!("{} was not drawn by diff-anything. First run:\n  diff-anything before.html after.html --out {}", picture.display(), picture.display())))?;
             let mut look = look_from(&state["options"]);
@@ -355,7 +357,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
                 return Err(wrong(format!("The files have changed since this was drawn, so the letters may mean something else now. Draw it again:\n  diff-anything {} {} --width {} --out {}", files[0].display(), files[1].display(), look.width, picture.display())));
             }
             state["options"] = options(&look);
-            annotate(&pair, &mut state, &text, &picture, page.as_deref(), json, !set.is_empty())
+            annotate(&pair, &mut state, &text, out.as_deref().unwrap_or(&picture), page.as_deref(), json, !set.is_empty())
         }
     }
 }
