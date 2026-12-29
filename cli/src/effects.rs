@@ -36,6 +36,7 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
     use skrifa::MetadataProvider;
     // Whether a typeface is a bold one, or can be made one by itself.
     let (mut theirs, mut bold) = (std::collections::HashMap::new(), std::collections::HashMap::new());
+    let faces = bold_faces(doc);
     let all: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some())).map(|(id, _)| id).collect();
     for id in all {
         let Some(node) = doc.get_node(id) else { continue };
@@ -49,7 +50,7 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
                 if nth == 0 && highest.as_ref().is_none_or(|(up, ..)| own.font_metrics().ascent > *up) { highest = Some((own.font_metrics().ascent, own.font_metrics().descent, own.font().clone())); }
                 let font = own.font();
                 let heavy = doc.get_node(run.style().brush.id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_weight.value() >= 600.0)).unwrap_or(false);
-                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && let Some(first) = run.positioned_glyphs().next() {
+                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && (*theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, font)) || !brings_bold(doc, run.style().brush.id, &faces)) && let Some(first) = run.positioned_glyphs().next() {
                     thin.insert((own.font().data.id(), own.font().index, own.font_size().to_bits(), first.id, run.positioned_glyphs().count()));
                 }
             }
@@ -58,6 +59,24 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
             && *theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, &font))
             && let Some(text) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.inline_layout_data.as_mut()) { text.block_offset -= 1.0 / SCALE as f32; }
     }
+}
+
+/// The names of the fonts that a page brings along and calls bold. Chrome believes it, whatever the file says.
+fn bold_faces(doc: &BaseDocument) -> Vec<String> {
+    let mut out = vec![];
+    for sheet in crate::dom::find(doc, None, "style", usize::MAX) {
+        for rule in crate::dom::text_of(doc, sheet).split("@font-face").skip(1) {
+            let rule = &rule[..rule.find('}').unwrap_or(rule.len())];
+            let said = |name: &str| rule.split(name).nth(1).and_then(|r| r.trim_start().strip_prefix(':')).and_then(|r| r.split(';').next()).map(|v| v.trim().to_lowercase());
+            let bold = said("font-weight").is_some_and(|w| w.split_whitespace().any(|w| w == "bold" || w.parse::<f64>().is_ok_and(|w| w >= 600.0)));
+            if bold && let Some(name) = said("font-family") { out.push(name.trim_matches(['"', '\'']).to_string()); }
+        }
+    }
+    out
+}
+
+fn brings_bold(doc: &BaseDocument, id: NodeId, faces: &[String]) -> bool {
+    !faces.is_empty() && doc.get_node(id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_family.families.iter().any(|f| matches!(f, style::values::computed::font::SingleFontFamily::FamilyName(f) if faces.contains(&f.name.to_lowercase()))))).unwrap_or(false)
 }
 
 /// Makes them bold as Chrome's renderer does: by a line round each letter, thinner for bigger letters.
