@@ -118,6 +118,25 @@ mod tests {
         assert_eq!(heard(r#"{"notes":[{"changes":["a"],"say":"S","check":true}]}"#)["notes"]["notes"][0], json!({ "changes": [1, 2], "groups": [0], "say": "S", "check": true }));
     }
 
+    /// What was said before is not told again, nor found fault with again. With nothing new, all of it is told.
+    #[test]
+    fn what_was_said_before_is_short() {
+        let mut now = state();
+        now["said"] = heard("# H\nb: Gap | Made to improve it\nc: Corner | Rounder")["said"].clone();
+        let how = json!({ "clash": [], "words": "Made to improve it Rounder Softer The edge is fainter: contrast on white 3.1 → 1.2. Was this intended?" });
+        let told = |text: &str| say("drawn", &[&now, &read(text, &now, false, false).unwrap(), &how, &json!("/x.png")]).unwrap();
+        assert_eq!(told("c: Corner | Softer"), "Drawn: /x.png\nWhat it says now:\n  Corner | Softer\n  (as before: the headline, b, a)\n  (values only: d e)\nDone. This is all of the text on the picture.\n");
+        let all = say("drawn", &[&now, &read("", &now, false, true).unwrap(), &how, &json!("/x.png")]).unwrap();
+        assert!(all.contains("  # H\n  Gap | Made to improve it\n  Corner | Rounder\n") && all.contains("Done."), "{all}");
+    }
+
+    /// The notes that name letters are told apart: they keep the values where another note is about the same element.
+    #[test]
+    fn a_letter_keeps_its_values() {
+        assert_eq!(heard("1: Number\nb: Letter")["notes"]["once"], json!([1]));
+        assert!(read(r#"{"notes":[{"changes":[1]}]}"#, &state(), true, false).unwrap()["notes"]["once"].is_null());
+    }
+
     #[test]
     fn what_is_worth_fixing() {
         for (text, says) in [

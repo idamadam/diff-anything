@@ -9,6 +9,17 @@ use crate::{Failure, Pair, cli, inline, options, pages, shot, words, write, wron
 /// The callouts of a page of parts have the same line that a compare page has. Checks are told by their names.
 pub const MARKED: (&str, &str) = ("if (note.written) node.dataset.written = \"true\";", "if (note.written) node.dataset.written = \"true\"; if (window.diffAnythingChecks.includes((note.calm && note.calm.where) || note.title)) node.dataset.check = \"true\";");
 
+/// Its lines, and the same with what is needed to take those that stop at the edge to where they point.
+pub const LINES: &[(&str, &str)] = &[
+    ("const put = (cx, cy, d) => svg.append(make(\"path\", { d }), make(\"circle\", { cx, cy, r: 2.5 }));", "const put = (cx, cy, d) => { const path = make(\"path\", item.node.querySelector(\"[data-check]\") ? { d, \"data-check\": \"true\" } : { d }), dot = make(\"circle\", { cx, cy, r: 2.5 }); svg.append(path, dot); if (!start.open) (window.diffAnythingShort ||= []).push({ dot, paths: [path], box: start.at, shown: shell, view: item.view, lanes: [-36, -27, -18, -9, 9, 18, 27, 36] }); };"),
+    ("const notShown = [], plainValue =", "for (const view of views) {
+    const short = (window.diffAnythingShort || []).filter((one) => one.view === view), dots = short.length && dotsOf(view.of); if (!short.length) continue;
+    const shell = view.shell.getBoundingClientRect(), left = shell.left + view.shell.clientLeft - view.box.x * view.scale, top = shell.top + view.shell.clientTop - view.box.y * view.scale;
+    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], dots ? dots.at(2, 2) : null, (a, b) => (dots ? jumps(dots, (a[0] - left) / view.scale, (a[1] - top) / view.scale, (b[0] - left) / view.scale, (b[1] - top) / view.scale) * 9 : 0));
+  }
+  const notShown = [], plainValue ="),
+];
+
 pub fn pair(before: &Path, after: &Path, look: &cli::Look) -> Result<Pair, Failure> {
     let read = |file: &Path| std::fs::read(file).map(|b| inline::base64(&b)).map_err(|e| wrong(format!("{} could not be read: {e}", file.display())));
     Ok(Pair { before: read(before)?, after: read(after)?, look: look.clone(), theme: Value::Null })
@@ -101,6 +112,8 @@ pub fn draw(pair: &Pair, state: &Value, said: &Value, picture: &Path, page: Opti
         let names = json!(checks).to_string().replace("</", "<\\/");
         html = html.replace(MARKED.0, MARKED.1).replacen("</head>", &format!("{}<script>window.diffAnythingChecks = {names};</script>\n</head>", crate::CHECKS), 1);
     }
+    let reach = crate::reach(!said.is_null());
+    if !reach.is_empty() { html = LINES.iter().fold(html, |html, (own, ours)| html.replace(own, ours)).replacen("</head>", &(reach + "</head>"), 1); }
     write(page, &html)?;
     let (_, seen) = shot::look(&html, 700, Some(&picture.to_string_lossy()), Some(&words::asking("Words.laid([])")))?;
     serde_json::from_str(&seen).map_err(|e| format!("The page could not be read: {e}").into())

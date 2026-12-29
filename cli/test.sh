@@ -62,17 +62,19 @@ for form in 'a: Soft | It fades' '[a]: Soft | It fades' 'A: Soft | It fades' '- 
 done
 say 'clear\n# Easier to read\nb c f: More room | Bolder labels.\nhide d\n' "together" 0 "  # Easier to read" "  More room | Bolder labels." \
   "  ? Border colour | The edge is fainter: contrast on white 1.5 -> 1.2 (3 is the minimum for a field or button edge). Was this intended?" "(values only: e)" "(left off: d. Tell the person.)" "a: you said nothing about its !" -- annotate diff.png
-say 'a?: Field borders | Do they still read as fields?' "a fix is one line" 0 "  # Easier to read" "  More room | Bolder labels." "  ? Field borders | Do they still read as fields?" "(left off: d." "Done." -- annotate diff.png
+say 'a?: Field borders | Do they still read as fields?' "a fix is one line" 0 "  ? Field borders | Do they still read as fields?" "  (as before: the headline, b c f)" "(left off: d." "Done." -- annotate diff.png
 if cmp -s diff.png plain.png; then no "a check is on the picture"; else ok; fi
 say '' "redrawn another way" 0 "  ? Field borders" "Done." -- annotate diff.png --stack
 say 'c: Bolder | Is it?' "worth fixing" 0 "c: this asks inside a statement. Drop the question, or make it a check: c?: title | question" -- annotate diff.png
-say 'clear a c b\nhide a' "clear some" 0 "  More room | Bolder labels." "(left off: d a." -- annotate diff.png
+say 'clear a c b\nhide a' "clear some" 0 "(as before: the headline, f)" "(left off: d a." -- annotate diff.png
 say '{"notes":[{"changes":["a"],"title":"T","say":"S?","check":true}]}' "json with letters" 0 "  ? T | S?" -- annotate diff.png
 say '{"headline":"H","notes":[{"changes":[3,5],"title":"T","properties":["Border colour"],"say":"S"}],"rest":"hide"}' "a notes file as it always was" 0 "  # H" "  T | S" "(left off: " -- annotate diff.png
 say '4: Name | One element\nzoom f' "by number" 0 "  Name | One element" -- annotate diff.png
 say 'a: T | S' "in one go" 0 "  T | S" -- before.html after.html --width 380 --notes - --out once.png
 echo 'a: T | S' > notes.txt
-check "from a file" 0 "  T | S" -- annotate diff.png --notes notes.txt
+check "said twice" 0 "  (as before: " -- annotate diff.png --notes notes.txt
+echo 'b: From a file | S' > notes.txt
+check "from a file" 0 "  From a file | S" -- annotate diff.png --notes notes.txt
 say 'a: T | S' "json after words" 0 '"written": true' -- annotate diff.png --json
 
 # Annotations that would run into each other get room.
@@ -81,6 +83,27 @@ check "a wide piece" 0 "Picture: " -- "$wide/before.html" "$wide/after.html" --w
 if grep -q "run into each other" out; then no "annotations run into each other"; else ok; fi
 say '# Shorter menu\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
 if grep -q "note-rows .note-row > .prop" wide.html; then ok; else no "long values were not given room"; fi
+
+# Only on a picture somebody wrote on does a line go on over it, to what it is about. As data it is as it was.
+check "nobody wrote on it" 0 "Picture: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out bare.png --html bare.html
+say '{"notes":[{"changes":[2],"title":"T"}]}' "notes with --json" 0 '"written": true' -- "$wide/before.html" "$wide/after.html" --width 1000 --out data.png --html data.html --notes - --json
+if grep -q "path.reached" wide.html && ! grep -q "path.reached" bare.html data.html; then ok; else no "lines go on only where somebody wrote"; fi
+
+# One element with two notes has its values once: where its letter is.
+say '# T\n3: By number\nc: By letter' "two notes on one element" 0 "  By number" "  By letter" -- annotate wide.png --html twice.html
+if grep -q '"once"' twice.html; then ok; else no "values are given once"; fi
+
+# A long page of text: what changed has the words round it and its heading, and the same change is said once.
+for side in before after; do
+  { echo '<style>body{font:15px serif}</style><h1>Terms</h1>'
+  for part in 1 2 3 4; do echo "<h2>Part $part</h2>"; for line in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    echo "<p>Clause $part.$line. The supplier keeps a record of all work under this part, in a form that the customer can read, and gives a copy of it when it is asked for.</p>"
+  done
+  days=30; [ $side = after ] && days=45
+  echo "<h2>Paying for part $part</h2><p>An undisputed invoice is paid within $days days of the date on which it is received.</p>"
+  done; } > long-$side.html
+done
+check "a long page" 0 '4 differences on "Terms"' 'a b c d  Paragraph x4, the same in each: "30" -> "45"' 'c in "Paying for part 3", now: ' 'invoice is paid within 45 days of the date' -- long-before.html long-after.html --out long.png
 
 # Two pictures: where things are, and names from whoever looks.
 check "two pictures" 0 " px from the left and " "give each a title" -- "$here/../dev/pictures/spacing-before.png" "$here/../dev/pictures/spacing-now.png" --out p.png

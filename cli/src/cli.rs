@@ -4,17 +4,18 @@ use std::path::{Path, PathBuf};
 use crate::{Failure, inline::whole, wrong};
 
 pub const HELP: &str = "\
-diff-anything: draws what changed between two HTML files, with your words on the picture. Two steps.
+diff-anything: draws what changed between two HTML files or two screenshots, with your words on it. Two steps.
 
 1. diff-anything before.html after.html --out diff.png --width N     N = the piece's own width
-   Draws the picture and lists the differences as a, b, c... It then says how to do step 2.
+   Or two screenshots: before.png after.png (png, jpg, webp, gif)
+   Lists the differences as a, b, c... and says how to do step 2.
 2. diff-anything annotate diff.png <<'END'
    # headline
    a c: title | what it means
    b?: title | what to check
    END
 
-Everything else (JSON notes, layout, themes, your own page): diff-anything --help more
+More (JSON notes, layout, themes, your own page): diff-anything --help more
 ";
 pub const MORE: &str = include_str!("help/more.txt");
 pub const PAGE: &str = include_str!("help/page.txt");

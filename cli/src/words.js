@@ -97,6 +97,17 @@ globalThis.Words = (() => {
     return null;
   };
 
+  // A page of running text: there a value alone does not say which sentence it is in, so what is said of it has the words
+  // round it and the heading it is under. Without them agents read both files whole, which costs far more.
+  const LONG = 6000, MEMBERS = 12, MOST = 150;
+  const headingsOf = (root) => { const over = new Map(); let last = null; for (const node of root.querySelectorAll("*")) { if (/^h[1-6]$/.test(node.localName)) last = node; else if (last) over.set(node, last); } return over; };
+  // The sentence round each run of words that changed, `room` letters to either side.
+  const around = (text, runs, room, brief) => {
+    const spans = []; let from = 0; if (brief) for (const run of runs.map(clean).filter(Boolean)) text = text.replace(run, () => cut(run, 40)); if (brief) runs = runs.map((run) => cut(run, 40));
+    for (const run of runs.map(clean).filter(Boolean)) { const at = text.indexOf(run, from); if (at < 0) continue; from = at + run.length; const last = spans.at(-1), one = [Math.max(0, at - room), Math.min(text.length, from + room)]; if (last && one[0] <= last[1]) last[1] = one[1]; else spans.push(one); }
+    return spans.slice(0, 5).map(([a, b]) => { if (a) a = text.indexOf(" ", a) + 1; if (b < text.length) b = Math.max(a + 1, text.lastIndexOf(" ", b)); const part = text.slice(a, b), long = part.length > 4 * room + 120; return (a ? "..." : "") + (long ? cut(part, 2 * room + 100) : part) + (b < text.length && !long ? "..." : ""); }).join(" / ") + (spans.length > 5 ? " / and " + (spans.length - 5) + " more places in it" : "");
+  };
+
   function look(data) {
     const board = document.getElementById("board"), groups = group(data), by = new Map(data.changes.map((change) => [change.n, change])), known = new Map((board.changes || []).map((change) => [change.n, change]));
     const element = (change, side) => { const own = known.get(change.n); return (own && board.recorded[side].elements.get(own[side + "Id"])) || null; };
@@ -107,6 +118,8 @@ globalThis.Words = (() => {
     };
     const visible = (node) => shown(node) && view.getComputedStyle(node).visibility !== "hidden";
     const words = [page.body, ...all].filter(visible).flatMap((node) => [...bits(node).filter((one) => one.nodeType === 3).map((one) => clean(one.data)), ...(/^(input|textarea)$/.test(node.localName) && !/^(checkbox|radio|hidden)$/.test(node.type) ? [clean(node.value || node.getAttribute("placeholder"))] : [])]).filter(Boolean), text = words.join(" \n ");
+    const long = text.length > LONG, old = board.frames.before.contentWindow.document.body, over = long ? new Map([...headingsOf(old), ...headingsOf(page.body)]) : null, room = groups.length <= 20 ? 50 : groups.length <= 40 ? 35 : 20;
+    const under = (node) => { const head = over && node && over.get(node); return head ? quoted(ownText(head)) : null; };
     const nodeOf = (change) => element(change, change.after ? "after" : "before");
     const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
 
@@ -132,11 +145,11 @@ globalThis.Words = (() => {
         const used = unique(Object.values(one.pairs).flat()).sort(); head = name + " on " + (note.on || "").replace(/×/g, "x");
         if (name === "Colour" && used.length > 1) head += " (as " + used.map((property) => property.toLowerCase().replace(" color", "")).join(", ") + ")";
       } else {
-        if (texts.length && !copy && !rewritten && name !== "Column") { const said = texts.slice(0, 3).map((words) => quoted(words, 26)).join(", ") + (texts.length > 3 ? ", ..." : ""); head += " " + (many === 1 ? said : "(" + said + ")"); }
+        if (texts.length && !copy && !rewritten && name !== "Column" && !(long && many > 1 && note.kind !== "changed")) { const said = texts.slice(0, 3).map((words) => quoted(words, 26)).join(", ") + (texts.length > 3 ? ", ..." : ""); head += " " + (many === 1 ? said : "(" + said + ")"); }
         if (note.inside) head += ", inside the " + note.inside.toLowerCase();
       }
       if (name === "Column" && texts.length) head = "Column " + quoted(texts[0], 26);
-      const spots = unique(nodes.map((node) => node && place(node))), spot = spots.length === 1 && spots[0];
+      const spots = unique(nodes.map((node) => node && (place(node) || under(node)))), spot = spots.length === 1 && spots[0];
       if (spot && !["Sidebar", "Column"].includes(name) && squash(spot.replace(/^"|"$/g, "")) !== squash(texts.length === 1 ? texts[0] : "")) head += ", in " + spot;
       // How many look-alikes did the same.
       let peers = null; one.some = null;
@@ -157,6 +170,10 @@ globalThis.Words = (() => {
         return row.text ? values(row) : row.before === undefined && row.after === undefined ? lower(clean(row.property)) : (property && !note.everywhere ? property + " " : "") + values(row, corner);
       });
       one.head = head; one.body = note.kind !== "changed" ? note.kind : said.join("; ") || "rewritten"; one.more = [];
+      if (long && many > 1 && note.kind !== "changed") {
+        const all = changes.map((change, at) => "- " + (spots.length > 1 && (place(nodes[at]) || under(nodes[at])) ? "in " + (place(nodes[at]) || under(nodes[at])) + ": " : "") + quoted(side(change).text, 60 + room));
+        if (all.length < MEMBERS + 3) one.more.push(...all); else one.more.push(...all.slice(0, MEMBERS), "- and " + (all.length - MEMBERS) + " more. --json lists them all, with their numbers");
+      }
       const change = changes[0], ran = change.words || {}, removed = ran.removed || [], added = ran.added || [];
       if (rewritten) one.more.push("was: " + cut(removed.join(" ... "), 420), "now: " + cut(added.join(" ... "), 420));
       if ((copy || rewritten) && change.words) {
@@ -167,6 +184,12 @@ globalThis.Words = (() => {
           const word = re(`(?<!${W})${escaped(run)}`, "i"), still = added.some((words) => word.test(clean(words))) ? [] : unique(words.filter((words) => words.split(" ").length < 5 && word.test(words)));
           if (still.length) one.hint.push("the old word is still on the page: " + still.slice(0, 3).map((words) => quoted(words, 30)).join(", "));
         }
+      }
+      if (long && copy && !rewritten && nodes[0]) {
+        const [was, now] = ["before", "after"].map((side) => { const node = element(change, side); return node ? clean(textOf(node)) : ""; }), after = around(now, added, room);
+        one.where = after ? "now: " + after : "was: " + around(was, removed, room); one.spot = spot; one.brief = after ? "now: " + around(now, added, room, true) : "was: " + around(was, removed, room, true); one.same = many === 1 && !change.move && JSON.stringify([name, removed, added, rows]);
+        // The words themselves are there to read.
+        one.hint = one.hint.filter((words) => !/^facts (new in|gone from) the words/.test(words));
       }
       if (note.kind === "removed") {
         if (name === "Column") one.body += ', it held "' + texts.slice(1, 4).map((words) => cut(words, 20)).join('", "') + '"' + (texts.length > 4 ? ", ..." : "");
@@ -205,9 +228,18 @@ globalThis.Words = (() => {
       if (one) (even ? one.hint : one.warn).push(says); else loose.push(says);
     }
     // A count of look-alikes says something only where nothing better explains the one that differs.
-    const lines = groups.flatMap((one) => [one.id + "  " + one.head + (one.hint.length ? "" : one.peers) + ": " + one.body, ...one.more, ...one.warn.map((words) => "! " + words), ...one.hint.map((words) => "= " + words)].map((line, at) => (at ? "     " + line : line)));
+    const listed = (one) => [one.id + "  " + one.head + (one.hint.length ? "" : one.peers) + ": " + one.body, ...one.more, ...(one.where ? [one.where] : []), ...one.warn.map((words) => "! " + words), ...one.hint.map((words) => "= " + words)];
+    // The same words changed the same way in several places: said once, with each place under it.
+    const alike = new Map(); for (const one of groups) if (one.same) alike.set(one.same, [...(alike.get(one.same) || []), one]);
+    const lines = groups.flatMap((one, order) => {
+      const set = alike.get(one.same) || [one]; if (set[0] !== one || order >= MOST) return [];
+      const own = set.length === 1 ? listed(one) : [set.map((it) => it.id).join(" ") + "  " + one.title + " x" + set.length + ", the same in each: " + one.body, ...set.map((it, at) => it.id + (it.spot ? " in " + it.spot : "") + ", " + (at ? it.brief : it.where)), ...unique(set.flatMap((it) => it.warn)).map((words) => "! " + words), ...unique(set.flatMap((it) => it.hint)).map((words) => "= " + words)];
+      return own.map((line, at) => (at ? "     " + line : line));
+    });
+    if (groups.length > MOST) lines.push("... and " + (groups.length - MOST) + " more, " + groups[MOST].id + " to " + groups.at(-1).id + ". --json lists them all, in this order, under notes");
+    if (loose.length > MEMBERS) loose.push("and " + loose.splice(MEMBERS).length + " more like these. --json lists them all, under check and broke");
     const heads = all.filter((node) => /^h[1-3]$/.test(node.localName) && shown(node)), top = heads.find((node) => node.localName === "h1"), title = page.querySelector("head > title");
-    return { lines, loose, page: text, top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
+    return { lines, loose, page: text, was: clean(textOf(old)), top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
       groups: groups.map(({ id, title, quote, rows, n, pairs, warn, hint }) => ({ id, title, quote, rows, n, pairs, warn, hint })) };
   }
 
@@ -322,20 +354,23 @@ END
     if (!bare && plain && plain.again) said = empty();
     else if (/^(\{|\[\s*[{\]])/.test(bare)) { let given; try { given = JSON.parse(bare); } catch (error) { stop("The JSON does not parse: " + (plain && plain.wrong ? plain.wrong : error.message) + ". Plain lines work too:\n  a: short title | what it means"); } said = file(given, known); }
     else said = parse(text, known);
+    let stayed = 0;
     if (was && !said.clear) {
       const now = new Set([...said.items.flatMap((item) => item.refs), ...said.hide, ...said.forget]), left = was.items.map((item) => ({ ...item, refs: item.refs.filter((ref) => !now.has(ref)) })).filter((item) => item.refs.length);
-      said.items = [...left, ...said.items]; const kept = new Set(said.items.flatMap((item) => item.refs));
+      stayed = bare ? left.length : 0; said.items = [...left, ...said.items]; const kept = new Set(said.items.flatMap((item) => item.refs));
       said.hide = unique([...was.hide.filter((ref) => !said.forget.includes(ref)), ...said.hide]).filter((ref) => !kept.has(ref)); said.zoom = unique([...was.zoom.filter((ref) => !said.forget.includes(ref)), ...said.zoom]); said.rest = said.rest || was.rest || "";
       if (!said.headline) { said.headline = was.headline; said.summary = said.summary || was.summary; }
     }
-    delete said.clear; delete said.forget;
+    const again = was && bare && !said.clear; delete said.clear; delete said.forget;
     if (state.look.pictures) for (const item of said.items) if (!item.title) stop(item.refs.join(" ") + ": needs a title. These are pictures, so nothing on them has a name:\n  " + item.refs.join(" ") + ": what it is | " + (item.say || "what is different"));
     // An edge that comes out the same once rounded is no question to put on a picture. What nobody spoke about is asked in the tool's own words. Hiding it is speaking about it.
-    const auto = plain && plain.today ? [] : groups.filter((one) => said.rest !== "hide" && !said.hide.includes(one.id) && !said.items.some((item) => speaks(item) && about(item, one))).flatMap((one) => {
+    const asked = (said) => plain && plain.today ? [] : groups.filter((one) => said.rest !== "hide" && !said.hide.includes(one.id) && !said.items.some((item) => speaks(item) && about(item, one))).flatMap((one) => {
       const strong = one.warn.find((words) => !words.startsWith("facts") && !/contrast on white (\S+) -> \1 /.test(words)); if (!strong) return [];
       return [{ refs: [one.id], title: one.title || (one.quote ? "“" + one.quote + "”" : "This"), say: upper(strong.replace(/^it also broke something: /, "")) + ". Was this intended?", check: true, auto: true }];
     });
-    return { said, auto: auto.map((item) => item.refs[0]), items: [...said.items, ...auto], notes: notes({ ...said, items: [...said.items, ...auto] }, state) };
+    // What the picture said already needs no second telling. With nothing new at all everything is said again.
+    const auto = asked(said), key = (item) => JSON.stringify([item.refs, item.title || "", item.say, item.check]), before = new Set(again ? [...was.items, ...asked(was)].map(key) : []), old = [...said.items, ...auto].map((item, at) => at < stayed || before.has(key(item)));
+    return { said, quiet: !bare, old, auto: auto.map((item) => item.refs[0]), items: [...said.items, ...auto], notes: { ...notes({ ...said, items: [...said.items, ...auto] }, state), ...(plain && plain.today ? {} : { once: [...said.items, ...auto].flatMap((item, at) => (item.refs.some((ref) => typeof ref === "string") ? [at] : [])) }) } };
   }
 
   function notes(said, state) {
@@ -369,12 +404,14 @@ END
   // ---- the agent's words against the measurements
   const UP = "larger|bigger|taller|wider|rounder|roomier|looser|increase[sd]?", DOWN = "smaller|shorter|narrower|tighter|sharper|squarer|denser|decrease[sd]?|reduced";
   const WHY = /\b(to (?:improve|enhance|increase|emphasi[sz]e|simplify|modernis?z?e|make (?:it|the|them)|better)|for (?:better|improved|clarity|consistency|a cleaner)|improv(?:es|ed|ing)|enhanc(?:es|ed|ing)|cleaner|more (?:modern|polished|professional))\b/i;
-  function reread(said, state) {
-    const { look: { groups, lines, loose, page } } = state, bad = [], shown = [...lines, ...loose].join("\n") + page, known = squash(shown), nums = new Set((shown.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) || []).map(Number));
+  function reread(said, state, old = []) {
+    const { look: { groups, lines, loose, page } } = state, bad = [], shown = [...lines, ...loose].join("\n") + page + "\n" + (state.look.was || ""), known = squash(shown), nums = new Set((shown.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) || []).map(Number));
     // A difference between the two sides of one value can be said too.
+    const numbers = (text) => (clean(text).replace(/,/g, "").match(/\d+(?:\.\d+)?/g) || []).map(Number), written = state.data.changes.filter((change) => change.words).flatMap(({ words }) => { const [a, b] = [words.removed, words.added].map((runs) => numbers((runs || []).join(" ")).slice(0, 6)); return a.flatMap((x) => b.map((y) => Math.abs(x - y))); });
+    nums.add(groups.length).add(state.data.changes.length); written.forEach((step) => step && nums.add(step));
     const steps = groups.flatMap((one) => one.rows).map((row) => { const [a, b] = [row.before, row.after].map((raw) => parseFloat((/^[\d.]+/.exec(String(raw || "0").trim()) || ["0"])[0]) || 0); return Math.abs(a - b); });
     const fair = (word) => { const v = Number(word.replace(/,/g, "").replace(/\.$/, "")); return (v <= 12 && Number.isInteger(v)) || nums.has(v) || known.includes(squash(word)) || steps.some((step) => step > 0 && Math.abs(step - v) < 0.06); };
-    for (const [who, text, list] of [["the headline", said.headline, []], ["the summary", said.summary, []], ...said.items.map((item) => [item.refs.join(" "), (item.title || "") + " " + item.say, item.refs])]) {
+    for (const [who, text, list] of [["the headline", said.headline, []], ["the summary", said.summary, []], ...said.items.filter((item, at) => !old[at]).map((item) => [item.refs.join(" "), (item.title || "") + " " + item.say, item.refs])]) {
       for (const word of unique((text || "").match(re(`(?<![\\p{L}\\p{N}_#.])\\d[\\d,]*(?:\\.\\d+)?`, "g")) || [])) if (!fair(word)) bad.push(who + ': "' + word + '" is neither measured nor on the page');
       const rows = groups.filter((one) => list.includes(one.id)).flatMap((one) => one.rows), ways = (some) => unique(some.map(direction).filter(Boolean)), hues = ways(rows.filter((row) => row.color)), sizes = ways(rows.filter((row) => !row.color && !row.text));
       for (const [have, up, down, fits] of [[hues, "lighter|paler", "darker", rows.some((row) => row.property === "Text color") || !sizes.length], [sizes, UP, DOWN, true]]) for (const [way, wrong, right] of [[1, down, up], [-1, up, down]]) {
@@ -386,19 +423,21 @@ END
   }
 
   // What the picture says now, and what is worth another line.
-  function drawn(state, { said, auto, items }, how, picture) {
-    const { groups } = state.look, out = ["Drawn: " + picture, "What it says now:"], line = (item) => [item.title, item.say].filter(Boolean).join(" | "); if (said.headline) out.push("  # " + said.headline + (said.summary ? " | " + said.summary : "")); else if (said.summary) out.push("  # | " + said.summary);
-    for (const item of items) if (line(item)) out.push("  " + (item.check ? "? " : "") + line(item));
+  function drawn(state, { said, auto, items, old = [], quiet = false }, how, picture) {
+    const { groups } = state.look, out = ["Drawn: " + picture, "What it says now:"], line = (item) => [item.title, item.say].filter(Boolean).join(" | "); const kept = state.said && old.some(Boolean) ? items.filter((item, at) => old[at]) : [], same = Boolean(state.said) && !quiet && said.headline === state.said.headline && said.summary === state.said.summary; if (same && (said.headline || said.summary)); else if (said.headline) out.push("  # " + said.headline + (said.summary ? " | " + said.summary : "")); else if (said.summary) out.push("  # | " + said.summary);
+    for (const item of items) if (line(item) && !kept.includes(item)) out.push("  " + (item.check ? "? " : "") + line(item));
+    if (kept.length || (same && said.headline)) out.push("  (as before: " + [...(same && said.headline ? ["the headline"] : []), ...kept.map((item) => item.refs.join(" "))].join(", ") + ")");
     const left = groups.filter((one) => !said.hide.includes(one.id) && !auto.includes(one.id) && !said.items.some((item) => speaks(item) && about(item, one)));
     if (left.length) out.push(said.rest === "hide" ? "  (left off: " + left.map((one) => one.id).join(" ") + ". Tell the person.)" : "  (values only: " + left.map((one) => one.id).join(" ") + ")"); if (said.hide.length) out.push("  (left off: " + said.hide.join(" ") + ". Tell the person.)");
     const bad = []; if (how.clash.length) bad.push(clash(how.clash, picture));
     const lost = items.filter((item) => item.say && !squash(how.words).includes(squash(item.auto ? item.say.replace(/ -> /g, " → ") : item.say))); if (lost.length) bad.push(lost.map((item) => item.refs.join(" ")).join(", ") + ": no room for these words on the picture. Join letters, or hide what matters least");
-    bad.push(...reread(said, state)); if (auto.length) bad.push(auto.join(" ") + ": you said nothing about its !, so the tool asked for you. Say it better, or leave it");
-    for (const item of said.items) {
+    const told = quiet ? items.map(() => true) : old, fresh = auto.filter((id, at) => !told[said.items.length + at]); bad.push(...reread({ ...said, ...(same || quiet ? { headline: "", summary: "" } : {}) }, state, told)); if (fresh.length) bad.push(fresh.join(" ") + ": you said nothing about its !, so the tool asked for you. Say it better, or leave it");
+    for (const [at, item] of said.items.entries()) {
+      if (told[at]) continue;
       const who = item.refs.join(" "), count = item.say.split(/\s+/).filter(Boolean).length; if (count > 24) bad.push(who + ": " + count + " words. Under 20 gets read");
       if (!item.check && /\?|\b(check|confirm|verify)\b/i.test(item.say)) bad.push(who + ": this asks inside a statement. Drop the question, or make it a check: " + who + "?: title | question");
     }
-    const checks = said.items.filter((item) => item.check).length; if (checks > 3) bad.push(checks + " checks. More than 3 and none stands out: keep what is a loss or looks like a mistake"); if (!said.headline) bad.push("no headline yet: # the whole change in one line");
+    const checks = said.items.filter((item) => item.check).length; if (checks > 3 && told.some((one) => !one)) bad.push(checks + " checks. More than 3 and none stands out: keep what is a loss or looks like a mistake"); if (!said.headline && !state.said) bad.push("no headline yet: # the whole change in one line");
     return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. This is all of the text on the picture."])].join("\n") + "\n";
   }
 

@@ -37,6 +37,15 @@ pub fn wrong(says: impl Into<String>) -> Failure { Failure { code: 1, says: says
 impl From<String> for Failure { fn from(says: String) -> Self { Failure { code: 2, says } } }
 
 const TEMPLATE: &str = include_str!("../../skills/diff-anything/compare-template.html");
+/// When a line goes all the way to the thing it is about, over whatever is between: "never", "annotated" (on a picture
+/// that somebody wrote on) or "always". Where it does not, it stops at the picture's edge, as the skill's own page has it.
+const REACH: &str = "annotated";
+const REACHES: &str = include_str!("reach.js");
+/// A line that goes on over the picture, and what stands in the page for it.
+fn reach(annotated: bool) -> String {
+    let on = REACH == "always" || (REACH == "annotated" && annotated);
+    if on { format!("<style>\n  path.reached {{ stroke: var(--dot) !important; }} path.reached[data-check] {{ stroke: var(--check) !important; }} circle.reached {{ stroke: var(--paper); stroke-width: 1.5px; }}\n</style>\n<script>\n{REACHES}</script>\n") } else { String::new() }
+}
 /// Names a file as this program's own, so it never writes over somebody else's.
 const MARK: &str = "diff-anything";
 
@@ -90,7 +99,8 @@ impl Pair {
     }
 
     /// The compare page, as compare.sh makes it. With `room`, long values in the callouts wrap.
-    fn page(&self, notes: &Value, room: bool) -> String {
+    /// `as_it_was`: with nothing of ours that shows.
+    fn page(&self, notes: &Value, room: bool, as_it_was: bool) -> String {
         let look = &self.look;
         let all = notes["notes"].as_array().map(Vec::as_slice).unwrap_or_default();
         let checks = all.iter().any(|n| n["check"] == true);
@@ -109,10 +119,11 @@ impl Pair {
                 "</head>" => {
                     if checks { out += CHECKS; }
                     if room { out += ROOM; }
+                    out += &reach(!notes.is_null() && !as_it_was);
                     out += "</head>\n";
                 }
                 // The page's own script comes next, with the engine loaded before it.
-                "<script>" if checks || all.iter().any(|n| n["groups"].is_array()) => { out += NOTES; out += "<script>\n"; }
+                "<script>" if checks || notes["once"].is_array() || all.iter().any(|n| n["groups"].is_array()) => { out += NOTES; out += "<script>\n"; }
                 _ => {
                     match MARKED.iter().find(|(own, _)| line.contains(own)) { Some((own, ours)) => out += &line.replace(own, ours), None => out += line }
                     out.push('\n');
@@ -132,7 +143,7 @@ impl Pair {
         let png = picture.map(|p| p.to_string_lossy());
         let mut room = false;
         loop {
-            let html = self.page(notes, room);
+            let html = self.page(notes, room, as_it_was);
             let (result, seen) = shot::look(&html, self.look.width, png.as_deref(), Some(&asks))?;
             let seen: Value = serde_json::from_str(&seen).map_err(|e| format!("The page could not be read: {e}"))?;
             // A picture nobody wrote on stays as it is unless something can't be read.
@@ -151,6 +162,7 @@ const MARKED: &[(&str, &str)] = &[
     ("if (note.written) node.dataset.written = \"true\";", "if (note.written) node.dataset.written = \"true\"; node.dataset.about = note.changes.join(\" \"); if (note.check) node.dataset.check = \"true\";"),
     ("\"data-n\": n, \"data-side\": side", "\"data-n\": n, ...(item.note.check ? { \"data-check\": \"true\" } : {}), \"data-side\": side"),
     ("\"data-n\": entry.change.n, \"data-side\": side", "\"data-n\": entry.change.n, ...(entry.note.check ? { \"data-check\": \"true\" } : {}), \"data-side\": side"),
+    ("await fillWindows(board.windows, renderings);", "if (window.diffAnythingReach) diffAnythingReach.board(board, result.changes, frames, scale); await fillWindows(board.windows, renderings);"),
     // One thing inside another gives up its callout where there are many. Not one that somebody wrote.
     ("inner = own(child);", "inner = child.note.written ? null : own(child);"),
 ];
@@ -174,15 +186,25 @@ const ROOM: &str = r#"<style>
 </style>
 "#;
 
+/// One element that two notes are about has each of its values in one of them: where its letter was named, or else the first.
 /// The engine's own notes name single changes. These name whole groups, so what is said takes the
 /// values of its groups and nothing else, and every other group stays exactly as it was measured.
 const NOTES: &str = r#"<script>
 { const own = DiffAnything.notes, words = ["title", "say", "ask", "properties", "values", "check", "hide"], silent = (item) => item.closeUp !== undefined && !words.some((key) => item[key] !== undefined);
+const once = (out, lettered, result) => {
+  const by = new Map(result.changes.map((change) => [change.n, change])), taken = new Set(), notes = out.filter((note) => note.written);
+  const cells = (note, row) => note.changes.filter((n) => row.text || row.before === undefined || (by.get(n).details || []).some((one) => one.property === row.property && one.before === row.before && one.after === row.after)).map((n) => [n, row.text ? "Text" : row.property, row.before, row.after].join("|"));
+  for (const first of [true, false]) notes.forEach((note, at) => {
+    if (Boolean(lettered[at]) !== first) return;
+    note.rows = note.rows.filter((row) => { const own = cells(note, row), left = own.filter((cell) => !taken.has(cell)); own.forEach((cell) => taken.add(cell)); return left.length || !own.length; });
+  });
+};
 DiffAnything.notes = (result, written, options) => {
   const known = new Set(result.changes.map((change) => change.n)), items = written ? written.notes || [] : [];
   if (!items.every((item) => item.groups)) {
     const out = own(result, written, options), said = items.filter((item) => !silent(item) && (item.changes || []).some((n) => known.has(Number(n))));
     out.filter((note) => note.written).forEach((note, at) => { if (said[at] && said[at].check) note.check = true; });
+    if (written.once) once(out, said.map((item) => written.once.includes(items.indexOf(item))), result);
     return out;
   }
   const measured = result.notes, taken = new Set(), out = [];
@@ -262,10 +284,11 @@ fn annotate(pair: &Pair, state: &mut Value, text: &str, picture: &Path, page: Op
         write(page, &html)?;
         (result, seen)
     };
+    // What it says is told against what it said before.
+    let told = if json { with_places(&result, Some(picture), page) } else { words::say("drawn", &[state, &said, &seen, &json!(picture)])? };
     state["said"] = said["said"].clone();
     keep(picture, state)?;
-    if json { return Ok(with_places(&result, Some(picture), page)); }
-    words::say("drawn", &[state, &said, &seen, &json!(picture)])
+    Ok(told)
 }
 
 fn run(args: &[String]) -> Result<String, Failure> {
@@ -355,6 +378,7 @@ mod tests {
     fn what_is_put_in_the_page_has_its_place() {
         for (own, _) in super::MARKED { assert!(super::TEMPLATE.contains(own), "{own}"); }
         assert!(include_str!("../../skills/diff-anything/kit.js").contains(super::pictures::MARKED.0));
+        for (own, _) in super::pictures::LINES { assert!(include_str!("../../skills/diff-anything/kit.js").contains(own), "{own}"); }
         for line in ["</head>", "<script>"] { assert_eq!(super::TEMPLATE.lines().filter(|l| *l == line).count(), 1, "{line}"); }
     }
 
