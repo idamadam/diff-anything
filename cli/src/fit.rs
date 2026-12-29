@@ -33,6 +33,7 @@ pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.nth-child-of.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.at-scope.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.line-clamp.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.display-webkit-box.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.text-emphasis.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.appearance.enabled", true);
 }
@@ -49,11 +50,13 @@ pub struct Work {
     pub within: Option<Vec<NodeId>>,
     /// The properties of our own that the page's style sheets came to. See `controls::read`.
     pub names: Vec<String>,
+    /// The captions and the closed `<details>` that are not in their place yet.
+    pub boxes: crate::boxes::Boxes,
 }
 
 impl Work {
     /// Whether every table's columns are shared out.
-    pub fn done(&self) -> bool {
+    pub fn shared(&self) -> bool {
         self.tables.is_empty()
     }
 }
@@ -300,13 +303,13 @@ fn clamp(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let Some(style) = node.primary_styles() else { return };
     let id = node.id;
     let mut fix = Fix::default();
-    if let Ok(lines) = look(doc, id, "line-clamp").parse::<usize>()
-        && let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref())
-        && let Some(last) = text.layout.lines().nth(lines.max(1) - 1)
-        && text.layout.len() > lines
+    if let Some(most) = crate::boxes::lines(doc, id)
+        && let all = crate::boxes::lines_in(doc, id)
+        && all.len() > most
+        && let Some(at) = crate::dom::rect_of(doc, id)
     {
-        let edge = if look(doc, id, "box-sizing") == "border-box" { ["top", "bottom"].iter().map(|s| px(doc, id, &format!("padding-{s}")) + px(doc, id, &format!("border-{s}-width"))).sum() } else { 0.0 };
-        fix.own = format!("max-height:{}px;", plain(last.metrics().block_max_coord as f64 / SCALE + edge));
+        let edge = if look(doc, id, "box-sizing") == "border-box" { px(doc, id, "padding-bottom") + px(doc, id, "border-bottom-width") } else { -px(doc, id, "padding-top") - px(doc, id, "border-top-width") };
+        fix.own = format!("max-height:{}px;", plain(all[most - 1].2 - at.y + edge));
         keep(doc, id, &mut fix, &["max-height"]);
     } else if style.get_position().aspect_ratio.ratio != style::values::generics::position::PreferredRatio::None && look(doc, id, "position") != "absolute" && !matches!(tag(node), "img" | "video" | "canvas" | "svg") {
         let (high, low) = (look(doc, id, "max-height"), look(doc, id, "min-height"));
@@ -698,7 +701,7 @@ fn down(css: f64) -> f64 {
 }
 
 /// How wide the engine makes something that may be as narrow, or as wide, as it likes.
-fn alone(doc: &mut BaseDocument, id: NodeId, least: bool) -> f64 {
+pub fn alone(doc: &mut BaseDocument, id: NodeId, least: bool) -> f64 {
     use taffy::{AvailableSpace, LayoutInput, LayoutPartialTree, Line, RequestedAxis, RunMode, Size, SizingMode};
     let across = if least { AvailableSpace::MinContent } else { AvailableSpace::MaxContent };
     let ask = LayoutInput {
@@ -878,7 +881,8 @@ pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, F
         for own in columns.iter().filter(|c| c.part > 0.0) { most = most.max(own.most * 100.0 / own.part); }
         let rest = columns.iter().filter(|c| c.part == 0.0).map(|c| c.most).sum::<f64>();
         if rest > 0.0 && left < 100.0 { most = most.max(if left > 0.0 { rest * 100.0 / left } else { 1e6 }); }
-        let whole = Room { least: least + gaps, most: most + gaps, set: said(doc, id, "width") != (None, None), part: 0.0 };
+        let round_it = crate::boxes::narrowest(doc, id);
+        let whole = Room { least: (least + gaps).max(round_it), most: (most + gaps).max(round_it), set: said(doc, id, "width") != (None, None), part: 0.0 };
         work.tables.insert(id, Table { deep, cells: found, columns, round, between, whole });
     }
 }

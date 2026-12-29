@@ -200,8 +200,9 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
+            const LAST: usize = 7;
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
-            for (step, find) in [crate::controls::fill as Find, crate::controls::settle, fit::from_style, fit::columns, fit::snug, fit::from_lines].into_iter().enumerate() {
+            for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
                     let changed = self.with(page, |doc| {
                         let all = find(doc, &mut own.work, &own.fixes);
@@ -213,9 +214,9 @@ impl Pages {
                         self.main.resolve_at_frame_time();
                     }
                     // A table in a table is as wide as the room it gets there.
-                    if own.work.done() { break }
+                    if if step == LAST { own.work.boxes.done() } else { own.work.shared() } { break }
                 }
-                if step == 2 {
+                if step == 3 {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
             }
@@ -549,7 +550,7 @@ impl Pages {
                 spill[1] = spill[1].max(whole(low));
             }
             // The words in a field are not the page's to scroll.
-            if node.element_data().is_some_and(|e| matches!(&*e.name.local, "input" | "select")) { spill = [wide, tall]; }
+            if node.element_data().is_some_and(|e| matches!(&*e.name.local, "input" | "select")) || crate::boxes::shut(doc, node) { spill = [wide, tall]; }
             let mut out = vec![whole(at.x), whole(at.y), whole(at.width), whole(at.height), border.left as f64, border.top as f64, wide, tall, spill[0], spill[1]];
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
@@ -719,6 +720,7 @@ impl Pages {
         self.ink();
         self.dress();
         self.reveal();
+        crate::boxes::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
         self.dirty = true;
         self.settle();

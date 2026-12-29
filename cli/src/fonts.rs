@@ -27,8 +27,10 @@ impl HtmlParserProvider for Provider {
 }
 
 /// The engine's own style sheet, and what a browser has in its own for drawings.
+static OURS: std::sync::LazyLock<UserAgentStylesheet> = std::sync::LazyLock::new(|| UserAgentStylesheet::parse(&crate::boxes::sheet()));
+
 pub fn sheets() -> Vec<UserAgentStylesheet> {
-    vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
+    vec![OURS.clone(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
 }
 
 /// Whether the last look around found no font at all.
