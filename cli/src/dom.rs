@@ -61,6 +61,7 @@ impl Pages {
                 base_url: Some("file:///".into()),
                 net_provider: Some(net),
                 html_parser_provider: Some(Arc::new(HtmlProvider)),
+                font_ctx: Some(crate::fonts::installed()),
                 ..Default::default()
             },
         );

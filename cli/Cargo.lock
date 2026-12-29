@@ -474,11 +474,13 @@ dependencies = [
  "blitz-traits",
  "data-url",
  "kurbo",
+ "parley",
  "peniko",
  "png",
  "rquickjs",
  "svgtypes",
  "usvg",
+ "yeslogic-fontconfig-sys",
 ]
 
 [[package]]

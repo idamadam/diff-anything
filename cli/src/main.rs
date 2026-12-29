@@ -1,3 +1,4 @@
+mod fonts;
 mod dom;
 mod script;
 
@@ -48,12 +49,22 @@ fn render(page: &str, png: Option<&str>) -> Result<String, String> {
     Ok(result)
 }
 
+/// `probe page.html script.js width`: what a script says about a page, for comparing the layout with a browser's.
+fn probe(page: &str, script: &str, width: u32) -> Result<String, String> {
+    let read = |path: &str| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"));
+    let page = script::Page::open(dom::Pages::new(&read(page)?, std::sync::Arc::new(Inside), width, 900))?;
+    Ok(page.ask(&read(script)?)?.unwrap_or_default())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let png = args.iter().position(|a| a == "--png").and_then(|i| args.get(i + 1)).cloned();
     let page = args.get(1).cloned().unwrap_or_default();
     // Deep pages are walked by recursion, in the layout and in the script.
-    let work = std::thread::Builder::new().stack_size(256 << 20).spawn(move || render(&page, png.as_deref())).unwrap().join().unwrap();
+    let work = std::thread::Builder::new().stack_size(256 << 20).spawn(move || match args.first().map(String::as_str) {
+        Some("probe") => probe(&page, args.get(2).map_or("", |s| s), args.get(3).and_then(|w| w.parse().ok()).unwrap_or(640)),
+        _ => render(&page, png.as_deref()),
+    }).unwrap().join().unwrap();
     match work {
         Ok(out) => println!("{out}"),
         Err(e) => { eprintln!("{e}"); std::process::exit(1) }
