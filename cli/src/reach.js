@@ -55,6 +55,9 @@ window.diffAnythingReach = (() => {
         .flatMap(([x, y]) => { const out = [x + (x <= box.left ? -BESIDE : x >= box.right ? BESIDE : 0), y + (y <= box.top ? -BESIDE : y >= box.bottom ? BESIDE : 0)]; return [{ to: out, flush: 0 }, { to: [x, y], flush: 40 }]; })
         .filter(({ to }) => homes.every((one) => within(to, one)))
         .filter(({ to: [x, y] }) => (!shown || (x >= shown.left + 4 && x <= shown.right - 4 && y >= shown.top + 4 && y <= shown.bottom - 4)) && !bounds.some((word) => x > word.left - (word.solid ? 1 : 5) && x < word.right + (word.solid ? 1 : 5) && y > word.top - (word.solid ? 1 : 5) && y < word.bottom + (word.solid ? 1 : 5)))
+        // A row as wide as the piece has no room at its end: the dot sits on the edge of the piece, and touches the row.
+        .concat(!shown ? [] : [["right", 1], ["left", -1]].filter(([side]) => Math.abs(box[side] - shown[side]) < 4 && Math.sign(start[0] - shown[side]) === (side === "right" ? 1 : -1)).flatMap(([side, way]) => shares(h).map((share) => ({ to: [shown[side], at(share, box.top, box.bottom)], flush: 20, way })))
+          .filter(({ to: [x, y], way }) => !bounds.some((word) => !word.solid && y > word.top - 4 && y < word.bottom + 4 && (way > 0 ? word.right > x - 3.5 : word.left < x + 3.5))))
         .map(({ to, flush }) => ({ to, extra: flush + (ends.some((end) => Math.hypot(end[0] - to[0], end[1] - to[1]) < DOTS) ? 80 : 0) }));
       if (!places.length) continue;
       let best = null; const offer = (route, cost) => { if (!best || cost < best.cost) best = { route, cost }; };
@@ -119,7 +122,10 @@ window.diffAnythingReach = (() => {
         const near = all.filter((path) => { const [first] = points(path); return path.dataset.side === side && Math.hypot(first[0] - x, first[1] - y) < 5; }), named = near.filter((path) => path.dataset.n === dot.dataset.n), paths = named.length ? named : near;
         if (dot.dataset.open !== "false") {
           // Kept clear of its neighbours, a line can come in level with something else, and end there. It goes back to the edge.
-          const [path] = paths, ends = path && points(path); if (paths.length !== 1 || (y > box.top - ASIDE && y < box.bottom + ASIDE) || Math.abs(ends[1][1] - ends[0][1]) > 1 || ends[1][0] < shown.right + EDGE || x > shown.right) continue;
+          const [path] = paths, ends = path && points(path);
+          // Beside a row as wide as the piece, it would hang outside the picture: it sits on the edge instead, and touches the row.
+          if (paths.length === 1 && Math.abs(box.right - shown.right) < 4 && x > shown.right && x < shown.right + 14 && y > box.top && y < box.bottom && ends[1][0] > x && Math.abs(ends[1][1] - ends[0][1]) < 1) { dot.setAttribute("cx", shown.right); path.setAttribute("d", "M" + [[shown.right + ends[0][0] - x, ends[0][1]], ...ends.slice(1)].map((one) => one.join(" ")).join("L")); continue; }
+          if (paths.length !== 1 || (y > box.top - ASIDE && y < box.bottom + ASIDE) || Math.abs(ends[1][1] - ends[0][1]) > 1 || ends[1][0] < shown.right + EDGE || x > shown.right) continue;
           const out = shown.right + EDGE; dot.setAttribute("cx", out); dot.dataset.open = "false"; path.setAttribute("d", "M" + [[out + ends[0][0] - x, ends[0][1]], ...ends.slice(1)].map((one) => one.join(" ")).join("L"));
         }
         short.push({ dot, box, shown, paths: [...paths] });

@@ -1204,7 +1204,12 @@ pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
     }
     false
 }
-pub fn value_of(doc: &BaseDocument, id: NodeId, name: &str) -> String { if placed(doc, id) { doc.resolved_style_value(id, name) } else { String::new() } }
+/// No length is longer than this in a browser, such as the corners of what is as round as can be: `calc(infinity * 1px)`.
+fn bounded(value: String) -> String {
+    if !value.contains("e38px") { return value }
+    value.split(' ').map(|one| if one.trim_end_matches(',').ends_with("e38px") { one.replace(one.trim_end_matches(',').trim_start_matches('-'), "1.67772e+07px") } else { one.into() }).collect::<Vec<_>>().join(" ")
+}
+pub fn value_of(doc: &BaseDocument, id: NodeId, name: &str) -> String { if placed(doc, id) { bounded(doc.resolved_style_value(id, name)) } else { String::new() } }
 pub fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<blitz_dom::BoundingRect> { if placed(doc, id) { doc.get_client_bounding_rect(id) } else { None } }
 
 /// The page's style sheets as text: those in it, and those it links to on the web.
