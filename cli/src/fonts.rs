@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[cfg(target_os = "linux")]
 const ASKED: &[&str] = &[
     "Arial", "Helvetica", "Helvetica Neue", "Segoe UI", "Roboto", "-apple-system", "BlinkMacSystemFont", "ui-sans-serif", "ui-serif",
-    "ui-monospace", "ui-rounded", "SF Pro Text", "SF Pro Display", "SF Mono", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Georgia", "Verdana",
+    "ui-monospace", "ui-rounded", "system-ui", "SF Pro Text", "SF Pro Display", "SF Mono", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Georgia", "Verdana",
     "Tahoma", "Times", "Times New Roman", "Courier", "Courier New", "Calibri", "Cambria", "Palatino", "Palatino Linotype", "Garamond", "Trebuchet MS",
     "Impact", "Comic Sans MS", "Lucida Console", "Lucida Grande", "Arial Black", "Arial Narrow", "Century Gothic", "Bookman", "Symbol",
     "Arimo", "Tinos", "Cousine", "Carlito", "Caladea", "Ubuntu", "Cantarell", "Oxygen", "Noto Sans", "Noto Serif", "Open Sans", "Fira Sans", "Droid Sans",

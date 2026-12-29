@@ -12,11 +12,15 @@ pub const FIT: &str = "da-fit";
 const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
-const DEFAULTS: &str = "input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
+const DEFAULTS: &str = "input,select,textarea{color:#000}\
+input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{width:12.8625em;border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
 input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:13px;margin:3px 3px 3px 4px;padding:0}input[type=radio]{margin:3px 3px 0 5px}\
 input[type=range]{width:129px;margin:2px}input[type=file],input[type=color]{width:auto;padding:0}";
+
+/// The font of a page that names none.
+const PLAIN: &str = if cfg!(target_os = "macos") { "html{font-family:Times}" } else { "html{font-family:\"Times New Roman\"}" };
 
 /// Turns on what the engine reads only when asked.
 pub fn allow() {
@@ -62,7 +66,7 @@ impl Fits {
         let fresh = self.document != doc.id();
         if fresh {
             *self = Fits { document: doc.id(), stale: true, ..Default::default() };
-            doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(DEFAULTS));
+            doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(&format!("{DEFAULTS}{PLAIN}")));
         }
         let moved = self.stale || (size != self.size && !self.fixes.is_empty());
         self.size = size;
@@ -144,6 +148,10 @@ fn elements(doc: &BaseDocument) -> Vec<NodeId> {
     let mut stack: Vec<NodeId> = doc.find_body_node().map(|n| n.id).into_iter().collect();
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else { continue };
+        if node.is_element() && tag(node) == "svg" {
+            out.push(id);
+            continue;
+        }
         if !node.is_element() || crate::dom::is_svg(node) || matches!(tag(node), "script" | "style" | "template" | "iframe") {
             continue;
         }
@@ -167,27 +175,95 @@ fn add(out: &mut HashMap<NodeId, Fix>, id: NodeId, fix: Fix) {
 /// The fixes that follow from what the style sheets say.
 pub fn from_style(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
+    #[cfg(target_os = "linux")]
+    let faces = faces(doc);
     for id in elements(doc) {
         let Some(node) = doc.get_node(id) else { continue };
         let name = tag(node);
+        #[cfg(target_os = "linux")]
+        weigh(doc, id, &faces, &mut out);
         // A length here is taken for so many dots.
         if let Some(up) = look(doc, id, "vertical-align").strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v != 0.0) {
             let fix = out.entry(id).or_default();
             keep(doc, id, fix, &["vertical-align"]);
             fix.own.push_str(&format!("vertical-align:{}px;", plain(up * SCALE)));
         }
+        #[cfg(target_os = "linux")]
+        if matches!(name, "svg" | "img" | "canvas" | "video") {
+            raise(doc, node, &mut out);
+        }
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
             sit(doc, node, &mut out);
         } else if name == "input" || look(doc, id, "display").starts_with("inline-") {
             sit(doc, node, &mut out);
-        } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table") && look(doc, id, "display") == "inline" {
+        } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table" | "svg") && look(doc, id, "display") == "inline" {
             pad(doc, node, &mut out);
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
             share(doc, node, &mut out);
         }
     }
     out
+}
+
+/// The names of the fonts that a page brings along.
+#[cfg(target_os = "linux")]
+fn faces(doc: &BaseDocument) -> Vec<String> {
+    let sheets = doc.query_selector_all("style").map(|all| all.to_vec()).unwrap_or_default();
+    let mut out = vec![];
+    for sheet in sheets {
+        let text = crate::dom::text_of(doc, sheet);
+        for rule in text.split("@font-face").skip(1) {
+            let rule = &rule[..rule.find('}').unwrap_or(rule.len())];
+            if let Some(name) = rule.split("font-family").nth(1).and_then(|r| r.trim_start().strip_prefix(':')).and_then(|r| r.split(';').next()) {
+                out.push(name.trim().trim_matches(['"', '\'']).to_lowercase());
+            }
+        }
+    }
+    out
+}
+
+/// A weight between two that a font comes in. For the fonts of a Linux machine the nearest is taken, on a scale of
+/// its own, where a web font has the next one up.
+#[cfg(target_os = "linux")]
+fn weigh(doc: &BaseDocument, id: NodeId, faces: &[String], out: &mut HashMap<NodeId, Fix>) {
+    let Ok(weight) = look(doc, id, "font-weight").parse::<f64>() else { return };
+    if weight % 100.0 == 0.0 || look(doc, id, "font-family").split(',').any(|f| faces.contains(&f.trim().trim_matches(['"', '\'']).to_lowercase())) {
+        return;
+    }
+    const SCALE: [(f64, f64); 9] = [(100.0, 0.0), (200.0, 40.0), (300.0, 50.0), (400.0, 80.0), (500.0, 100.0), (600.0, 180.0), (700.0, 200.0), (800.0, 205.0), (900.0, 210.0)];
+    let Some(at) = SCALE.iter().rposition(|(css, _)| *css < weight).filter(|at| at + 1 < SCALE.len()) else { return };
+    let ((low, a), (high, b)) = (SCALE[at], SCALE[at + 1]);
+    let own = a + (b - a) * (weight - low) / (high - low);
+    let near = if (own - a - (b - own)).abs() < 0.001 { if high == 700.0 { high } else { low } } else if own - a < b - own { low } else { high };
+    let mut fix = Fix { own: format!("font-weight:{near};"), ..Default::default() };
+    keep(doc, id, &mut fix, &["font-weight"]);
+    add(out, id, fix);
+}
+
+/// On Linux, Chrome moves a dot of some typefaces from above the line to below it. That shows where a picture stands
+/// on a line by itself: the line is that much taller.
+#[cfg(target_os = "linux")]
+fn raise(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let id = node.id;
+    if look(doc, id, "display") != "inline" || look(doc, id, "vertical-align") != "baseline" {
+        return;
+    }
+    let Some(up) = node.parent else { return };
+    // Words on the same line have the last say.
+    if doc.get_node(up).is_some_and(|n| n.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node() && !crate::dom::text_of(doc, n.id).trim().is_empty()))) {
+        return;
+    }
+    let face = |id: NodeId| (look(doc, id, "font-family"), look(doc, id, "font-weight"));
+    let wanted = face(up);
+    let size = px(doc, up, "font-size") * SCALE;
+    let found = elements(doc).into_iter().filter(|e| doc.get_node(*e).is_some_and(|n| n.element_data().is_some_and(|d| d.inline_layout_data.is_some()))).filter(|e| look(doc, *e, "font-family") == wanted.0).find_map(|e| crate::dom::below(doc, e));
+    let Some(below) = found.map(|ratio| ratio * size) else { return };
+    if below.round() < below {
+        let mut fix = Fix { own: "vertical-align:1px;".into(), ..Default::default() };
+        keep(doc, id, &mut fix, &["vertical-align"]);
+        add(out, id, fix);
+    }
 }
 
 fn keep(doc: &BaseDocument, id: NodeId, fix: &mut Fix, names: &[&str]) {

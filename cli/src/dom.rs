@@ -285,7 +285,13 @@ impl Pages {
                 }
                 _ => id,
             };
-            Some(doc.resolved_style_value(id, name))
+            let value = doc.resolved_style_value(id, name);
+            Some(match name {
+                "font-family" => quoted(&value),
+                "transform" if value.contains('e') => without_dust(&value),
+                "display" if value == "inline" && doc.get_node(id).is_some_and(|n| is_svg(n) && n.element_data().is_some_and(|e| &*e.name.local == "text")) => "block".into(),
+                _ => value,
+            })
         })
         .flatten()
         .unwrap_or_default()
@@ -352,6 +358,7 @@ impl Pages {
     pub fn metrics(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
         let part = self.part(page, id);
+        let (nudge, spaced) = (self.nudge(page, id), self.fix(page, id).is_some_and(|f| f.spaced()));
         self.with(page, |doc| {
             let root = doc.try_root_element().map(|n| n.id);
             let body = doc.find_body_node().map(|n| n.id);
@@ -364,9 +371,25 @@ impl Pages {
                 return None;
             }
             let at = doc.offset_rect(id)?;
-            let border = node.final_layout().border;
-            let mut out = vec![at.x.round(), at.y.round(), at.width.round(), at.height.round(), border.left as f64, border.top as f64,
-                (node.client_width() as f64).round(), (node.client_height() as f64).round(), (node.scroll_width() as f64).round(), (node.scroll_height() as f64).round()];
+            let whole = |v: f64| (v + 0.001).round();
+            let inline = inline_boxes(doc, id);
+            let at = if let Some(all) = &inline && let Some(own) = all.iter().copied().reduce(|a, b| a.union(b)) {
+                let (left, right) = if spaced { (side(doc, id, "margin-left"), side(doc, id, "margin-right")) } else { (0.0, 0.0) };
+                blitz_dom::BoundingRect { x: at.x + left, y: at.y, width: own.width() - left - right, height: own.height() }
+            } else {
+                blitz_dom::BoundingRect { x: at.x, y: at.y, width: at.width + nudge[2] - nudge[0], height: at.height + nudge[3] - nudge[1] }
+            };
+            let border = node.unrounded_layout().border;
+            let inside = |all: f64, a: f32, b: f32, own: f64| if own == 0.0 { 0.0 } else { whole(all - a as f64 - b as f64) };
+            let (wide, tall) = (inside(at.width, border.left, border.right, node.client_width() as f64), inside(at.height, border.top, border.bottom, node.client_height() as f64));
+            // What spills out: the engine counts boxes, and a browser the letters as well.
+            let (over_x, over_y) = (node.scroll_width() as f64 - node.client_width() as f64, node.scroll_height() as f64 - node.client_height() as f64);
+            let mut spill = [if over_x >= 1.0 { wide + over_x.round() } else { wide }, if over_y >= 1.0 { tall + over_y.round() } else { tall }];
+            if inline.is_none() && let Some(own) = doc.get_client_bounding_rect(id) {
+                let low = lowest(doc, id, true) - own.y - border.top as f64;
+                spill[1] = spill[1].max(whole(low));
+            }
+            let mut out = vec![whole(at.x), whole(at.y), whole(at.width), whole(at.height), border.left as f64, border.top as f64, wide, tall, spill[0], spill[1]];
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
                 let low = body.and_then(|b| doc.get_node(b)).map(|b| b.scroll_height() as f64 + b.final_layout().location.y as f64 + b.final_layout().margin.bottom as f64).unwrap_or(0.0);
@@ -432,6 +455,20 @@ impl Pages {
 
 fn viewport(width: u32, height: u32) -> Viewport {
     Viewport::new((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32, DENSITY, ColorScheme::Light)
+}
+
+/// A quarter turn has a cosine of nought, and not of one part in a million million.
+fn without_dust(turn: &str) -> String {
+    let Some((name, rest)) = turn.split_once('(') else { return turn.into() };
+    let parts: Vec<_> = rest.trim_end_matches(')').split(',').map(|p| p.trim()).map(|p| if p.parse::<f64>().is_ok_and(|v| v.abs() < 1e-9) { "0" } else { p }).collect();
+    format!("{name}({})", parts.join(", "))
+}
+
+/// A list of fonts as browsers write it, with quotes round a name of more than one word.
+fn quoted(list: &str) -> String {
+    let plain = |name: &str| name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') && !name.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit());
+    let one = |name: &str| if name.starts_with(['"', '\'']) || plain(name) { name.to_string() } else { format!("\"{name}\"") };
+    list.split(',').map(|name| one(name.trim())).collect::<Vec<_>>().join(", ")
 }
 
 fn flat(r: Rect) -> Vec<f64> {
@@ -570,6 +607,13 @@ pub fn stands_on(doc: &BaseDocument, id: NodeId, last: bool) -> Option<f64> {
     Some(top + line.metrics().baseline as f64 / scale)
 }
 
+/// How far a font's letters go below the line, for each dot of its size.
+#[cfg(target_os = "linux")]
+pub fn below(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+    let text = doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?;
+    text.layout.lines().next()?.runs().next().map(|run| run.font_metrics().descent as f64 / run.font_size() as f64)
+}
+
 pub fn lines_of(doc: &BaseDocument, id: NodeId) -> usize {
     inline_boxes(doc, id).map_or(0, |all| all.len())
 }
@@ -594,6 +638,25 @@ fn text_origin(doc: &BaseDocument, root: &Node) -> Option<(f64, f64, f64)> {
         at.y + (layout.border.top + layout.padding.top + text.block_offset) as f64,
         text.layout.scale() as f64,
     ))
+}
+
+fn side(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
+    doc.resolved_style_value(id, name).trim_end_matches("px").parse().unwrap_or(0.0)
+}
+
+/// How far down the letters in an element reach, on the page.
+fn lowest(doc: &BaseDocument, id: NodeId, first: bool) -> f64 {
+    let none = f64::NEG_INFINITY;
+    let Some(node) = doc.get_node(id) else { return none };
+    if !first && node.is_element() && (doc.resolved_style_value(id, "overflow-y") != "visible" || is_svg(node)) {
+        return none;
+    }
+    let mut out = none;
+    if node.element_data().is_some_and(|e| e.inline_layout_data.is_some()) {
+        out = run_boxes(doc, node, |_| true).iter().fold(none, |low, r| low.max(r.y1));
+    }
+    let made = node.layout_children.borrow().as_ref().map(|all| all.to_vec()).unwrap_or_default();
+    made.into_iter().fold(out, |low, child| low.max(lowest(doc, child, false)))
 }
 
 fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rect> {
@@ -691,10 +754,10 @@ fn shape_box(doc: &BaseDocument, id: NodeId) -> Option<Rect> {
     let node = doc.get_node(root)?;
     let blitz_dom::node::ImageData::Svg(svg) = node.element_data()?.image_data()? else { return None };
     let name = doc.get_node(id)?.attr(LocalName::from("id"))?;
-    fn find(group: &usvg::Group, name: &str) -> Option<usvg::Rect> {
+    fn find<'a>(group: &'a usvg::Group, name: &str) -> Option<&'a usvg::Node> {
         for node in group.children() {
             if node.id() == name {
-                return node.abs_bounding_box();
+                return Some(node);
             }
             if let usvg::Node::Group(inner) = node
                 && let Some(found) = find(inner, name)
@@ -704,16 +767,40 @@ fn shape_box(doc: &BaseDocument, id: NodeId) -> Option<Rect> {
         }
         None
     }
-    let own = find(svg.tree.root(), name)?;
+    /// The box in the part's own directions, before it is turned: a browser turns the box, and not what is in it.
+    fn own_box(node: &usvg::Node, scale: f32) -> Option<usvg::Rect> {
+        match node {
+            usvg::Node::Group(group) => group.children().iter().filter_map(|child| {
+                let own = own_box(child, scale)?;
+                match child { usvg::Node::Group(inner) => own.transform(inner.transform()), _ => Some(own) }
+            }).reduce(|a, b| usvg::Rect::from_ltrb(a.left().min(b.left()), a.top().min(b.top()), a.right().max(b.right()), a.bottom().max(b.bottom())).unwrap_or(a)),
+            usvg::Node::Text(text) => {
+                let own = text.bounding_box();
+                let Some(line) = text.chunks().first().and_then(|c| c.y()).filter(|y| *y > own.top() && *y < own.bottom()) else { return Some(own) };
+                let turn = text.abs_transform();
+                let dots = scale * DENSITY * (turn.sx * turn.sx + turn.ky * turn.ky).sqrt();
+                let (above, below) = whole_dots((line - own.top()) * dots, (own.bottom() - line) * dots);
+                usvg::Rect::from_ltrb(own.left(), line - above / dots, own.right(), line + below / dots)
+            }
+            other => other.bounding_box(),
+        }
+    }
+    let part = find(svg.tree.root(), name)?;
     let (at, layout) = (doc.get_client_bounding_rect(root)?, node.unrounded_layout());
     let (left, top) = ((layout.border.left + layout.padding.left) as f64, (layout.border.top + layout.padding.top) as f64);
     let wide = at.width as f32 - layout.border.left - layout.border.right - layout.padding.left - layout.padding.right;
     let tall = at.height as f32 - layout.border.top - layout.border.bottom - layout.padding.top - layout.padding.bottom;
     let fit = svg.viewport_transform(wide, tall);
-    let mut corners = [usvg::tiny_skia_path::Point::from_xy(own.left(), own.top()), usvg::tiny_skia_path::Point::from_xy(own.right(), own.bottom())];
-    fit.map_points(&mut corners);
-    let rect = Rect::new(corners[0].x as f64 + at.x + left, corners[0].y as f64 + at.y + top, corners[1].x as f64 + at.x + left, corners[1].y as f64 + at.y + top);
+    let own = own_box(part, fit.sx.abs())?.transform(part.abs_transform())?.transform(fit)?;
+    let rect = Rect::new(own.left() as f64 + at.x + left, own.top() as f64 + at.y + top, own.right() as f64 + at.x + left, own.bottom() as f64 + at.y + top);
     Some(turned(doc, root, rect))
+}
+
+/// A typeface's height above and below the line in whole dots. On Linux Chrome moves one from above to below where
+/// rounding would have cut letters off.
+fn whole_dots(above: f32, below: f32) -> (f32, f32) {
+    let (up, down) = (above.round(), below.round());
+    if cfg!(target_os = "linux") && down < below && up >= 1.0 { (up - 1.0, down + 1.0) } else { (up, down) }
 }
 
 pub fn make(doc: &mut BaseDocument, space: &str, tag: &str) -> NodeId {
