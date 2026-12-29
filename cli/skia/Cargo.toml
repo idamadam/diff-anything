@@ -1,0 +1,24 @@
+[package]
+name = "anyrender_skia"
+version = "0.14.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+anyrender = "0.16"
+debug_timer = "0.1.1"
+hashbrown = "0.17"
+kurbo = "0.13.1"
+oaty = "0.3"
+peniko = "0.6"
+# With just these features there is a Skia ready built without a GPU in it.
+skia-safe = "=0.157.0"
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+smallvec = "1"
+tracing = { version = "0.1", default-features = false }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFArray", "CFData", "CFString"] }
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["CTFont", "CTFontDescriptor", "CTFontManager"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColorSpace"] }

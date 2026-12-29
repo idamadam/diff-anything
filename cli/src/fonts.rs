@@ -40,6 +40,19 @@ pub fn missing() -> Result<(), String> {
     if NONE.load(Relaxed) { Err(format!("There are no fonts on this machine, so text cannot be drawn. {where_to}")) } else { Ok(()) }
 }
 
+/// Tells a font read from a file, so one that is installed, from one that came in a page. The first is in memory as the
+/// file itself, which Linux keeps a list of.
+pub fn from_files() -> impl Fn(&[u8]) -> bool {
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    let files: Vec<_> = maps.lines().filter_map(|line| {
+        let mut parts = line.split_whitespace();
+        let (from, to) = parts.next()?.split_once('-')?;
+        parts.nth(4).filter(|path| path.starts_with('/'))?;
+        Some(usize::from_str_radix(from, 16).ok()?..usize::from_str_radix(to, 16).ok()?)
+    }).collect();
+    move |font| files.iter().any(|file| file.contains(&(font.as_ptr() as usize)))
+}
+
 pub fn context(html: &str) -> FontContext {
     let mut fonts = FontContext { source_cache: SourceCache::new_shared(), collection: Collection::new(CollectionOptions { shared: false, system_fonts: true }) };
     #[cfg(target_os = "linux")]

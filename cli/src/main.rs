@@ -7,6 +7,7 @@ mod fit;
 mod fonts;
 mod guest;
 mod inline;
+mod letters;
 mod pages;
 mod picture;
 mod pictures;

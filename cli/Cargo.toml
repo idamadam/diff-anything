@@ -6,6 +6,12 @@ description = "A visual diff of anything, in one small program that needs no bro
 license = "MIT"
 publish = false
 
+[features]
+default = ["vello"]
+# What draws the picture.
+skia = ["dep:anyrender_skia"]
+vello = ["dep:anyrender_vello_cpu"]
+
 [dependencies]
 # Lays out and draws HTML. It has no script engine: what runs in a compared page is in guest.rs.
 blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "woff", "system-fonts", "text-transform-icu", "floats", "custom-widget", "writing-mode"] }
@@ -17,7 +23,8 @@ taffy = { version = "0.17", default-features = false }
 # The version blitz-dom uses, to reach the styles it worked out.
 style = { package = "stylo", version = "=0.26.0", default-features = false, features = ["servo"] }
 anyrender = "0.16"
-anyrender_vello_cpu = { version = "0.20", features = ["filters"] }
+anyrender_vello_cpu = { version = "0.20", features = ["filters"], optional = true }
+anyrender_skia = { path = "skia", optional = true }
 # Without its own search for fonts: the words in a drawing use the layout's.
 anyrender_svg = { version = "0.17", default-features = false }
 skrifa = "0.50"

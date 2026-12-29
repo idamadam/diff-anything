@@ -4,6 +4,34 @@ use blitz_dom::node::ImageData;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
+/// What turns a drawing into dots.
+#[cfg(feature = "skia")]
+pub type Renderer = anyrender_skia::SkiaImageRenderer;
+#[cfg(not(feature = "skia"))]
+pub type Renderer = anyrender_vello_cpu::VelloCpuImageRenderer;
+
+/// Puts the letters where Chrome puts them, and draws them as it does. At two dots to a pixel Chrome does not bend letters
+/// to the dots. And on Linux, where a typeface that is installed goes further below the line than the whole dots kept for
+/// it, Chrome takes a dot from above the line for it, so the words stand one dot higher: AscentDescentWithHacks in its
+/// font_metrics.cc. A page's own fonts stay where they are.
+pub fn like_chrome(scene: &mut anyrender::Scene) {
+    use skrifa::MetadataProvider;
+    let mut letters = crate::letters::Letters::default();
+    let installed = crate::fonts::from_files();
+    for command in &mut scene.commands {
+        let anyrender::recording::RenderCommand::GlyphRun(run) = command else { continue };
+        if run.pixel_snap.hints() { run.pixel_snap = anyrender::GlyphPixelSnap::Baseline; }
+        if !cfg!(target_os = "linux") { continue; }
+        let Ok(font) = skrifa::FontRef::from_index(run.font_data.data.data(), run.font_data.index) else { continue };
+        let coords: Vec<_> = run.normalized_coords.iter().map(|c| skrifa::instance::NormalizedCoord::from_bits(*c)).collect();
+        let own = font.metrics(skrifa::instance::Size::new(run.font_size), skrifa::instance::LocationRef::new(&coords));
+        if installed(run.font_data.data.data()) && own.ascent.round() >= 1.0 && own.descent.abs().round() < own.descent.abs() {
+            for glyph in &mut run.glyphs { glyph.y -= 1.0; }
+        }
+        if !cfg!(feature = "skia") && let Some(drawn) = letters.drawn(run) { *command = drawn; }
+    }
+}
+
 /// The same picture the right way up and in the colours of the web. A photo says which way up it is, and a Mac writes
 /// the colours of its own screen into a screenshot. One that says neither comes back as it is.
 pub fn plain(bytes: Vec<u8>) -> Vec<u8> {
@@ -56,7 +84,7 @@ pub fn dots(image: &ImageData, ground: [u8; 4]) -> Option<Vec<u8>> {
             let ((w, h), own) = (s.intrinsic_size(), s.tree.size());
             let fit = kurbo::Affine::scale_non_uniform((w / own.width()) as f64, (h / own.height()) as f64);
             let mut out = vec![];
-            anyrender_vello_cpu::VelloCpuImageRenderer::new(w.round() as u32, h.round() as u32).render_to_vec(|scene| {
+            crate::picture::Renderer::new(w.round() as u32, h.round() as u32).render_to_vec(|scene| {
                 let [r, g, b, a] = ground;
                 let all = kurbo::Rect::new(0.0, 0.0, w as f64, h as f64);
                 scene.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, blitz_dom::util::Color::from_rgba8(r, g, b, a), None, &all, anyrender::AntiAliasing::default());

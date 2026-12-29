@@ -727,12 +727,14 @@ impl Pages {
         self.make_room();
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
+        let mut drawn = anyrender::Scene::new();
+        blitz_paint::paint_scene(&mut drawn, &mut self.main, 1.0, w, h, 0, 0);
+        crate::picture::like_chrome(&mut drawn);
         let mut pixels = vec![];
-        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
-        renderer.render_to_vec(
+        crate::picture::Renderer::new(w, h).render_to_vec(
             |scene| {
                 scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::default());
-                blitz_paint::paint_scene(scene, &mut self.main, 1.0, w, h, 0, 0);
+                drawn.replay(scene, Affine::IDENTITY);
             },
             &mut pixels,
         );
