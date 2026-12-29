@@ -306,7 +306,7 @@ pub(crate) fn inline_box_placement(
     inline_box: &InlineBox,
     parent_style: u16,
     style_metrics: &[StyleMetrics],
-    quantize: bool,
+    _quantize: bool,
 ) -> InlineBoxPlacement {
     let ascent = inline_box.baseline.unwrap_or(inline_box.height);
     let descent = inline_box.height - ascent;
@@ -318,11 +318,8 @@ pub(crate) fn inline_box_placement(
     let baseline_offset = parent.exact_baseline_offset + shift;
     InlineBoxPlacement {
         aligned_subtree_root: parent.aligned_subtree_root,
-        baseline_offset: if quantize {
-            baseline_offset.round()
-        } else {
-            baseline_offset
-        },
+        // diff-anything: a browser puts a box where it says, and rounds only words.
+        baseline_offset,
         ascent,
         descent,
     }

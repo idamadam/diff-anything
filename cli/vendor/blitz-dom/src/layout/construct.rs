@@ -990,12 +990,8 @@ fn create_text_editor(
         .driver(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx)
         .set_masked(is_password);
 
-    // A single-line input never wraps, so its text is laid out now. A textarea's is laid out once
-    // layout knows its width.
-    if !is_multiline {
-        editor.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
-    }
-    {
+    // diff-anything: before the text is laid out, as asking for the styles undoes that.
+    let letter = {
         let fonts = &mut doc.font_ctx.lock().unwrap();
         let mut builder = doc.layout_ctx.ranged_builder(fonts, "0", doc.viewport.scale(), true);
         for style in editor.edit_styles().inner().values() {
@@ -1003,8 +999,14 @@ fn create_text_editor(
         }
         let mut letter = builder.build("0");
         letter.break_all_lines(None);
-        text_input_data.letter = Some(letter);
+        letter
+    };
+    // A single-line input never wraps, so its text is laid out now. A textarea's is laid out once
+    // layout knows its width.
+    if !is_multiline {
+        editor.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
     }
+    text_input_data.letter = Some(letter);
 }
 
 fn create_checkbox_input(doc: &mut BaseDocument, input_element_id: NodeId) {
@@ -1040,7 +1042,8 @@ pub(crate) fn find_inline_layout_embedded_boxes(
     fn flush_inline_pseudos_recursive(doc: &mut BaseDocument, node_id: NodeId) {
         doc.iter_children_mut(node_id, |child_id, doc| {
             flush_pseudo_elements(doc, child_id);
-            let display = doc.nodes[node_id]
+            // diff-anything: it is the child that has to flow for what is in it to flow with the words.
+            let display = doc.nodes[child_id]
                 .display_style()
                 .unwrap_or(Display::inline());
             let do_recurse = match (display.outside(), display.inside()) {

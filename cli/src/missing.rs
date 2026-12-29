@@ -15,7 +15,7 @@ fn around(doc: &BaseDocument, id: NodeId, ways: [&str; 2]) -> f64 { ways.iter().
 const SIGN: f64 = 16.0;
 
 /// One of them: whether it has a size of its own, and is shown at it with a line round it, and what it has in it.
-struct Gap { id: NodeId, words: String, boxed: bool, sign: bool, flows: bool, shaped: bool, auto: [bool; 2] }
+struct Gap { id: NodeId, words: String, boxed: bool, sign: bool, flows: bool, shaped: bool, shape: Option<(f64, f64)>, auto: [bool; 2], link: bool }
 
 fn gaps(doc: &BaseDocument, within: &Option<Vec<NodeId>>) -> Vec<Gap> {
     elements(doc, within).into_iter().filter_map(|id| {
@@ -24,12 +24,16 @@ fn gaps(doc: &BaseDocument, within: &Option<Vec<NodeId>>) -> Vec<Gap> {
         let words = attr(node, "alt").unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
         let style = node.primary_styles()?;
         let auto = [format!("{:?}", style.slow_clone_width()) == "Auto", format!("{:?}", style.slow_clone_height()) == "Auto"];
-        let shaped = look(doc, id, "aspect-ratio").contains(|c: char| c.is_ascii_digit());
+        let number = |name| attr(node, name).and_then(|v| v.trim().trim_end_matches("px").parse::<f64>().ok()).filter(|v| *v > 0.0);
+        let ratio = look(doc, id, "aspect-ratio");
+        // The size that the page gives in the tag is its shape too, where a style sheet takes one side of it away.
+        let shape = if !ratio.contains(|c: char| c.is_ascii_digit()) && let (Some(w), Some(h)) = (number("width"), number("height")) { Some((w, h)) } else { None };
+        let shaped = shape.is_some() || ratio.contains(|c: char| c.is_ascii_digit());
         let boxed = words.is_empty() && (auto == [false, false] || (shaped && auto != [true, true]));
         let link = attr(node, "src").is_some_and(|s| !s.trim().is_empty()) || attr(node, "srcset").is_some();
         let sign = if words.is_empty() { link && (boxed || attr(node, "alt").is_none()) } else { true };
         let flows = look(doc, id, "display") == "inline";
-        Some(Gap { id, words, boxed, sign, flows, shaped, auto })
+        Some(Gap { id, words, boxed, sign, flows, shaped, shape, auto, link })
     }).collect()
 }
 
@@ -90,7 +94,21 @@ pub fn lay(own: &mut Fits, step: &mut dyn FnMut(&mut dyn FnMut(&mut BaseDocument
         for (gap, own) in all.iter().zip(&probes) {
             let likes = own.map_or(0.0, |own| size(doc, own).0) + if gap.sign { SIGN } else { 0.0 };
             if let Some(own) = own { doc.mutate().remove_and_drop_node(*own); }
-            if gap.boxed { continue }
+            if gap.boxed || (gap.shaped && !gap.flows) {
+                if let Some((w, h)) = gap.shape && gap.auto != [false, false] {
+                    let mut fix = Fix { own: format!("aspect-ratio:{w} / {h};"), ..Default::default() };
+                    fix.said.insert("aspect-ratio".into(), look(doc, gap.id, "aspect-ratio"));
+                    fixes.insert(gap.id, fix);
+                }
+                if gap.boxed { continue }
+            }
+            // One that asks for no picture is as big as the page says, and nothing where it says nothing.
+            if !gap.link && gap.words.is_empty() {
+                let up = doc.get_node(gap.id).and_then(|n| n.parent).map(|up| look(doc, up, "display")).unwrap_or_default();
+                let own = [("width", 0), ("height", 1)].iter().filter(|(_, at)| gap.auto[*at] && (*at == 0 || !(up.contains("flex") || up.contains("grid")))).map(|(name, _)| format!("{name}:0px;")).collect::<String>();
+                fixes.insert(gap.id, Fix { own, ..Default::default() });
+                continue
+            }
             let mut fix = Fix::default();
             let mut set = |doc: &BaseDocument, css: String, names: &[&str]| { fix.own.push_str(&css); for name in names { fix.said.insert(name.to_string(), look(doc, gap.id, name)); } };
             let edges = around(doc, gap.id, ["left", "right"]);
@@ -106,7 +124,7 @@ pub fn lay(own: &mut Fits, step: &mut dyn FnMut(&mut dyn FnMut(&mut BaseDocument
                     if !(fills && up.contains("grid")) { set(doc, format!("width:{}px;", wide + if look(doc, gap.id, "box-sizing") == "border-box" { edges } else { 0.0 }), &[]); }
                 }
             }
-            if !fix.own.is_empty() { fixes.insert(gap.id, fix); }
+            if !fix.own.is_empty() { let held = fixes.entry(gap.id).or_default(); held.own.push_str(&fix.own); held.said.extend(fix.said); }
         }
         own.put(doc, fixes);
     });
@@ -125,9 +143,9 @@ pub fn lay(own: &mut Fits, step: &mut dyn FnMut(&mut dyn FnMut(&mut BaseDocument
             let line = own.and_then(|own| crate::dom::baseline(doc, own));
             shown.insert(gap.id, Shown { lines: own.map(|own| lines(doc, own)).unwrap_or_default(), sign: gap.sign, boxed: gap.boxed, right: look(doc, gap.id, "direction") == "rtl", left: 0.0, top: 0.0, ink: vec![] });
             if let Some(own) = own { doc.mutate().remove_and_drop_node(*own); }
-            if gap.boxed { continue }
+            if gap.boxed || (!gap.link && gap.words.is_empty()) { continue }
             let mut fix = Fix::default();
-            if !gap.flows && gap.auto[1] && doc.get_node(gap.id).and_then(|n| n.parent).is_some_and(|up| { let up_is = look(doc, up, "display"); up_is.contains("grid") || (up_is.contains("flex") && !look(doc, up, "flex-direction").starts_with("column")) }) {
+            if !gap.flows && gap.auto[1] && !gap.shaped && doc.get_node(gap.id).and_then(|n| n.parent).is_some_and(|up| { let up_is = look(doc, up, "display"); up_is.contains("grid") || (up_is.contains("flex") && !look(doc, up, "flex-direction").starts_with("column")) }) {
                 // It may be made as high as what is beside it.
                 let least = look(doc, gap.id, "min-height");
                 fix.own = format!("min-height:max({high}px,{});", if least.ends_with("px") || least.ends_with('%') { least.as_str() } else { "0px" });

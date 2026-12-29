@@ -274,7 +274,9 @@ fn room_of(nodes: &crate::NodeTree, node: &crate::Node, text: &str) -> Option<bo
     let made = &nodes[node.parent.filter(|_| text == "\u{a0}")?];
     let of = &nodes[made.parent?];
     let after = of.after() == Some(made.id);
-    (after || of.before() == Some(made.id)).then_some(after).filter(|_| {
+    // The white space before an element with nothing in it is not its own.
+    let bare = of.children.iter().all(|c| nodes[*c].text_data().is_some_and(|t| t.content.is_empty()) || (!nodes[*c].is_element() && !nodes[*c].is_text_node()));
+    (after || of.before() == Some(made.id)).then_some(after && !bare).filter(|_| {
         made.primary_styles().is_some_and(|s| s.slow_clone_font_size().used_size().px() == 0.0)
     })
 }

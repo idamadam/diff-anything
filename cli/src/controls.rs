@@ -310,7 +310,11 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
             }
             "list" => {
                 let rows = number(node, "size").filter(|n| *n > 0.0).unwrap_or(4.0);
-                if tall { fix.own = format!("height:{}px;", rows * (px(doc, id, "font-size") * 1.2 + 1.0).round() + edges(doc, id, ["top", "bottom"])); }
+                let natural = crate::dom::natural(doc, id).unwrap_or((px(doc, id, "font-size") * 1.15 * 2.0).round() / 2.0);
+                // A choice has a line, a dot under it, and at least this much for its letters.
+                let row = options(doc, id).first().map_or(natural, |one| { let least = px(doc, *one, "font-size") * 1.2; if look(doc, *one, "box-sizing") == "border-box" { (natural + 1.0).max(least) } else { natural.max(least) + 1.0 } });
+                if tall { fix.own = format!("height:{}px;", rows * row + edges(doc, id, ["top", "bottom"])); }
+                if auto && !filled(doc, node) && look(doc, id, "display") == "block" { fix.own.push_str("width:fit-content;"); }
             }
             "option" | "optgroup" if look(doc, id, "display") == "none" => { fix.said.insert("display".into(), "block".into()); fix.own = "display:none;".into(); }
             "option" if attr(node, "selected").is_some() => {

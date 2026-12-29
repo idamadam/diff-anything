@@ -466,6 +466,7 @@ impl LayoutPassState<'_> {
         let is_scroll_container =
             overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
         drop(style);
+        let wordless = inline_layout.text.trim_matches(' ').is_empty();
 
         // Empty content still contributes the box's preferred and minimum sizes.
         if !has_styles_preventing_being_collapsed_through
@@ -1430,7 +1431,9 @@ impl LayoutPassState<'_> {
             bottom_margin: CollapsibleMarginSet::ZERO,
             margins_can_collapse_through: !has_styles_preventing_being_collapsed_through
                 && final_size.height == 0.0
-                && measured_size.height == 0.0,
+                && measured_size.height == 0.0
+                // diff-anything: words on a line keep margins apart, also where the line has no height.
+                && wordless,
             oof_candidates,
             oof_positioning_area: Some(OofPositioningArea {
                 size: final_size - oof_position_inset.sum_axes(),

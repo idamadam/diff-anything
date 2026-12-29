@@ -1111,6 +1111,14 @@ pub fn typeface(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     Some((font.ascent.round() as f64, font.descent.round() as f64))
 }
 
+/// How high a line of an element's first words is where the page does not say.
+pub fn natural(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+    let (root, wanted) = first_words(doc, id)?;
+    let text = root.element_data()?.inline_layout_data.as_ref()?;
+    let font = text.layout.lines().flat_map(|line| line.runs()).find(|run| run.text_range().start < wanted.end && run.text_range().end > wanted.start).map(|run| *run.font_metrics())?;
+    Some((font.ascent.round() + font.descent.round() + font.leading.round()) as f64 / DENSITY as f64)
+}
+
 /// The same for an element with no words in it, from the font it would use.
 pub fn face(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     let field = doc.get_node(id)?.element_data()?.text_input_data()?;
@@ -1134,22 +1142,36 @@ pub fn wide(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     Some((average.max(average.round()), ((bounds.x_max - bounds.x_min) as f64).round()))
 }
 
+/// How far above its foot the words in a text field of one line stand.
+pub fn field_line(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+    let field = doc.get_node(id)?;
+    if field.element_data()?.text_input_data()?.is_multiline { return None }
+    let (over, under) = face(doc, id)?;
+    let px = |name: String| value_of(doc, id, &name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+    let edge = |which: &str| px(format!("padding-{which}")) + px(format!("border-{which}-width"));
+    let (inside, scale) = (field.unrounded_layout().size.height as f64 - edge("top") - edge("bottom"), DENSITY as f64);
+    // Set in the middle of the box, whether or not there is anything in it.
+    Some(edge("bottom") + (((inside * scale - over - under) / 2.0).ceil() + under) / scale)
+}
+
 /// How far down the page the last line of words in an element stands, or the first.
 pub fn stands_on(doc: &BaseDocument, id: NodeId, last: bool) -> Option<f64> {
     fn roots(doc: &BaseDocument, id: NodeId, out: &mut Vec<NodeId>) {
         let Some(node) = doc.get_node(id) else { return };
+        if node.element_data().is_some_and(|e| e.text_input_data().is_some_and(|t| !t.is_multiline)) { out.push(id); return; }
         if node.element_data().and_then(|e| e.inline_layout_data.as_ref()).is_some_and(|t| !t.text.is_empty()) {
             out.push(id);
             return;
         }
         let made = node.layout_children.borrow();
         for child in made.as_ref().map(|all| all.to_vec()).unwrap_or_default() {
-            roots(doc, child, out);
+            if !matches!(value_of(doc, child, "position").as_str(), "absolute" | "fixed") && value_of(doc, child, "float") == "none" { roots(doc, child, out); }
         }
     }
     let mut all = vec![];
     roots(doc, id, &mut all);
     let root = doc.get_node(*if last { all.last() } else { all.first() }?)?;
+    if root.element_data()?.text_input_data().is_some() { let at = rect_of(doc, root.id)?; return Some(at.y + at.height - field_line(doc, root.id)?); }
     let (_, top, scale) = text_origin(doc, root)?;
     let text = root.element_data()?.inline_layout_data.as_ref()?;
     let line = if last { text.layout.lines().last() } else { text.layout.lines().next() }?;
@@ -1303,8 +1325,8 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
 }
 
 /// Whether there is nothing in an element that flows but white space and others like it.
-fn empty(doc: &BaseDocument, id: NodeId) -> bool {
-    doc.get_node(id).is_some_and(|n| if n.is_element() { n.is_non_atomic_inline() && n.before().is_none() && n.after().is_none() && &*n.element_data().map_or("", |e| &e.name.local) != "br" && n.children.iter().all(|c| empty(doc, *c)) } else { !n.is_text_node() || text_of(doc, id).trim().is_empty() })
+pub fn empty(doc: &BaseDocument, id: NodeId) -> bool {
+    doc.get_node(id).is_some_and(|n| if n.is_element() { n.is_non_atomic_inline() && n.before().is_none() && n.after().is_none() && &*n.element_data().map_or("", |e| &e.name.local) != "br" && n.children.iter().all(|c| empty(doc, *c)) } else { !n.is_text_node() || text_of(doc, id).chars().all(|c| c.is_ascii_whitespace()) })
 }
 
 /// Where an element with nothing in it stands among the words, or the end of a line: a box as tall as its typeface.
@@ -1356,6 +1378,8 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     }
     let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
     let (up, down) = (px("padding-top") + px("border-top-width"), px("padding-bottom") + px("border-bottom-width"));
+    // Where all its words are in others, such as a <small>, it is as tall as its own typeface and not theirs.
+    let lent = !doc.get_node(id)?.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node()) && !empty(doc, *c));
     // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
     let origin = text_origin(doc, first).zip(style);
     let bare = whole.iter().filter(|r| r.width > 0.0 && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
@@ -1378,7 +1402,14 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
             (mine && text.text.get(range.start..range.end) == Some(" ") && text.offset_map.is_collapsible_space(range.start, ' ')).then_some(last.advance() as f64 / scale)
         }).unwrap_or(0.0);
         let (x0, x1) = line.map_or((w.x0, w.x1), |r| (w.x0.min(r.x), w.x1.max(r.x + r.width - spare)));
-        Rect::new(x0, w.y0 - up, x1, w.y1 + down)
+        let own = origin.filter(|_| lent).and_then(|((_, top, scale), style)| {
+            let mid = (w.y0 + w.y1) / 2.0;
+            let line = text.layout.lines().find(|l| top + l.metrics().block_min_coord as f64 / scale <= mid && top + l.metrics().block_max_coord as f64 / scale > mid)?;
+            let (at, over, under) = line.span_box(style)?;
+            Some((top + (at - over.round()) as f64 / scale, top + (at + under.round()) as f64 / scale))
+        });
+        let (y0, y1) = own.unwrap_or((w.y0, w.y1));
+        Rect::new(x0, y0 - up, x1, y1 + down)
     }).chain(bare).collect())
 }
 

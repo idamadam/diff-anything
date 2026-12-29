@@ -319,6 +319,7 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
             share(doc, node, &mut out);
         }
         tabled(doc, node, &mut out);
+        marked(doc, node, &mut out);
         clamp(doc, node, &mut out);
     }
     let mut counts = HashMap::new();
@@ -331,11 +332,34 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
     out
 }
 
+/// The mark of a list item stands on a line, also where there is nothing else on it.
+fn marked(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let id = node.id;
+    if look(doc, id, "display") != "list-item" || look(doc, id, "list-style-position") != "outside" || (look(doc, id, "list-style-type") == "none" && look(doc, id, "list-style-image") == "none") { return }
+    if node.before().is_some() || node.after().is_some() { return }
+    let l = node.unrounded_layout();
+    if l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom > 0.01 { return }
+    if node.children.iter().all(|c| crate::dom::empty(doc, *c)) { return add(out, id, Fix { before: "content:\"\u{200b}\";".into(), ..Default::default() }) }
+    let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().unwrap_or(px(doc, id, "font-size") * 1.15);
+    let mut fix = Fix { own: format!("min-height:{}px;", line + if look(doc, id, "box-sizing") == "border-box" { (l.size.height) as f64 } else { 0.0 }), ..Default::default() };
+    keep(doc, id, &mut fix, &["min-height"]);
+    add(out, id, fix);
+}
+
 /// What is shown as a table and has no rows or cells in it, but words or boxes: they are in one cell that nobody wrote.
 fn tabled(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let shown = look(doc, node.id, "display");
     if !matches!(shown.as_str(), "table" | "inline-table") || tag(node) == "table" || node.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_element()) && look(doc, *c, "display").starts_with("table")) { return }
     if node.children.iter().all(|c| doc.get_node(*c).is_none_or(|n| !n.is_element() && crate::dom::text_of(doc, *c).trim().is_empty())) { return }
+    // Words with a line on both sides, which share what is left: that fills the width.
+    let sides = [node.before(), node.after()].map(|side| side.filter(|s| look(doc, *s, "display") == "table-cell" && said(doc, *s, "width").1.is_some()));
+    if shown == "table" && let [Some(_), Some(_)] = sides && node.children.iter().filter(|c| doc.get_node(**c).is_some_and(|n| n.is_element()) || !crate::dom::text_of(doc, **c).trim().is_empty()).count() == 1 {
+        let side = "display:block;width:auto;flex:1 1 0px;";
+        let mut fix = Fix { own: "display:flex;".into(), before: side.into(), after: side.into(), ..Default::default() };
+        keep(doc, node.id, &mut fix, &["display"]);
+        add(out, node.id, fix);
+        return;
+    }
     let mut fix = Fix { own: if shown == "table" { "display:flow-root;".into() } else { "display:inline-block;".into() }, ..Default::default() };
     keep(doc, node.id, &mut fix, &["display"]);
     if shown == "table" && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) == "Auto") { fix.own.push_str("width:fit-content;"); }
@@ -556,7 +580,8 @@ fn sit(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<Nod
         line.map_or(0.0, |line| at.y + own.size.height as f64 - line)
     };
     let shift = node.parent.map_or(0.0, |up| moved(doc, up, metrics)) - if foot { 0.0 } else { moved(doc, id, metrics) };
-    let below = below + px(doc, id, "margin-bottom") - shift / SCALE;
+    // Its foot is that of its margin.
+    let below = below + if foot { 0.0 } else { px(doc, id, "margin-bottom") } - shift / SCALE;
     let fix = out.entry(id).or_default();
     keep(doc, id, fix, &["vertical-align", "contain"]);
     fix.own.push_str(&format!("contain:layout;vertical-align:{}px;", plain((raised - below) * SCALE)));
