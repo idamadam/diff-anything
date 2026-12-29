@@ -1928,7 +1928,7 @@ function describeElement(recorded, id) {
     ...(text ? {} : (() => {
       const parent = recorded.records.find((item) => item.id === entry.parentId);
       const around = parent ? parent.identity.subtreeText : "";
-      return around ? { within: around.length > 60 ? around.slice(0, 59) + "…" : around } : {};
+      return around ? { within: around.length > 60 ? around.slice(0, 59).replace(/[\ud800-\udbff]$/, "") + "…" : around } : {};
     })()),
   };
 }
@@ -2686,7 +2686,7 @@ function notes(result, written, options = {}) {
       if (note.quote || note.count || !note.title || !(moved || mechanical.some((other) => other !== note && other.title === note.title && other.kind === note.kind))) continue;
       const described = byNumber.get(note.changes[0]).after || byNumber.get(note.changes[0]).before;
       const words = (described.text || described.within || "").split(" ").slice(0, 3).join(" ");
-      if (words) note.quote = words.length > 24 ? words.slice(0, 23) + "…" : words + (words.length < (described.text || "").length ? "…" : "");
+      if (words) note.quote = words.length > 24 ? words.slice(0, 23).replace(/[\ud800-\udbff]$/, "") + "…" : words + (words.length < (described.text || "").length ? "…" : "");
     }
     out.push(...mechanical);
   }
@@ -2699,7 +2699,7 @@ function notes(result, written, options = {}) {
 function copyRow(change) {
   const detail = (change.details || []).find((item) => item.property === "Text");
   if (!detail) return null;
-  const short = (value, limit) => value.length > limit ? value.slice(0, limit - 1).trimEnd() + "…" : value;
+  const short = (value, limit) => value.length > limit ? value.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, "").trimEnd() + "…" : value;
   const whole = [change.before && change.before.ownText ? change.before.text : "", change.after && change.after.ownText ? change.after.text : ""];
   if (whole[0] && whole[1] && whole[0].length <= 44 && whole[1].length <= 44) return { property: "Copy", before: whole[0], after: whole[1], text: true };
   if (change.words && change.words.rewritten) return { property: "Copy rewritten" };

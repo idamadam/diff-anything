@@ -12,6 +12,9 @@
 # ships with macOS. DIFF_ANYTHING_ENGINE=webkit uses WebKit even where Chrome
 # is. Only Chrome and WebKit are tried on a real machine; Edge and Brave take
 # the same commands. Needs only a shell.
+#
+# DIFF_ANYTHING_SAID=<folder> is for list.sh and annotate.sh: what a page of theirs has to say goes there, with a
+# picture at half the size, and the changes are not printed.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -71,6 +74,9 @@ url="file://$(printf '%s' "$out" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F
 work=$(mktemp -d "${TMPDIR:-/tmp}/diff-anything.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
+small=""
+[ -z "${DIFF_ANYTHING_SAID-}" ] || small="$DIFF_ANYTHING_SAID/small.png"
+
 # Either way the page is read first: its state, its size, any note it could
 # not place, and its result. The picture is taken only if all is well.
 engine=webkit
@@ -84,17 +90,24 @@ if [ -n "$chrome" ]; then
   state=$(attribute data-diff-anything)
   size=$(attribute data-diff-anything-page)
   missing=$(attribute data-diff-anything-missing)
-  awk '
-    !on && index($0, "<script type=\"application/json\" id=\"diff-anything-result\">") { on = 1; sub(/.*id="diff-anything-result">/, "") }
+  slot() { awk -v tag="id=\"diff-anything-$1\">" '
+    !on && /^<script type=/ && (at = index($0, tag)) { on = 1; $0 = substr($0, at + length(tag)) }
     on { if (index($0, "</script>")) { sub(/<\/script>.*/, ""); print; exit } print }
-  ' "$work/dom" | sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g' > "$work/result"
+  ' "$work/dom"; }
+  slot result | sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g' > "$work/result"
+  if [ -n "${DIFF_ANYTHING_SAID-}" ]; then slot said > "$work/result.said"; slot state > "$work/result.state"; fi
 else
-  osascript -l JavaScript "$here/webkit.js" "$url" "$width" "$work/result" "$png" > "$work/state" 2> "$work/error" \
+  osascript -l JavaScript "$here/webkit.js" "$url" "$width" "$work/result" "$png" ${small:+"$small"} > "$work/state" 2> "$work/error" \
     || fail "macOS could not open the page without a window (this needs a logged-in desktop session): $(head -n 3 "$work/error")"
   read -r state size missing < "$work/state" || true
 fi
+if [ -n "${DIFF_ANYTHING_SAID-}" ]; then
+  sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g' "$work/result.said" 2>/dev/null > "$DIFF_ANYTHING_SAID/said" || true
+  cp "$work/result.state" "$DIFF_ANYTHING_SAID/state" 2>/dev/null || true
+fi
 case "$state" in
   ready) ;;
+  unheard) fail "$(cat "$DIFF_ANYTHING_SAID/said")";;
   failed) fail "The page could not compare: $(cat "$work/result")";;
   empty) fail "The page's two slots are still empty: put the before and the after HTML in them first.";;
   *) fail "The page did not finish comparing.";;
@@ -107,7 +120,13 @@ esac
 if [ -n "$png" ]; then
   if [ -n "$chrome" ]; then headless "--window-size=${size%x*},${size#*x}" "--screenshot=$png" "$url" >/dev/null || true; fi
   [ -f "$png" ] || fail "The picture could not be saved to $png."
+  # A model pays for a picture by its dots. This one has a quarter of them, and is the same picture.
+  if [ -n "$small" ] && [ -n "$chrome" ]; then
+    cp "$png" "$work/whole.png"; printf '<!doctype html><body style="margin:0"><img src="whole.png" style="display:block;width:%spx;height:%spx">' "${size%x*}" "${size#*x}" > "$work/small.html"
+    headless --force-device-scale-factor=1 "--window-size=${size%x*},${size#*x}" "--screenshot=$small" "file://$work/small.html" >/dev/null || true
+  fi
 fi
+[ -z "${DIFF_ANYTHING_SAID-}" ] || exit 0
 
 # The result as the page wrote it, with where the page and the picture went.
 path() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }

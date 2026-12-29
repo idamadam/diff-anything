@@ -24,6 +24,7 @@ Chrome.
 | `probe.js` | Reads a finished picture: each annotation, where its line goes, which words are marked. It decides nothing. |
 | `run.py` | Draws every example with the skill, reads it with the probe, and judges each principle. |
 | `page.py` | Checks the parts one at a time on small pages with known answers: marks, callouts and their lines, values, close-ups, crops, what a change broke, what is left unsaid, mistakes. Draws every page in `cases/` too. |
+| `said.py` | Runs `list.sh` and `annotate.sh` as an agent would: the list line for line, what the short lines may look like, what ends up on the picture, and what is said when something is wrong. |
 | `by-eye.md` | Design decisions that no script checks. |
 
 ## Adding an example

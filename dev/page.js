@@ -10,7 +10,7 @@
 /*DIFF-ANYTHING-PARTS*/
 /*DIFF-ANYTHING-EFFECTS*/
 /*DIFF-ANYTHING-DRESS*/
-  const settings = { margin: 268, gap: 20 };
+  const settings = { margin: 268, gap: 20 }, words = window.diffAnythingWords;
   // The pair a close-up is being made for: the shared parts read it from here.
   let board = null;
   const root = document.documentElement, SVG = "http://www.w3.org/2000/svg";
@@ -504,7 +504,7 @@
       const made = closeUp({ ...note, roomy: true, closeUp: always ? n : note.closeUp }, want && want.length ? new Map([[n, { ...board.byNumber.get(n), details: board.byNumber.get(n).details.filter((detail) => want.includes(tidy(detail.property))) }]]) : board.byNumber, board.frames, n, room); if (!made) { if (always) problems.push("No close-up could be made of " + (note.calm ? note.calm.where : "change " + n) + "."); return; } const text = element("div", "note-text"); text.append(...node.childNodes); if (beside) node.classList.add("with-window"); else made.node.style.marginTop = "8px"; node.append(text, made.node); await fillWindows([made], board.renderings); });
   };
   // One callout: how it reads, and what its line goes to.
-  const place = (node, view, column, about, note, extra = {}) => { const made = noteNode(note); node.append(made); callouts.push({ node, made, view, column, about, ...extra }); return made; };
+  const place = (node, view, column, about, note, extra = {}) => { const made = noteNode(note); if (words && words.checks.includes((note.calm && note.calm.where) || note.title)) made.dataset.check = "true"; node.append(made); callouts.push({ node, made, view, column, about, ...extra }); return made; };
   // Everything said about one thing. A value it shares with others is grouped in a note of theirs: here it is all together.
   const noteOn = (pair, change) => {
     const about = pair.result.notes.filter((note) => note.changes.includes(change.n)).sort((a, b) => a.changes.length - b.changes.length); if (about.length < 2) return about[0];
@@ -634,14 +634,17 @@
   for (const view of views) if (view.pair && view.pair.given) { const lost = callouts.filter((item) => item.view === view && item.start && !item.start.open).map((item) => view.pair.changes.find((change) => nodeOf(view.pair, change, view.side) === item.about)).filter(Boolean); if (lost.length && versions.get(view.pair.after).given.some((one) => one.marks)) { view.unreached = lost.map((change) => change.n); markPicture(view); } }
   // ---- the lines
   const svg = make("svg", { class: "page-lines", "aria-hidden": "true" }); document.body.append(svg); let missing = 0, unlined = 0;
-  const groups = new Map(); for (const item of callouts) { const key = item.column || item.node; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
+  const cutShort = [], groups = new Map(); for (const item of callouts) { const key = item.column || item.node; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(item); }
   for (const items of groups.values()) for (const item of items) {
     const head = (item.node.querySelector(".note-title, .note-say, .note-detail") || item.node).getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(item.node.querySelector(".note-title, .note-say, .note-detail") || item.node); const words = range.getBoundingClientRect(), shell = item.view.shell.getBoundingClientRect(), side = sideOf(head, shell);
     if (side === "on") { problems.push("The callout “" + item.node.textContent.trim().slice(0, 40) + "” lies over its view."); missing += 1; continue; }
     if (side === "under" || side === "over") item.x = Math.max(words.left + 4, Math.min(words.right - 4, (rectOf(item.view, item.about).left + rectOf(item.view, item.about).right) / 2));
     const start = item.start || startOf(item, side); if (!start) { missing += 1; problems.push("The callout “" + (item.node.querySelector(".note-title") || item.node).textContent.trim().slice(0, 40) + "” is about something outside what its view shows. Widen the view's `crop`, or put the callout on a view that shows it."); continue; }
     const through = (x1, y1, x2, y2) => callouts.some((other) => other !== item && [other.node, ...all(".window", other.node)].some((node) => { const box = node.getBoundingClientRect(); for (let step = 0; step <= 40; step += 1) { const [x, y] = [x1 + (x2 - x1) * step / 40, y1 + (y2 - y1) * step / 40]; if (x > box.left - 2 && x < box.right + 2 && y > box.top + 1 && y < box.bottom - 1) return true; } return false; }));
-    const put = (cx, cy, d) => svg.append(make("path", { d }), make("circle", { cx, cy, r: 2.5 }));
+    const put = (cx, cy, d) => {
+      const asks = item.node.querySelector("[data-check]") ? { "data-check": "true" } : {}, path = make("path", { d, ...asks }), dot = make("circle", { cx, cy, r: 2.5, ...asks }); svg.append(path, dot);
+      if (!start.open) cutShort.push({ dot, paths: [path], box: start.at, shown: shell, view: item.view, lanes: [-36, -27, -18, -9, 9, 18, 27, 36] });
+    };
     if (side === "right" || side === "left") {
       if (item.start && item.start.y !== undefined) { const want = head.top + levelOf(item.node); if (Math.abs(want - start.y) < 9 && want > start.at.top + 2 && want < start.at.bottom - 2) start.y = want; }
       const sign = side === "right" ? 1 : -1, edge = side === "right" ? shell.right : shell.left, near = side === "right" ? item.node.getBoundingClientRect().left : item.node.getBoundingClientRect().right, y = Math.round(start.y) + 0.5, level = Math.round(head.top + levelOf(item.node)) + 0.5;
@@ -658,6 +661,26 @@
   // ---- what a reader should know that the page does not say, and what is wrong with how it came out
   // What is worth a second look before this is sent: a fact in the words that changed, and words that got hard to read.
   const check = [...seenPairs.values()].filter((pair) => !pair.given).flatMap((pair) => secondLook(pair).map((one) => ({ before: pair.before, after: pair.after, ...one })));
+  // On two pictures that somebody wrote on, lines that stop at the edge go on where the dots leave a clear way.
+  if (words && words.written) for (const view of views) {
+    const short = cutShort.filter((one) => one.view === view), dots = short.length && dotsOf(view.of); if (!short.length) continue;
+    const shell = view.shell.getBoundingClientRect(), left = shell.left + view.shell.clientLeft - view.box.x * view.scale, top = shell.top + view.shell.clientTop - view.box.y * view.scale;
+    // How often the picture changes along a row or a column of its dots, up to each one: read once, and asked thousands of times.
+    const kept = new Map(), step = dots ? dots.step : 1, along = (flat, at) => {
+      const key = (flat ? "r" : "c") + at; let own = kept.get(key); if (own) return own;
+      const long = Math.max(2, Math.ceil((flat ? view.box.x + view.box.width : view.box.y + view.box.height) / step) + 2); own = new Int32Array(long); let last = null;
+      for (let n = 0; n < long; n += 1) { const dot = flat ? dots.at((n + 0.5) * step, (at + 0.5) * step) : dots.at((at + 0.5) * step, (n + 0.5) * step); own[n] = (n ? own[n - 1] : 0) + (last && Math.max(Math.abs(dot[0] - last[0]), Math.abs(dot[1] - last[1]), Math.abs(dot[2] - last[2])) > 26 ? 1 : 0); last = dot; }
+      kept.set(key, own); return own;
+    };
+    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], dots ? dots.at(2, 2) : null, (a, b) => {
+      if (!dots) return 0;
+      const flat = Math.abs(b[1] - a[1]) <= Math.abs(b[0] - a[0]), [x, y] = flat ? [0, 1] : [1, 0]; if (Math.abs(b[y] - a[y]) > 4) return 1000;
+      const [far, near] = [[left, top][x], [left, top][y]], cell = (value) => Math.max(0, Math.floor(value / view.scale / step)), [from, to] = [cell(Math.min(a[x], b[x]) - far), cell(Math.max(a[x], b[x]) - far)];
+      const count = (by) => { const own = along(flat, cell((a[y] + b[y]) / 2 - near + by * view.scale)); return own[Math.min(to, own.length - 1)] - own[Math.min(from, own.length - 1)]; };
+      // A little to either side of it too: a line between two lines of words touches neither, and still runs through them.
+      return Math.max(count(0), count(-4) - 1, count(4) - 1) * 9;
+    });
+  }
   const notShown = [], plainValue = (value) => String(value).replace(/([0-9])px\b/g, "$1");
   for (const pair of seenPairs.values()) for (const note of pair.result.notes) {
     const rows = note.rows.length ? note.rows.filter((row) => !note.changes.some((n) => told(pair, n, row.text ? "Text" : row.property))) : note.changes.some((n) => told(pair, n, true) || (note.reworded && told(pair, n, "Text"))) ? [] : [{ property: note.calm ? note.calm.lead : note.kind }];
@@ -718,9 +741,10 @@
     data.callouts = lines.map(({ called, ...line }) => line); for (const pair of data.comparisons) pair.changes = "Not listed here: compare.sh lists every one.";
   }
   const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(element("script"), { type: "application/json", id: "diff-anything-result" })); window.diffAnythingResult = data; out.textContent = JSON.stringify(data, null, 2).replace(/<\//g, "<\\/");
-  root.dataset.diffAnythingPage = page.width + "x" + page.height; root.dataset.diffAnything = "ready";
+  root.dataset.diffAnythingPage = page.width + "x" + page.height; if (words) words.finish(data); root.dataset.diffAnything = "ready";
   };
-  const go = () => start().catch((error) => {
+  // Made by list.sh, and what came in could not be read.
+  const go = () => (window.diffAnythingWords && diffAnythingWords.stopped) || start().catch((error) => {
     const out = document.getElementById("diff-anything-result") || document.body.appendChild(Object.assign(document.createElement("script"), { type: "application/json", id: "diff-anything-result" })); out.textContent = JSON.stringify({ error: error.message });
     const say = document.createElement("p"); say.id = "diff-anything-error"; say.textContent = error.message; document.body.prepend(say); document.documentElement.dataset.diffAnything = "failed"; if (!/^</.test(error.message)) console.error(error);
   });

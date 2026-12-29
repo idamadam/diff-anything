@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a Unix shell. Pictures and data also need Chrome, Chromium, Edge or Brave, or macOS. No packages to install and no network access.
 metadata:
   author: idamadam
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # Diff anything
@@ -16,173 +16,60 @@ The skill finds every difference, measures it, and draws the marks, lines and
 close-ups on the thing itself. You decide what matters to the person who gets it,
 name it, and lay it out.
 
-## First: what is this difference about?
+Every picture takes two steps. Run the scripts by their full path.
 
-Get the facts (next section). Then, before you lay anything out, answer three
-things for yourself:
-
-1. **Who will look at it, and what will they do next?** Approve it, pick one,
-   find a button, sign, fix it, smile.
-2. **What is the one thing they should see?** Often it is what the changes have in
-   common, or the one that costs them something, or the one nobody meant. Not
-   the first on the list, and seldom the largest.
-3. **What shows it best?** Nearly always both of them whole, the old beside the new,
-   with a callout at each change. A close-up is for what is too small to see there.
-
-Then give the one thing the most room, and make the rest smaller, group it or
-leave it out. A page that marks everything equally makes them do this work
-themselves. Colour is for what they have to act on: a change that asks nothing of
-them does not need a mark.
-
-Say it from where they stand. Someone who lost a button looks for its old name.
-Someone who wrote a brief wants what they asked for apart from what they did not.
-Someone who pays wants the amount in a year. Someone who builds it wants both sides
-next to each other and every exact value, colour codes too: `compare.sh` below is
-usually right for them.
-
-**The layout is yours. The marks, the lines and the measurements come from the
-skill,** so that every one of them is in the right place and true. Show the thing
-itself, not a redrawing of it. Where the tags cannot show something, add your own
-drawing to the page beside them, with numbers from the data, and say in your
-message which numbers you worked out yourself.
-
-## Get the facts
+## 1. List what changed
 
 ```bash
-sh scripts/compare.sh before.html after.html --width 400 --png compare.png
+sh scripts/list.sh before.html after.html --width 1200 --png diff.png
 ```
 
-It opens both in a browser and prints every difference as JSON, with exact values
-before and after: words, colours, type, spacing, size, position, state, things
-added and removed. It also saves a picture of both sides with the changes marked
-and named, which is often all a pull request needs. `--width` is about the piece's
-own width. `references/compare.md` has the options, and how to name changes and
-add notes to that picture.
+It draws both versions whole, the old beside the new, and prints every difference as
+a line with a letter: `a`, `b`, `c`. **Read the lines with `!` first:** a number or a "not"
+that changed, words too faint to read, a label that wraps now. Lines with `=` are worked
+out for you.
 
-- **Read `check` first.** It lists what is most often missed: a number, a time or
-  a "not" that changed inside a sentence, and words that became too faint to read.
-- **Then `broke`:** what the change did to the things around it, such as a label that
-  wraps now or a button that dropped to the next line. It is on the picture too.
-- **`charts`** has every bar chart and line chart it could read: its name, the height
-  of each bar or point on both sides, and what that comes to. It says how the
-  drawing changed. What the bars stand for is yours to add.
-- `consequence: true` means it only moved because of something else.
-- **Give it things as they are.** Files a page links to are put in for you. For
-  plain text, a message or a table, write both sides as HTML the same way, with
-  every word kept. It matches things by their words and place, so anything built
-  differently on one side comes out as a change.
-- **Check your own edit** the same way: is the list what you meant, and nothing else?
+- **`--width` is how wide the thing is made to be:** about 1200 for a laptop page, 390
+  for a phone, a card or a part at its own width.
+- **It takes two HTML files or two screenshots** (`--scale 2` for a phone's or a Mac's).
+  Use the HTML when you have it: it gives exact values. Files a page links to are put in.
+  For plain text, a message or a table, write both sides as HTML the same way.
+- **There is no need to open or diff the two files yourself.** The list has what is in them.
+- **To check your own edit,** stop here: is the list what you meant, and nothing else?
 
-## Show it
+## 2. Say what it means
 
-**Start from a page that is already marked,** then edit it:
+The list ends with the command. One line for each decision:
 
 ```bash
-sh scripts/start.sh before.html after.html --width 400 --out page.html --png page.png
+sh scripts/annotate.sh diff.png <<'END'
+# the whole change in one line, the most important thing first
+a c: short title | what is different for the person using it
+b?: short title | what looks like a mistake, as a question
+hide d
+END
 ```
 
-It takes two files, two folders or two screenshots, and writes both sides with a
-callout at each change. For one change that reaches many places, add `--broke` to see
-what it did to each.
+- **Say what they should see first in the `#` line.** Often it is what the changes have in
+  common, or the one that costs them something, or the one nobody meant.
+- **Speak from where they stand.** Someone who lost a button looks for its old name.
+  Someone who pays wants to know what it costs them.
+- **`?` asks about what looks like a mistake.** You know what changed, seldom why.
+- The values are drawn for you. A letter you skip keeps its own.
+- It checks the result and says what is worth fixing. Send only the lines that change.
 
-- **Say what each change means.** Paste its line from `callouts` in the data and give
-  it your own words. Then take out what they do not need.
-- **Keep the old one beside the new,** and put what is gone on the old one.
-- **When one of them is right,** give the wrong one first, so arrows point to the fix.
+Look at the small picture it names, once, before you send it. Tell the person you are
+working with what you left off.
 
-Draw it again after every edit:
+## When that is not enough
 
-```bash
-sh scripts/page.sh page.html --png page.png
-```
-
-| Tag | What it is |
+| You need | Read |
 | --- | --- |
-| `<diff-version>` | The thing at one moment. As many as you like. |
-| `<diff-view>` | Shows a version, whole or cropped, with its changed words marked. `marks="together"` shows old and new on one copy. |
-| `<diff-callout>` | Your words, joined to a place by a line. `show="Radius"` adds a measured value, `show="all"` every one. |
-| `<diff-callouts>` | A column of them. By itself it lists everything measured on a view. |
-| `<diff-closeup>` | One thing before and after, enlarged, anywhere on the page. |
-| `<diff-value>` | One measured change inside a sentence or a table: 12 → 17. |
-
-When only words changed and it is read on a phone, old and new can go on one copy,
-with **what each change means in a callout at its place**:
-
-```html
-<diff-version id="was" src="before.html" width="380"></diff-version>
-<diff-version id="now" src="after.html" width="380"></diff-version>
-<body style="width:560px; font:16px/1.4 system-ui">
-<main style="display:flex; gap:44px">
-  <diff-view of="now" id="plan" marks="together" width="290"></diff-view>
-  <diff-callouts on="plan" show="written" style="flex:1">
-    <diff-callout about=".price" name="You pay less">From your first bill in March.</diff-callout>
-  </diff-callouts>
-</main>
-```
-
-- **Something wide,** a plan or a full screen: the callouts go over and under it.
-- **Several screens:** the same for each, the old one beside the new, and the
-  callout on the new.
-- **Too small to read whole:** `crop=".summary"` to the part that matters. It keeps
-  its callouts.
-
-`cases/` has whole pages for other jobs, to look at or start from:
-
-| File | For |
-| --- | --- |
-| `tell-someone.html` | Showing somebody what changed, as above |
-| `directions.html` | Choosing between designs, lined up on the same things |
-| `rollout.html` | A change to a shared component: what it broke in every place |
-| `written-note.html` | Explaining a change in prose |
-| `one-picture.html` | The new version only, large, with every change on it |
-| `before-and-after.html` | What `compare.sh` makes, to change it |
-| `pictures.html` | Two pictures of anything |
-
-`references/page.md` has every setting.
-
-### What makes one easy to read
-
-- **Put the note at its place,** with a callout: a line from your words to the
-  spot. A heading or a sentence over a picture leaves them to hunt for what it
-  means, and a number has to be looked up elsewhere.
-- **Say each thing once,** in the place that shows it best. The words are already
-  marked, so a callout says what they do not: it costs more, it gets cut off,
-  nobody asked for it.
-- **Keep it in one piece.** Cut into strips, they lose where things are and what is
-  next to what. Crop only when the words come out too small to read. A picture for
-  a phone is about 560 wide with type of 16 or more.
-- **Line up what is being compared.** Three designs are compared at the same spot
-  in each, not one after the other.
-- **Group what is one decision,** and leave out what only follows from it.
-- **Take the colours and type from the thing itself,** so it feels like theirs.
-  `marks="pen"` writes changes on by hand, for something personal or printed.
-- **Never type a number the page can measure.** Use `<diff-value>` or `show`, with
-  `codes` where they need a colour's hex. One you worked out yourself goes in as
-  `<diff-value from="7.1" to="4.6">Contrast</diff-value>`.
-
-## Two pictures
-
-Give `start.sh` the pictures (`--scale 2` for a phone's or a Mac's). It writes what it
-found to `changes.json`. It sees dots, not things, so name each change there, join what
-is one change, drop the rest, and draw the page again.
-
-For a 3D part, a map or a recording, measure with a script of your own and write
-the file from it. `references/pictures.md` has the format. Do not read numbers off
-a picture by eye.
-
-When you have the HTML, use it: it gives exact values and sharp close-ups.
-
-## Before you send it
-
-1. **Look at the picture as the person who gets it,** at the size they will see it.
-   What do you see first? If it is not the one thing, make that larger, move it up,
-   or take away what is next to it, and look again. A first draft usually treats
-   everything alike.
-2. **Read `problems`, `crowded` and `notShown`** in the data. Fix the first two.
-   Tell the person you are working with what you left out, when it matters or
-   nobody meant it.
-3. **Put each question where its answer is.** Ask the person who made the change in
-   your message, not on a picture they may be about to show somebody else.
+| To choose between designs, show a shared component in every place it is used, write a page or a report round it, or make a picture for a phone message | `references/layout.md`: tags for a page of your own |
+| Exact data as JSON, or changes that one element at a time cannot tell | `scripts/compare.sh`, `references/compare.md`, `data.md` |
+| To draw changes you measured yourself in a 3D part, a map, a recording | `references/pictures.md` |
+| The look of a project on every picture | `references/theme.md`. Ask before adding a `diff-theme.json` |
+| To know what a mark means, or why something came out wrong | `references/picture.md`, `limits.md` |
 
 ## Good to know
 
@@ -191,12 +78,4 @@ When you have the HTML, use it: it gives exact values and sharp close-ups.
   one, `references/by-hand.md` has the same steps done by hand.
 - It sees what is on screen: one state at a time, nothing hidden, and a
   `<canvas>` or unlabelled drawing only as "redrawn". Both sides the same width.
-- A project with its own look can have a `diff-theme.json` that every
-  `compare.sh` picture uses. Ask before adding one. `references/theme.md`.
 - For source code, a text diff is the better tool.
-
-| Read | When |
-| --- | --- |
-| `references/data.md`, `engine.md` | You need more from the JSON, or to call the engine from code |
-| `references/picture.md` | Somebody asks what a mark on the picture means |
-| `references/limits.md` | Something came out wrong, or it is a large or unusual page |

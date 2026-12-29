@@ -80,7 +80,7 @@ if awk -v self="$here/inline.sh" -v folder="$folder" '
       else if (tolower(found) ~ /^<link/) {
         if (tolower(value(found, "rel")) !~ /(^| )stylesheet( |$)/ || value(found, "href") == "") { printf "%s", found; continue }
         media = value(found, "media"); link = value(found, "href"); if (link ~ /^([a-zA-Z]+:|\/\/)/) { printf "%s", found; continue }
-        printf "<style%s>", media == "" ? "" : " media=\"" media "\""; put("css", link, "", ""); printf "</style>"
+        printf "<style%s>", (media == "" ? "" : " media=\"" media "\""); put("css", link, "", ""); printf "</style>"
       }
       else {
         link = value(found, "src"); at = link == "" ? 0 : index(found, link); if (!at) { printf "%s", found; continue }
