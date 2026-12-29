@@ -659,8 +659,10 @@ impl LayoutPassState<'_> {
                 // and a min-content or max-content constraint. So if we want to compute both widths in one pass then
                 // we need to store both a min-content and max-content size on each box.
                 let content_sizes = inline_layout.layout.calculate_content_widths();
-                let min_content_width = content_sizes.min / scale;
-                let max_content_width = content_sizes.max / scale;
+                // diff-anything: a browser takes words for whole 64ths of a device pixel wide, rounded up.
+                let whole = |wide: f32| (wide * 64.0 - 0.02).ceil() / 64.0;
+                let min_content_width = whole(content_sizes.min) / scale;
+                let max_content_width = whole(content_sizes.max) / scale;
 
                 #[cfg(feature = "floats")]
                 let float_width = match available_space.width {

@@ -2437,6 +2437,9 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
 
         for child in line.items.iter_mut() {
             let free_space = line_cross_size - child.outer_target_size.cross(constants.dir);
+            // diff-anything: a margin never gets less than nothing, so what is too big sticks out at the end only.
+            let auto = child.margin_is_auto.cross_start(constants.dir) || child.margin_is_auto.cross_end(constants.dir);
+            let free_space = if auto { f32_max(free_space, 0.0) } else { free_space };
 
             if child.margin_is_auto.cross_start(constants.dir) && child.margin_is_auto.cross_end(constants.dir) {
                 if constants.is_row {
