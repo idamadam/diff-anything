@@ -175,6 +175,7 @@ impl Page {
         own.context.with(|c| -> Result<(), String> {
             let offered = offer(&c, &own.pages).map_err(|e| e.to_string())?;
             c.globals().set("$", offered).map_err(|e| e.to_string())?;
+            crate::reader::offer(&c).map_err(|e| e.to_string())?;
             c.eval::<(), _>(include_str!("dom.js")).catch(&c).map_err(|e| failed(&c, "dom", e))?;
             let scripts: Vec<String> = c.eval("$scripts()").catch(&c).map_err(|e| failed(&c, "scripts", e))?;
             for script in scripts {

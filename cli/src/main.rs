@@ -2,6 +2,7 @@ mod dom;
 mod inline;
 mod pages;
 mod picture;
+mod reader;
 mod script;
 mod shot;
 
