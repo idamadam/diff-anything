@@ -1128,7 +1128,14 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
             }
         }
         if let Some(r) = found {
-            out.push(Rect::new(x + r.x0 / scale, y + r.y0 / scale, x + r.x1 / scale, y + r.y1 / scale));
+            let mut own = Rect::new(x + r.x0 / scale, y + r.y0 / scale, x + r.x1 / scale, y + r.y1 / scale);
+            // A line that does not start at the edge is moved there by its width in whole 64ths of a dot, rounded up.
+            if metrics.offset > 0.0 && (r.x0 - metrics.offset as f64).abs() < 0.01 && text.text.get(line.text_range()).is_some_and(|own| { let from = line.text_range().start; own.trim_end().char_indices().all(|(at, _)| wanted(from + at..from + at + 1)) }) {
+                let wide = (own.width() * 64.0 - 0.01).ceil() / 64.0;
+                own.x0 = (own.x0 * 64.0 + 0.01).floor() / 64.0;
+                own.x1 = own.x0 + wide;
+            }
+            out.push(own);
         }
     }
     out
