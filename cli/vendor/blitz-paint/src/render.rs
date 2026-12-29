@@ -170,7 +170,15 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 .map_or(&GenericColor::TRANSPARENT_BLACK, |s| {
                     s.get_background_color()
                 });
-            if *color == GenericColor::TRANSPARENT_BLACK {
+            // diff-anything: a picture on the root element keeps the body's own ground where the body is.
+            let bare = styles.as_ref().is_none_or(|s| {
+                s.get_background()
+                    .background_image
+                    .0
+                    .iter()
+                    .all(|i| matches!(i, style::values::generics::image::GenericImage::None))
+            });
+            if *color == GenericColor::TRANSPARENT_BLACK && bare {
                 root.children.iter().find_map(|id| {
                     dom.get_node(*id)
                         .filter(|node| node.data.is_element_with_tag_name(&local_name!("body")))
@@ -435,6 +443,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                         scale: self.scale,
                         brush_override: Some(Color::BLACK),
                         hint: self.visual_zoom == 1.0,
+                    rises: true,
                     },
                     node.id,
                     &mut self.draw_text_context.borrow_mut(),
@@ -1097,6 +1106,7 @@ impl ElementCx<'_, '_> {
                     scale: self.scale,
                     brush_override: None,
                     hint: self.visual_zoom == 1.0,
+                    rises: !matches!(self.element.name.local.as_ref(), "rt" | "rp"),
                 },
                 self.node.id,
                 &mut draw_text_context,
@@ -1238,6 +1248,7 @@ impl ElementCx<'_, '_> {
                     scale: self.scale,
                     brush_override: None,
                     hint: self.visual_zoom == 1.0,
+                    rises: false,
                 },
                 self.node.id,
                 &mut draw_text_context,
@@ -1298,6 +1309,7 @@ impl ElementCx<'_, '_> {
                     scale: self.scale,
                     brush_override: None,
                     hint: self.visual_zoom == 1.0,
+                    rises: self.element.inline_layout_data.is_some(),
                 },
                 self.node.id,
                 &mut draw_text_context,

@@ -162,7 +162,14 @@ fn table_wm(doc: &BaseDocument, table_root_node_id: NodeId) -> WritingMode {
 
 /// Convert a table part's style into the table's writing mode
 fn table_taffy_style(style: &ComputedValues, table_wm: WritingMode) -> taffy::Style<Atom> {
-    stylo_taffy::to_taffy_style_in(style, table_wm)
+    let mut style = stylo_taffy::to_taffy_style_in(style, table_wm);
+    // diff-anything: a table is laid out as a grid here, but it is none, so how a grid is told to place
+    // what it holds says nothing to it, nor to its cells.
+    style.align_items = Default::default();
+    style.justify_items = Default::default();
+    style.align_self = None;
+    style.justify_self = None;
+    style
 }
 
 fn side_width(width: app_units::Au, style: BorderStyle) -> f32 {
@@ -228,6 +235,8 @@ pub(crate) fn build_table_context(
 
     let mut style = table_taffy_style(&stylo_styles, wm);
     style.item_is_table = true;
+    style.align_content = Default::default();
+    style.justify_content = Default::default();
     // Use `dense` row-flow so that each cell scans the row from its
     // leftmost column for the first free track. Without `dense`,
     // `place_definite_secondary_axis_item` keeps a per-item secondary
@@ -358,7 +367,20 @@ pub(crate) fn build_table_context(
     // Excess table height is distributed to unconstrained rows (via the stretching of
     // `auto` tracks) if there are any, and to all rows otherwise. So constrained rows
     // use a `max-content` (rather than `auto`) maximum when there are unconstrained rows.
-    let has_unconstrained_rows = rows.iter().any(|row| !row.is_constrained);
+    // diff-anything: those at the head and the foot of the table get none while there are others.
+    let outer = |row: &TableRow| {
+        row.group
+            .and_then(|id| doc.nodes[id].display_style())
+            .is_some_and(|d| {
+                matches!(
+                    d.inside(),
+                    DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup
+                )
+            })
+    };
+    let all_outer = rows.iter().all(outer);
+    let takes = |row: &TableRow| all_outer || !outer(row);
+    let has_unconstrained_rows = rows.iter().any(|row| takes(row) && !row.is_constrained);
     style.grid_template_rows = rows
         .iter()
         .map(|row| {
@@ -366,7 +388,7 @@ pub(crate) fn build_table_context(
                 Some(height) => style_helpers::length(height),
                 None => style_helpers::auto(),
             };
-            let max = if row.is_constrained && has_unconstrained_rows {
+            let max = if !takes(row) || row.is_constrained && has_unconstrained_rows {
                 style_helpers::max_content()
             } else {
                 style_helpers::auto()

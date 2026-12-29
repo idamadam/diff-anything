@@ -239,6 +239,26 @@ fn letters(doc: &BaseDocument, id: NodeId, count: f64, line: bool) -> f64 {
     (one * count + if line { most - one } else { 0.0 } - 0.01).ceil() / DENSITY as f64
 }
 
+/// For a field for numbers, how many signs the longest it takes can have, where it says what the least and the most are.
+fn digits(node: &Node) -> Option<Option<f64>> {
+    if !attr(node, "type").is_some_and(|t| t.eq_ignore_ascii_case("number")) { return None }
+    let long = |own: &str| {
+        let own = own.trim();
+        let value = own.parse::<f64>().ok().filter(|v| v.is_finite())?;
+        // As it is, without the noughts that say nothing.
+        let own = format!("{}", value.abs());
+        let (whole, part) = own.split_once('.').unwrap_or((&own, ""));
+        Some((whole.len() + usize::from(value < 0.0), part.len()))
+    };
+    let step = attr(node, "step").unwrap_or("1");
+    if step.eq_ignore_ascii_case("any") { return Some(None) }
+    Some((|| {
+        let all = [long(attr(node, "min")?)?, long(attr(node, "max")?)?, long(step).unwrap_or((1, 0))];
+        let (whole, part) = (all.iter().map(|a| a.0).max()?, all.iter().map(|a| a.1).max()?);
+        Some((whole + part + usize::from(part > 0)) as f64)
+    })())
+}
+
 /// The room between the edge of a box and what is in it, where its width counts that in.
 fn edges(doc: &BaseDocument, id: NodeId, ways: [&str; 2]) -> f64 {
     if look(doc, id, "box-sizing") != "border-box" { return 0.0; }
@@ -311,7 +331,12 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
             "text" => {
                 // The engine takes a line without a height for 16 pixels.
                 if look(doc, id, "line-height") == "normal" && let Some(line) = crate::fit::line(doc, id) { keep(&mut fix, &["line-height"]); fix.own = format!("line-height:{line}px;"); }
-                let wide = letters(doc, id, number(node, "size").filter(|n| *n > 0.0).unwrap_or(20.0), true);
+                let wide = match digits(node) {
+                    // And the two arrows.
+                    Some(Some(count)) => letters(doc, id, count, true) + 15.0,
+                    Some(None) => letters(doc, id, 20.0, true),
+                    None => letters(doc, id, number(node, "size").filter(|n| *n > 0.0).unwrap_or(20.0), true),
+                };
                 alone(&mut fix, wide);
                 if !auto { out.insert(id, fix); continue; }
                 if snug {

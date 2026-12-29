@@ -1404,6 +1404,10 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
 
 #[cfg(feature = "grid")]
 impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
+    fn lays_out_table(&self) -> bool {
+        self.item_is_table
+    }
+
     type Repetition<'a>
         = &'a GridTemplateRepetition<S>
     where
@@ -1515,6 +1519,10 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
 
 #[cfg(feature = "grid")]
 impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
+    fn lays_out_table(&self) -> bool {
+        (*self).lays_out_table()
+    }
+
     type Repetition<'a>
         = T::Repetition<'a>
     where

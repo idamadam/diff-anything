@@ -227,6 +227,21 @@ JSON.stringify([...'abcdefghj'].map(n=>document.getElementById(n)).map(e=>{let r
 PAGE
 if [ "$("$program" probe boxes.html boxes.js 640)" = '["a0,70,30","b0,80,10","c0,36,20","d0,100,9","e0,13,33","f0,100,18","g0,100,20","h0,1200,20","j380,20,5",true]' ]; then ok; else no "boxes as in Chrome"; fi
 
+# A table that says how a grid places things, one taller than its rows, a switch with a knob, a number field, a link round
+# an icon, the empty picture of one dot, and a button that is an <input>.
+cat > more.html <<'PAGE'
+<!doctype html><style>body{margin:0;font:16px/24px sans-serif}table{border-spacing:0}td{padding:0}p{margin:0}</style>
+<table style="align-items:center"><tr><td>a<br>b<td id=a>c</table>
+<table style="height:180px"><thead><tr><td>a</thead><tr id=b><td>a<br>b<tr id=c><td>c</table>
+<p style="height:30px"><input type=checkbox class=s id=d><style>.s{appearance:none;width:40px;height:20px}.s::after{content:"";display:block;width:16px;height:16px}</style></p>
+<p style="font-size:16px;line-height:1.5"><a style="margin:0 4px;background:red"><i style="font-size:40px;vertical-align:middle">x</i> y</a></p><p id=e></p>
+<img id=f src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" width=9 height=7><input type=submit value=Send id=g><input type=number min=1 max=9 id=h><input type=number min=1 max=99 id=j>
+PAGE
+cat > more.js <<'PAGE'
+(()=>{let b=n=>document.getElementById(n).getBoundingClientRect();let g=document.getElementById('g');return JSON.stringify([b('a').height,b('b').height,b('c').height,b('d').width,b('d').height,Math.round(b('e').top),document.getElementById('f').naturalWidth,g.childNodes.length,g.textContent,b('j').width-b('h').width>5,b('h').width<60])})()
+PAGE
+if [ "$("$program" probe more.html more.js 640)" = '[48,104,52,40,20,318,1,0,"",true,true]' ]; then ok; else no "more boxes as in Chrome"; fi
+
 # Script that cuts words in the middle of an emoji leaves half a letter.
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
 if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi

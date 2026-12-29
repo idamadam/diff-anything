@@ -1,4 +1,5 @@
 use super::{ALMOST_OPAQUE, ElementCx, to_image_quality, to_peniko_image};
+use crate::blend::{StyloBlendMode, convert_blend_mode};
 use crate::color::{Color, ToColorColor};
 use crate::gradient::to_peniko_gradient;
 use anyrender::{AntiAliasing, NonUniformRoundedRect, PaintScene};
@@ -139,6 +140,19 @@ impl ElementCx<'_, '_> {
         let background_clip: BoxModelBox = last_clip.into();
         let background_clip_path = self.box_path(background_clip);
 
+        // diff-anything: layers that mix do so with what lies under them in this box, and not with the page.
+        let mixes = bg_styles
+            .background_blend_mode
+            .0
+            .iter()
+            .any(|mode| *mode != StyloBlendMode::Normal);
+        if mixes {
+            let all = self
+                .canvas_rects()
+                .map_or_else(|| self.frame.border_box, |(_, all)| all);
+            scene.push_layer(Fill::NonZero, Mix::Normal, ALMOST_OPAQUE, self.transform, &all, None, None);
+        }
+
         // Draw background color (if any)
         let mut text_run = last_clip == StyloBackgroundClip::Text;
         if text_run {
@@ -162,24 +176,38 @@ impl ElementCx<'_, '_> {
             if layer_paints_nothing(&layer) {
                 continue;
             }
-            let background_clip_path = self.box_path(layer.clip);
-
-            self.context.layer_manager.maybe_with_layer(
-                scene,
-                true,
-                peniko::BlendMode::default(),
-                1.0,
-                self.transform,
-                &background_clip_path,
-                None,
-                None,
-                |scene| {
-                    self.draw_image_layer(scene, &layer);
-                },
-            );
+            // diff-anything: the page's own ground goes on over all of the page, and layers mix as the page says.
+            let blend = convert_blend_mode(*get_cyclic(&bg_styles.background_blend_mode.0, idx));
+            match self.canvas_rects() {
+                Some((_, all)) if !layer.text_clip => self.context.layer_manager.maybe_with_layer(
+                    scene,
+                    true,
+                    blend,
+                    1.0,
+                    self.transform,
+                    &all,
+                    None,
+                    None,
+                    |scene| self.draw_image_layer(scene, &layer),
+                ),
+                _ => self.context.layer_manager.maybe_with_layer(
+                    scene,
+                    true,
+                    blend,
+                    1.0,
+                    self.transform,
+                    &self.box_path(layer.clip),
+                    None,
+                    None,
+                    |scene| self.draw_image_layer(scene, &layer),
+                ),
+            }
         }
         if text_run {
             self.end_text_clip_group(scene);
+        }
+        if mixes {
+            scene.pop_layer();
         }
     }
 
@@ -221,6 +249,48 @@ impl ElementCx<'_, '_> {
             BoxModelBox::BorderBox => self.frame.border_box_shape(),
             BoxModelBox::PaddingBox => self.frame.padding_box_shape(),
             BoxModelBox::ContentBox => self.frame.content_box_shape(),
+        }
+    }
+
+    /// diff-anything: where the ground of the whole page is measured from, which is the root element, and all
+    /// that it covers. Only for the element whose ground that is.
+    fn canvas_rects(&self) -> Option<(Rect, Rect)> {
+        if self.context.canvas_background_node_id != Some(self.node.id) {
+            return None;
+        }
+        let root = self.context.dom.get_node(self.context.root_element_id?)?;
+        let own = if root.id == self.node.id {
+            (0.0, 0.0)
+        } else {
+            let at = self.node.final_layout().location;
+            (-at.x as f64 * self.scale, -at.y as f64 * self.scale)
+        };
+        let size = root.final_layout().size;
+        let (width, height) = (
+            size.width as f64 * self.scale,
+            size.height as f64 * self.scale,
+        );
+        let all = (
+            width.max(self.context.width as f64),
+            height.max(self.context.height as f64),
+        );
+        Some((
+            Rect::from_origin_size(own, (width, height)),
+            Rect::from_origin_size(own, all),
+        ))
+    }
+
+    fn origin_rect(&self, layer: &ImageLayerStyles) -> Rect {
+        match self.canvas_rects() {
+            Some((root, _)) if !layer.text_clip => root,
+            _ => self.box_rect(layer.origin),
+        }
+    }
+
+    fn clip_rect(&self, layer: &ImageLayerStyles) -> Rect {
+        match self.canvas_rects() {
+            Some((_, all)) if !layer.text_clip => all,
+            _ => self.box_rect(layer.clip),
         }
     }
 
@@ -465,7 +535,7 @@ impl ElementCx<'_, '_> {
         let (origin_rect, base_transform) = if self.layer_is_fixed(layer) {
             self.fixed_positioning_area()
         } else {
-            (self.box_rect(layer.origin), self.transform)
+            (self.origin_rect(layer), self.transform)
         };
 
         let frame_w = (origin_rect.width() / self.scale) as f32;
@@ -488,7 +558,7 @@ impl ElementCx<'_, '_> {
         let clip_rect = if self.layer_is_fixed(layer) {
             origin_rect
         } else {
-            self.box_rect(layer.clip)
+            self.clip_rect(layer)
         };
         let (bg_pos, bg_size) = compute_layer_position_and_size(
             layer,
@@ -559,14 +629,14 @@ impl ElementCx<'_, '_> {
         let (origin_rect, base_transform) = if self.layer_is_fixed(layer) {
             self.fixed_positioning_area()
         } else {
-            (self.box_rect(layer.origin), self.transform)
+            (self.origin_rect(layer), self.transform)
         };
 
         // diff-anything: the ground goes on under the border, as a gradient does.
         let clip_rect = if self.layer_is_fixed(layer) {
             origin_rect
         } else {
-            self.box_rect(layer.clip)
+            self.clip_rect(layer)
         };
 
         let image_width = image_data.width as f64;
@@ -649,9 +719,9 @@ impl ElementCx<'_, '_> {
             (viewport_rect, transform, viewport_rect)
         } else {
             (
-                self.box_rect(layer.origin),
+                self.origin_rect(layer),
                 self.transform,
-                self.box_rect(layer.clip),
+                self.clip_rect(layer),
             )
         };
 

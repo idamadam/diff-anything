@@ -1018,6 +1018,7 @@ fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
         &mut items,
         |_, _, _| None,
         false,
+        false,
     );
 
     // The size of a track of the repeat is the largest growth limit among its repetitions. Sizes are floored so
@@ -1437,6 +1438,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         &mut items[..sizing_count],
         stacking_track_size_estimate,
         false,
+        false,
     );
     let track_size_sum = grid_axis_tracks.iter().map(|track| track.base_size).sum::<f32>();
 
@@ -1486,6 +1488,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             &mut stacking_axis_tracks,
             &mut items[..sizing_count],
             stacking_track_size_estimate,
+            false,
             false,
         );
     }

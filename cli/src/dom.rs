@@ -1281,7 +1281,12 @@ pub fn frame_words(doc: &mut BaseDocument) {
         let Some(root) = node.inline_root_ancestor().map(|n| (n.id, n.absolute_position(0.0, 0.0))) else { continue };
         let dots = DENSITY as f64;
         let place = |v: f64, from: f32| (v * dots).round() / dots - from as f64;
-        let boxes: Vec<_> = inline_boxes(doc, id).unwrap_or_default().into_iter().filter(|r| r.width() > 0.0).map(|r| [place(r.x0, root.1.x), place(r.y0, root.1.y), place(r.x1, root.1.x), place(r.y1, root.1.y)]).collect();
+        // The room that stands in for its margins is no part of it.
+        let (left, right) = if [node.before(), node.after()].into_iter().flatten().any(|made| is_room(doc, made)) { (side(doc, id, "margin-left"), side(doc, id, "margin-right")) } else { (0.0, 0.0) };
+        let mut own = inline_boxes(doc, id).unwrap_or_default();
+        if let Some(first) = own.first_mut() { first.x0 += left; }
+        if let Some(last) = own.last_mut() { last.x1 -= right; }
+        let boxes: Vec<_> = own.into_iter().filter(|r| r.width() > 0.0).map(|r| [place(r.x0, root.1.x), place(r.y0, root.1.y), place(r.x1, root.1.x), place(r.y1, root.1.y)]).collect();
         if !boxes.is_empty() { all.entry(root.0).or_default().push((id, boxes)); }
     }
     for (id, own) in all { if let Some(data) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()) { data.inline_frames = Some(own); } }

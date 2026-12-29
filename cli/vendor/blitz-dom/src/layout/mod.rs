@@ -324,6 +324,7 @@ impl LayoutPassState<'_> {
         }
         let resolved_line_height = font_styles.map(|s| s.1);
 
+        let holds = node.before().is_some() || node.after().is_some();
         match &mut node.data {
             NodeData::Text(data) => {
                 // With the new "inline context" architecture all text nodes should be wrapped in an "inline layout context"
@@ -416,7 +417,8 @@ impl LayoutPassState<'_> {
                         Some("hidden") => {
                             return taffy::LayoutOutput::HIDDEN;
                         }
-                        Some("checkbox") => {
+                        // diff-anything: one with something in it is laid out like any other box.
+                        Some("checkbox") if !holds => {
                             return compute_leaf_layout(
                                 inputs,
                                 &node.layout_style(),

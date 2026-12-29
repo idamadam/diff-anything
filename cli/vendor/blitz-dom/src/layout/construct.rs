@@ -435,9 +435,13 @@ fn collect_layout_children_with_wrap(
 
     flush_pseudo_elements(doc, container_node_id);
 
-    if let Some(el) = doc.nodes[container_node_id].data.downcast_element() {
+    if let Some(tag_name) = doc.nodes[container_node_id]
+        .data
+        .downcast_element()
+        .map(|el| el.name.local.clone())
+    {
         // Handle text inputs
-        let tag_name = el.name.local.as_ref();
+        let tag_name = tag_name.as_ref();
         if matches!(tag_name, "input" | "textarea") {
             let type_attr: Option<String> = doc.nodes[container_node_id]
                 .data
@@ -458,7 +462,11 @@ fn collect_layout_children_with_wrap(
                 return;
             } else if matches!(type_attr, Some("checkbox" | "radio")) {
                 create_checkbox_input(doc, container_node_id);
-                return;
+                // diff-anything: a switch draws its knob with `::before` or `::after`.
+                let node = &doc.nodes[container_node_id];
+                if node.before().is_none() && node.after().is_none() {
+                    return;
+                }
             }
         }
 
@@ -502,10 +510,10 @@ fn collect_layout_children_with_wrap(
         //Only ol tags have start and reversed attributes
         let (mut index, reversed) = if tag_name == "ol" {
             (
-                el.attr_parsed(local_name!("start"))
+                doc.nodes[container_node_id].element_data().unwrap().attr_parsed(local_name!("start"))
                     .map(|start: usize| start - 1)
                     .unwrap_or(0),
-                el.attr_parsed(local_name!("reversed")).unwrap_or(false),
+                doc.nodes[container_node_id].element_data().unwrap().attr_parsed(local_name!("reversed")).unwrap_or(false),
             )
         } else {
             (0, false)

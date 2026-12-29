@@ -240,6 +240,8 @@ pub(crate) struct DecorationRunGeometry {
     /// The baseline the decoration is positioned from (the run's own, `vertical-align`
     /// shifted, baseline).
     pub(crate) baseline: f32,
+    /// diff-anything: how much higher than its line it is drawn.
+    pub(crate) rise: f32,
     /// diff-anything: how high the letters are, in whole dots.
     pub(crate) over: f32,
     pub(crate) ascent: f32,
@@ -520,7 +522,7 @@ pub(crate) fn flush_line_decorations(
                 // decoration is positioned from the decorating box's own baseline. For the
                 // inline root that is the line's baseline.
                 if acc.node_id == inline_root_id {
-                    geom.baseline = line_baseline;
+                    geom.baseline = line_baseline - geom.rise;
                 }
                 geom
             }
@@ -766,7 +768,7 @@ pub(crate) fn draw_line_text_shadows(
 
             let shadow_transform = transform * Affine::translate(shadow.offset);
             for run in batch() {
-                draw_glyph_run(scene, &run, shadow.color, shadow_transform, options.hint);
+                draw_glyph_run(scene, &run, shadow.color, shadow_transform, options.hint, options.rises);
             }
             if has_decorations {
                 flush_line_decorations(

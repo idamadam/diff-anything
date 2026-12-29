@@ -515,7 +515,9 @@ fn pad(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let mut fix = Fix::default();
     // With nothing in it there is nothing to see but its padding.
     let bare = !taken && pl + pr == 0.0 && node.children.iter().all(|c| crate::dom::empty(doc, *c));
-    if ((ml != 0.0 || mr != 0.0) && seen && !bare) || taken {
+    // Something in it that is taller, or stands higher or lower, would make that box taller as well.
+    let plain_words = taken || node.children.iter().all(|c| !doc.get_node(*c).is_some_and(|n| n.is_element()) || crate::dom::empty(doc, *c));
+    if ((ml != 0.0 || mr != 0.0) && seen && !bare && plain_words) || taken {
         // The space would be painted too. On one line, a box of its own comes out the same.
         let Some((over, under)) = crate::dom::typeface(doc, id) else { return };
         if crate::dom::lines_of(doc, id) != 1 {

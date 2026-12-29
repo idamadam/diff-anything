@@ -148,7 +148,8 @@ impl Folds {
     /// What stands for a node in the layout.
     pub fn stand(&self, id: NodeId) -> NodeId { self.copy.get(&id).copied().unwrap_or(id) }
 
-    pub fn children(&self, doc: &BaseDocument, id: NodeId) -> Vec<NodeId> { self.light.get(&id).cloned().unwrap_or_else(|| kids(doc, id)) }
+    /// The engine keeps what a button says in an `<input>` as words in it, where a page finds nothing.
+    pub fn children(&self, doc: &BaseDocument, id: NodeId) -> Vec<NodeId> { if doc.get_node(id).is_some_and(|n| crate::controls::tag(n) == "input") { return vec![] } self.light.get(&id).cloned().unwrap_or_else(|| kids(doc, id)) }
     pub fn parent(&self, doc: &BaseDocument, id: NodeId) -> Option<NodeId> { self.home.get(&id).copied().or_else(|| doc.get_node(id)?.parent) }
     pub fn text(&self, doc: &BaseDocument, id: NodeId) -> String {
         if !doc.get_node(id).is_some_and(|n| n.is_element()) { return text_of(doc, id); }

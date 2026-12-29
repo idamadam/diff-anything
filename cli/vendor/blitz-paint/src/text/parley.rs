@@ -98,6 +98,27 @@ pub(crate) struct TextPaintOptions {
     pub scale: f64,
     pub brush_override: Option<Color>,
     pub hint: bool,
+    /// diff-anything: whether each run is drawn as high as [`rise`] says. What is drawn by itself, such as the
+    /// words of a field, has been put in its place already.
+    pub rises: bool,
+}
+
+/// diff-anything: the typefaces of the machine itself, by the ids of their data. On Linux, Chrome takes a dot from the
+/// height of their letters where part of what hangs below the line was rounded away, and draws them that much higher.
+pub static INSTALLED: std::sync::RwLock<std::collections::BTreeSet<u64>> =
+    std::sync::RwLock::new(std::collections::BTreeSet::new());
+
+fn rise(glyph_run: &GlyphRun<'_, TextBrush>) -> f32 {
+    let run = glyph_run.run();
+    let down = run.font_metrics().descent;
+    if cfg!(target_os = "linux")
+        && down.round() < down
+        && INSTALLED.read().is_ok_and(|all| all.contains(&run.font().data.id()))
+    {
+        1.0
+    } else {
+        0.0
+    }
 }
 
 pub(crate) fn stroke_text<'a>(
@@ -113,6 +134,7 @@ pub(crate) fn stroke_text<'a>(
         scale,
         brush_override,
         hint,
+        rises,
     } = options;
     let DrawTextContext {
         stack,
@@ -205,7 +227,8 @@ pub(crate) fn stroke_text<'a>(
             // walked (see `flush_line_decorations`), so mixed font sizes within a box
             // produce a single straight line rather than one stepped segment per run.
             let geometry = DecorationRunGeometry {
-                baseline: glyph_run.baseline(),
+                baseline: glyph_run.baseline() - if rises { rise(&glyph_run) } else { 0.0 },
+                rise: if rises { rise(&glyph_run) } else { 0.0 },
                 // diff-anything: on Linux Chrome takes one dot from the height of the letters where part of what
                 // hangs below the line was rounded away.
                 over: {
@@ -227,7 +250,8 @@ pub(crate) fn stroke_text<'a>(
             let run_x1 = run_x0 + glyph_run.advance() as f64;
 
             for entry in stack.iter() {
-                if entry.decoration.is_none() {
+                // diff-anything: letters of no size only hold the room beside the words, which no line goes under.
+                if entry.decoration.is_none() || font_size <= 0.0 {
                     continue;
                 }
                 let idx = match deco_boxes.iter().position(|d| d.node_id == entry.node_id) {
@@ -289,7 +313,7 @@ pub(crate) fn stroke_text<'a>(
 
         // Pass 3: the glyphs themselves.
         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
-            draw_glyph_run(scene, &glyph_run, record.fill_color, transform, hint);
+            draw_glyph_run(scene, &glyph_run, record.fill_color, transform, hint, rises);
         }
 
         // Pass 4: decorations, on top of the glyphs.
@@ -335,6 +359,7 @@ pub(crate) fn draw_glyph_run(
     color: Color,
     transform: Affine,
     hint: bool,
+    rises: bool,
 ) {
     let run = glyph_run.run();
     let font_size = run.font_size();
@@ -363,6 +388,7 @@ pub(crate) fn draw_glyph_run(
     };
 
     let normalized_coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
+    let up = if rises { rise(glyph_run) } else { 0.0 };
     scene.draw_glyphs(
         run.font(),
         font_size,
@@ -377,7 +403,7 @@ pub(crate) fn draw_glyph_run(
         glyph_run.positioned_glyphs().map(|glyph| anyrender::Glyph {
             id: glyph.id as _,
             x: glyph.x,
-            y: glyph.y,
+            y: glyph.y - up,
         }),
         AntiAliasing::Enabled,
     );

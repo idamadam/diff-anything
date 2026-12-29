@@ -610,6 +610,15 @@ impl ImageHandler {
             Err(e) => e.to_string(),
         };
 
+        // diff-anything: a GIF that ends before its first picture does, as the well-known empty one of a single dot, is
+        // shown as nothing at the size it says.
+        if bytes.starts_with(b"GIF8") && bytes.len() >= 10 && image_err.contains("nd of") {
+            let at = |i: usize| u32::from(u16::from_le_bytes([bytes[i], bytes[i + 1]]));
+            let (width, height) = (at(6).clamp(1, 4096), at(8).clamp(1, 4096));
+            let clear = vec![0; (width * height * 4) as usize];
+            return Ok(Resource::Image(self.kind, width, height, Arc::new(clear)));
+        }
+
         #[cfg(feature = "svg")]
         let svg_err = {
             use crate::util::parse_svg;

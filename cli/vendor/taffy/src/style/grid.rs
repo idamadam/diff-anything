@@ -167,6 +167,12 @@ pub trait GridContainerStyle: CoreStyle {
     where
         Self: 'a;
 
+    /// diff-anything: whether this is a table, whose rows share what is left by how high they are.
+    #[inline(always)]
+    fn lays_out_table(&self) -> bool {
+        false
+    }
+
     /// The type returned by grid_auto_rows and grid_auto_columns
     type AutoTrackList<'a>: Iterator<Item = TrackSizingFunction> + ExactSizeIterator + Clone
     where
