@@ -21,10 +21,13 @@ pub fn said(doc: &BaseDocument, id: NodeId, now: &str) -> String {
     TAKEN.with_borrow(|all| all.get(&(doc.id(), id)).filter(|t| t.now == now).map(|t| t.said.clone())).unwrap_or_else(|| now.into())
 }
 
-/// Which element the letter of a text stands before, and which part of the text it is.
-pub fn of(doc: &BaseDocument, id: NodeId) -> Option<(NodeId, usize, usize)> {
-    TAKEN.with_borrow(|all| all.get(&(doc.id(), id)).map(|t| (t.of, t.from, t.to)))
+/// Which element the letter of a text stands before, which part of the text it is, and how much longer the text is
+/// for the sign in its place. All in bytes.
+pub fn of(doc: &BaseDocument, id: NodeId) -> Option<(NodeId, usize, usize, isize)> {
+    TAKEN.with_borrow(|all| all.get(&(doc.id(), id)).map(|t| (t.of, t.from, t.to, t.now.len() as isize - t.said.len() as isize)))
 }
+
+pub fn any(doc: &BaseDocument) -> bool { TAKEN.with_borrow(|all| all.keys().any(|(page, _)| *page == doc.id())) }
 
 /// Puts every letter back.
 pub fn back(doc: &mut BaseDocument) -> bool {
@@ -74,10 +77,11 @@ pub fn take(doc: &mut BaseDocument, names: &[String]) -> HashMap<NodeId, Fix> {
         to += 1;
         while to < all.len() && sign(all[to]) && !matches!(all[to], '-' | '–' | '—' | '(' | '[' | '{' | '“' | '‘') { to += 1; }
         let letter: String = all[from..to].iter().collect();
+        let (first, last) = (all[..from].iter().map(|c| c.len_utf8()).sum(), all[..to].iter().map(|c| c.len_utf8()).sum());
         let now: String = all.iter().enumerate().map(|(at, c)| if (from..to).contains(&at) { HOLD } else { *c }).collect();
         out.insert(id, Fix { before: format!("content:\"{}\";{css}", letter.replace('\\', "\\\\").replace('"', "\\\"")), ..Default::default() });
         doc.mutate().set_node_text(text, &now);
-        TAKEN.with_borrow_mut(|held| held.insert((doc.id(), text), Taken { of: id, said, now, from, to }));
+        TAKEN.with_borrow_mut(|held| held.insert((doc.id(), text), Taken { of: id, said, now, from: first, to: last }));
     }
     out
 }

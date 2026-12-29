@@ -232,6 +232,11 @@ impl Pages {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
             }
+            // The engine takes it that lines beside a float stay as they are where only what is above them grew.
+            if all && self.with(page, |doc| { let any = crate::letters::any(doc); if any { doc.set_incremental_layout(false); } any }) == Some(true) {
+                self.main.resolve_at_frame_time();
+                self.with(page, |doc| doc.set_incremental_layout(true));
+            }
             if all && !own.folds.is_empty() { self.strip(page, &mut own, crate::strips::cut); }
         }
         self.fits.insert(page, own);
@@ -535,12 +540,16 @@ impl Pages {
         }
         let folds = self.folds(page);
         self.with(page, |doc| {
-            let mut rects = text_boxes(doc, id, from, to);
-            if let Some((of, first, last)) = crate::letters::of(doc, id).filter(|(_, a, b)| from < *b && to > *a) {
-                rects = if to > last { text_boxes(doc, id, from.max(last), to) } else { vec![] };
-                let own = doc.get_node(of).and_then(|n| n.before()).and_then(|b| doc.get_node(b)?.children.first().copied());
-                if let Some(own) = own { rects.splice(0..0, text_boxes(doc, own, from.saturating_sub(first), to.min(last) - first)); }
-            }
+            let rects = match crate::letters::of(doc, id) {
+                Some((of, first, last, more)) => {
+                    let there = |at: usize| if at >= last { at.saturating_add_signed(more) } else { at.min(first) };
+                    let mut out = if to > last { text_boxes(doc, id, there(from.max(last)), there(to)) } else { text_boxes(doc, id, there(from), there(to.min(first))) };
+                    let own = doc.get_node(of).and_then(|n| n.before()).and_then(|b| doc.get_node(b)?.children.first().copied());
+                    if let Some(own) = own.filter(|_| from < last && to > first) { out.splice(0..0, text_boxes(doc, own, from.saturating_sub(first), to.min(last) - first)); }
+                    out
+                }
+                None => text_boxes(doc, id, from, to),
+            };
             let rects = rects.into_iter().map(|r| turned(doc, id, r)).collect();
             crate::strips::folded(doc, &folds, id, rects, true).into_iter().flat_map(flat).collect()
         }).unwrap_or_default()
