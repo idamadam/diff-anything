@@ -20,7 +20,7 @@ pub fn like_chrome(scene: &mut anyrender::Scene) {
 pub fn draw(scene: anyrender::Scene, width: u32, height: u32, dots: &mut Vec<u8>) {
     let filters = scene.commands.iter().any(|c| matches!(c, anyrender::recording::RenderCommand::PushLayer(own) if own.filter.is_some()));
     let mut renderer = if filters { anyrender_vello_cpu::VelloCpuImageRenderer::new(width, height) } else { anyrender_vello_cpu::VelloCpuImageRenderer::on_many_threads(width, height) };
-    renderer.render_to_vec(|own| own.append_scene(scene, kurbo::Affine::IDENTITY), dots);
+    renderer.render_to_vec(|own| { let _span = crate::times::span("picture: strokes"); own.append_scene(scene, kurbo::Affine::IDENTITY) }, dots);
 }
 
 /// The same picture the right way up and in the colours of the web. A photo says which way up it is, and a Mac writes

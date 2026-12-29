@@ -5,8 +5,11 @@ use crate::{dom, fonts, picture, script};
 
 /// What a page may load: what is written in it, and what it links to on the web. Local files are put in before it gets here.
 pub struct Inside;
+/// How many things were asked for so far.
+pub static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 impl NetProvider for Inside {
     fn fetch(&self, _page: usize, request: Request, handler: Box<dyn NetHandler>) {
+        ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let url = request.url.to_string();
         let read = data_url::DataUrl::process(&url).ok().and_then(|d| d.decode_to_vec().ok());
         match read {

@@ -18,11 +18,12 @@ const GAMMA: f32 = 1.2;
 /// One letter: where its dots start from where it stands, how many there are, and how full each is.
 struct Letter { left: i32, top: i32, wide: u32, tall: u32, dots: Vec<u8> }
 
-/// The font, how it is varied, the letter, its size, its slant, and the quarter of a dot it stands on.
-type Key = (u64, u32, Vec<i16>, u32, [u32; 3], u8);
+/// The font, how it is varied, its size and its slant.
+type Face = (u64, u32, Vec<i16>, [u32; 3]);
 
+/// What was drawn before: for each face its letters, by which it is and the quarter of a dot it stands on.
 #[derive(Default)]
-pub struct Letters(HashMap<Key, Option<Letter>>);
+pub struct Letters(HashMap<Face, HashMap<(u32, u8), Option<Letter>>>);
 
 impl Letters {
     /// The same words as a picture of them, or none where Chrome would not do it this way: turned, very large, in a font
@@ -40,15 +41,16 @@ impl Letters {
         let font = FontRef::from_index(run.font_data.data.data(), run.font_data.index).ok()?;
         if font.colr().is_ok() || font.cbdt().is_ok() || font.sbix().is_ok() || font.svg().is_ok() { return None; }
 
-        let mut placed = vec![];
+        let known = self.0.entry((run.font_data.data.id(), run.font_data.index, run.normalized_coords.clone(), shape.map(f32::to_bits))).or_default();
+        let mut placed = Vec::with_capacity(run.glyphs.len());
         for glyph in &run.glyphs {
             let (x, y) = (glyph.x as f64 * a + e + 0.125, (glyph.y as f64 * d + f + 0.5).floor());
             let quarter = ((x - x.floor()) * 4.0) as u8;
-            let key = (run.font_data.data.id(), run.font_data.index, run.normalized_coords.clone(), glyph.id, shape.map(f32::to_bits), quarter);
-            self.0.entry(key.clone()).or_insert_with(|| letter(&font, &run.normalized_coords, glyph.id, shape, quarter));
+            let key = (glyph.id, quarter);
+            known.entry(key).or_insert_with(|| letter(&font, &run.normalized_coords, glyph.id, shape, quarter));
             placed.push((key, x.floor() as i32, y as i32));
         }
-        let all: Vec<_> = placed.iter().filter_map(|(key, x, y)| self.0[key].as_ref().map(|l| (l, x + l.left, y + l.top))).collect();
+        let all: Vec<_> = placed.iter().filter_map(|(key, x, y)| known[key].as_ref().map(|l| (l, x + l.left, y + l.top))).collect();
         let (left, top) = (all.iter().map(|l| l.1).min()?, all.iter().map(|l| l.2).min()?);
         let (right, bottom) = (all.iter().map(|l| l.1 + l.0.wide as i32).max()?, all.iter().map(|l| l.2 + l.0.tall as i32).max()?);
         let (wide, tall) = ((right - left) as usize, (bottom - top) as usize);
@@ -67,7 +69,9 @@ impl Letters {
         }
         let [red, green, blue] = [red, green, blue].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
         let alpha = alpha * run.brush_alpha;
-        let dots: Vec<u8> = full.iter().flat_map(|dot| [red, green, blue, (*dot as f32 * alpha).round() as u8]).collect();
+        let faint: [u8; 256] = std::array::from_fn(|dot| (dot as f32 * alpha).round() as u8);
+        let mut dots = vec![0; full.len() * 4];
+        for (to, dot) in dots.as_chunks_mut::<4>().0.iter_mut().zip(&full) { *to = [red, green, blue, faint[*dot as usize]]; }
         let image = ImageData { data: Blob::from(dots), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: wide as u32, height: tall as u32 };
         Some(RenderCommand::Fill(FillCommand {
             fill: peniko::Fill::NonZero,

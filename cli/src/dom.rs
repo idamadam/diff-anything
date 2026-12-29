@@ -862,12 +862,16 @@ todo.push((id, vec![("style", own, style)], mark));
         crate::boxes::dress(self, self.frames.len());
         crate::tiles::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
+        let asked = || crate::shot::ASKED.load(std::sync::atomic::Ordering::Relaxed);
+        let before = asked();
         self.redo();
         self.settle();
         // A picture that a style sheet asked for just now is there once it is looked for.
-        for page in 0..=self.frames.len() { self.with(page, |doc| doc.handle_messages()); }
-        self.redo();
-        self.settle();
+        if asked() != before {
+            for page in 0..=self.frames.len() { self.with(page, |doc| doc.handle_messages()); }
+            self.redo();
+            self.settle();
+        }
         for (page, id, own) in std::mem::take(&mut self.laid) { self.with(page, |doc| doc.set_custom_widget(id, own)); }
         for (page, id, own) in kept { self.with(page, |doc| effects::restyle(doc, id, |s| {
             let (from, to) = (own.get_effects(), s.mutate_effects());
@@ -880,7 +884,8 @@ todo.push((id, vec![("style", own, style)], mark));
         for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| { effects::dots(doc); effects::underline(doc); effects::set_right(doc, &mut fonts, &mut thin) }); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
-        let mut pixels = vec![];
+        // Asked for as zeros, so that the cores that draw also take the memory, and not one of them all of it first.
+        let mut pixels = vec![0; w as usize * h as usize * 4];
         let folds = self.folds(0);
         let ground = Rect::new(0.0, 0.0, w as f64, h as f64);
         let mut all = anyrender::Scene::new();

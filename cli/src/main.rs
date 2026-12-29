@@ -423,7 +423,7 @@ mod tests {
             c.globals().set("page", super::TEMPLATE).unwrap();
             c.eval::<(), _>("globalThis.$ = { boxesNear: {} }").unwrap();
             c.eval::<(), _>(include_str!("rank.js")).unwrap();
-            let put = "((text) => ['$all = G$rank(left', '$all ? G$two($all, $at, unmatchedC', '$back ? G$two', 'G$near(painted(', 'G$kept(own, \'words\'', 'G$kept(own, \'alike\', '].every((one) => text.includes(one)))($quick(page))";
+            let put = "((text) => ['$all = G$rank(left', '$all ? G$two($all, $at, unmatchedC', '$back ? G$two', 'G$near(painted(', 'G$matched(reference', 'G$writing(authored', 'G$kept(own, \'words\'', 'G$kept(own, \'alike\', '].every((one) => text.includes(one)))($quick(page))";
             assert!(c.eval::<bool, _>(put).unwrap());
         });
     }

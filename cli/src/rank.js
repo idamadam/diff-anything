@@ -35,9 +35,19 @@ globalThis.$quick = (() => {
       "for (const [$at, b] of unmatchedCandidate.entries()) {\n            const ranked = $back ? G$two($back, $at, unmatchedReference, 'record') : unmatchedReference.map((a) =>"],
   ];
   // The same is asked of the same thing time and again: these answers are kept for as long as its page is as it is. See dom.js.
-  const keeps = [["const wordsOn = (own) => {", "const wordsOn = (own) => G$kept(own, 'words', $wordsOn), $wordsOn = (own) => {"], ["const alike = (own) => firstClass(own)", "const alike = (own) => firstClass(own) ? G$kept(own.ownerDocument.documentElement, 'alike ' + own.tagName + ' ' + firstClass(own), () => $alike(own)) : G$kept(own, 'alike', $alike), $alike = (own) => firstClass(own)"],
+  const keeps = [["function matchRecords(reference, candidate) {", "function matchRecords(reference, candidate) { return G$matched(reference, candidate, $matchRecords); }\nfunction $matchRecords(reference, candidate) {"],
+    // Of all the rules, those that say something about what is asked.
+    ["for (const rule of authoredRules.get(document)) {", "for (const rule of G$kept(document.documentElement, 'writes ' + properties.join(), () => G$writing(authoredRules.get(document), properties))) {"],
+    ["const wordsOn = (own) => {", "const wordsOn = (own) => G$kept(own, 'words', $wordsOn), $wordsOn = (own) => {"], ["const alike = (own) => firstClass(own)", "const alike = (own) => firstClass(own) ? G$kept(own.ownerDocument.documentElement, 'alike ' + own.tagName + ' ' + firstClass(own), () => $alike(own)) : G$kept(own, 'alike', $alike), $alike = (own) => firstClass(own)"],
     // Whether something is in the way is seen from where it is before asking what it is in.
     ["return !painted(frames, side).some((", "return !G$near(painted(frames, side), run).some(("]];
+  // The same two lists are paired up by everyone who needs to know.
+  const matched = new WeakMap();
+  globalThis.G$matched = (left, right, find) => {
+    let all = matched.get(left); if (!all) matched.set(left, all = new WeakMap());
+    let own = all.get(right); if (!own) all.set(right, own = find(left, right)); return own;
+  };
+  globalThis.G$writing = (rules, names) => rules.filter((rule) => names.some((name) => rule.style.getPropertyValue(name)));
   const boxes = $.boxesNear;
   globalThis.G$near = (all, run) => {
     all.$held ??= boxes.hold(all.flatMap(({ box }) => [box.left, box.top, box.right, box.bottom]));
