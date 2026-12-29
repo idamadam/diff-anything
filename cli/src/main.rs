@@ -16,6 +16,7 @@ mod reader;
 mod ruby;
 mod script;
 mod shot;
+mod tiles;
 mod words;
 
 use std::io::{IsTerminal, Read};

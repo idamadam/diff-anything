@@ -442,6 +442,8 @@ impl Pages {
                 "width" | "height" if nudge != [0.0; 4] && value_of(doc, id, "box-sizing") == "border-box" && let Some(own) = value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) =>
                     format!("{}px", (own + if name == "width" { nudge[2] - nudge[0] } else { nudge[3] - nudge[1] }) as f32),
                 "font-family" => quoted(&value),
+                // The engine doesn't put it together where there are more pictures than sizes for them.
+                "background" if value.is_empty() => ["color", "image", "repeat", "attachment", "position", "size", "origin", "clip"].map(|part| value_of(doc, id, &format!("background-{part}"))).join(" "),
                 "text-align" => value.replace("-moz-", "-webkit-"),
                 "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
                 "transform" if value.contains('e') => without_dust(&value),
@@ -721,7 +723,12 @@ impl Pages {
         self.dress();
         self.reveal();
         crate::boxes::dress(self, self.frames.len());
+        crate::tiles::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
+        self.dirty = true;
+        self.settle();
+        // A picture that a style sheet asked for just now is there once it is looked for.
+        for page in 0..=self.frames.len() { self.with(page, |doc| doc.handle_messages()); }
         self.dirty = true;
         self.settle();
         for (page, id, own) in std::mem::take(&mut self.laid) { self.with(page, |doc| doc.set_custom_widget(id, own)); }
