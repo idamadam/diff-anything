@@ -271,6 +271,11 @@ fn free(picture: &Path) -> Result<(), Failure> {
     if own.exists() && !std::fs::read_to_string(&own).is_ok_and(|t| serde_json::from_str::<Value>(&t).is_ok_and(|v| v[MARK].is_string())) {
         return Err(wrong(format!("{} is something else, and would be written over. Choose another --out.", own.display())));
     }
+    // A small copy that this program made has the saved state beside it.
+    let small = shot::small_name(picture);
+    if !own.exists() && small.exists() && shot::SMALL.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(wrong(format!("{} is something else, and would be written over. Choose another --out.", small.display())));
+    }
     Ok(())
 }
 

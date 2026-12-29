@@ -119,6 +119,10 @@ say 'a: T | S' "under another name" 0 "Drawn: $work/asked.png" -- annotate named
 if [ -s asked.png ] && [ -s asked.state.json ] && [ -s named.png ]; then ok; else no "under another name"; fi
 say 'a: T | S' "the name that stands for one" 1 "Put the name of the file" -- annotate named.png --out THE-FILE-YOU-WERE-ASKED-FOR.png
 
+echo mine > taken.small.png
+check "somebody's own small picture" 1 "Choose another --out" -- before.html after.html --out taken.png
+if [ "$(cat taken.small.png)" = mine ]; then ok; else no "somebody's own small picture: written over"; fi
+
 # A short page: a changed word has its sentence, also where the word is in bold.
 for days in 14 30; do echo "<p>You may cancel within <b>$days</b> days of paying.</p><p>Bring it back by $days pm, or pay.</p>" > say-$days.html; done
 check "words round a word" 0 "You may cancel within [14 -> 30] days of paying." '"Bring it back by 14 pm, or pay." -> "Bring it back by 30 pm, or pay."' -- say-14.html say-30.html --out say.png
