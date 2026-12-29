@@ -54,7 +54,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         if !p.may_write(at, node(id), true) || !p.may_make(at, 1) { return; }
         p.change_in(at, node(id), |d| {
             let id = node(id);
-            if d.get_node(id).is_some_and(|n| n.is_text_node()) {
+            if d.get_node(id).is_some_and(|n| n.is_text_node() || matches!(n.data, blitz_dom::NodeData::Comment { .. })) {
                 d.mutate().set_node_text(id, &value);
                 return;
             }
@@ -72,7 +72,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         Found(some(made))
     });
     give!("makeText", |p, at: At, value: String| if p.may_make(at, 1) { ask(&mut p, at, |d| Found(number(d.create_text_node(&value)))) } else { Found::default() });
-    give!("clone", |p, at: At, id: Id| if p.may_copy(at, node(id)) { ask(&mut p, at, |d| Found(number(d.deep_clone_node(node(id))))) } else { Found::default() });
+    give!("clone", |p, at: At, id: Id| if p.may_copy(at, node(id)) { ask(&mut p, at, |d| Found(number(dom::copy(d, node(id))))) } else { Found::default() });
     give!("insert", |p, at: At, up: Id, id: Id, before: Spot| {
         if !p.may_insert(at, node(up), node(id), before) { return false; }
         if ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.parent.is_some())) { p.lift(at, node(id)); }
@@ -104,8 +104,8 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         if !all { found.truncate(1); }
         found
     }));
-    give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.matches_selector(node(id), &selector).unwrap_or(false)));
-    give!("closest", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| Found(some(d.closest(node(id), &selector).ok().flatten()))));
+    give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && d.matches_selector(node(id), &selector).unwrap_or(false)));
+    give!("closest", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| Found(some(if d.get_node(node(id)).is_some_and(|n| n.is_element()) { d.closest(node(id), &selector).ok().flatten() } else { None }))));
     give!("boxes", |p, at: At, id: Id| p.boxes(at, node(id)));
     give!("textBoxes", |p, at: At, id: Id, from: usize, to: usize| p.text_boxes(at, node(id), from, to));
     give!("metrics", |p, at: At, id: Id| p.metrics(at, node(id)));
@@ -221,6 +221,7 @@ impl Page {
             }
             let more = self.context.with(|c| c.eval::<bool, _>("$tick()").catch(&c).map_err(|e| failed(&c, "script", e)))?;
             if !more && !self.runtime.is_job_pending() {
+                if self.guests.any() { self.pages.borrow_mut().pass(std::time::Duration::from_millis(guest::END as u64)); }
                 return Ok(());
             }
         }

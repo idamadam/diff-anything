@@ -156,7 +156,7 @@ impl Fits {
 }
 
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String {
-    doc.resolved_style_value(id, name)
+    crate::dom::value_of(doc, id, name)
 }
 
 fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
@@ -385,7 +385,7 @@ fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
         if !button && look(doc, id, "overflow-y") != "visible" {
             return;
         }
-        let Some(at) = doc.get_client_bounding_rect(id) else { return };
+        let Some(at) = crate::dom::rect_of(doc, id) else { return };
         let Some(line) = crate::dom::stands_on(doc, id, display == "inline-block" && !button) else { return };
         at.y + own.size.height as f64 - line
     };

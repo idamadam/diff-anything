@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blitz_dom::node::{ImageData, NodeData};
+use blitz_dom::node::{ImageData, NodeData, SpecialElementData};
 use blitz_dom::{
     Attribute, BaseDocument, DocumentConfig, LocalName, Namespace, Node, NodeId, QualName, ns,
 };
@@ -162,6 +162,12 @@ impl Pages {
         self.fits.entry(page).or_default().made.insert(id);
     }
 
+    /// Whether everything a node was last placed in is still there. One that a script took off the page before that went
+    /// for good has no place any more, and the engine would look for one.
+    pub fn placed(&mut self, page: usize, id: NodeId) -> bool {
+        self.with(page, |doc| placed(doc, id)).unwrap_or(false)
+    }
+
     pub fn settle(&mut self) {
         if self.dirty {
             self.main.resolve_at_frame_time();
@@ -171,6 +177,14 @@ impl Pages {
             }
             self.dirty = false;
         }
+    }
+
+    /// Moves the clock of what moves by itself on to when Chrome takes the picture.
+    pub fn pass(&mut self, time: std::time::Duration) {
+        let from = self.main.time_origin().since_origin();
+        self.main.set_frame_time(blitz_traits::time::Timestamp::from_duration(from + time));
+        self.dirty = true;
+        for own in self.fits.values_mut() { own.stale = true; }
     }
 
     fn fit(&mut self, page: usize) {
@@ -238,7 +252,7 @@ impl Pages {
                     // A drawing is laid out in the box the page gave it, whatever size it asks for itself.
                     if let Some(node) = doc.get_node(root).filter(|n| n.has_boxes()) {
                         let layout = node.unrounded_layout();
-                        let whole = doc.resolved_style_value(root, "box-sizing") == "border-box";
+                        let whole = value_of(doc, root, "box-sizing") == "border-box";
                         let edge = |a: f32, b: f32, c: f32, d: f32| if whole { 0.0 } else { a + b + c + d };
                         let wide = layout.size.width - edge(layout.border.left, layout.border.right, layout.padding.left, layout.padding.right);
                         let tall = layout.size.height - edge(layout.border.top, layout.border.bottom, layout.padding.top, layout.padding.bottom);
@@ -260,7 +274,7 @@ impl Pages {
                             style.push(';');
                         }
                         for name in PAINT {
-                            let value = doc.resolved_style_value(id, name);
+                            let value = value_of(doc, id, name);
                             // `auto` may only mean that the engine does not read this from an attribute.
                             if !value.is_empty() && value != "auto" {
                                 style.push_str(&format!("{name}:{};", web_colour(&nearby(&value))));
@@ -340,6 +354,7 @@ impl Pages {
 
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {
         self.settle();
+        if !self.placed(page, id) { return String::new(); }
         if let Some(fix) = self.fix(page, id) {
             let ours = match pseudo { "before" => !fix.before.is_empty(), "after" => !fix.after.is_empty(), _ => false };
             if ours {
@@ -368,7 +383,7 @@ impl Pages {
                 }
                 _ => id,
             };
-            let value = doc.resolved_style_value(id, name);
+            let value = value_of(doc, id, name);
             Some(match name {
                 "font-family" => quoted(&value),
                 "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
@@ -384,6 +399,7 @@ impl Pages {
     /// x, y, width, height for each box of an element, in its own window's pixels.
     pub fn boxes(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        if !self.placed(page, id) { return vec![]; }
         let drawn = self.with(page, |doc| doc.get_node(id).is_some_and(|n| is_svg(n) && drawing_of(doc, id) != Some(id))).unwrap_or(false);
         if drawn {
             self.dress();
@@ -401,13 +417,13 @@ impl Pages {
                 return vec![];
             }
             let mut rects = inline_boxes(doc, id).unwrap_or_else(|| {
-                doc.node_client_rects(id).iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect()
+                (if doc.get_node(id).and_then(|n| n.parent).is_none_or(|up| placed(doc, up)) { doc.node_client_rects(id) } else { Default::default() }).iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect()
             });
             for r in &mut rects {
                 *r = Rect::new(r.x0 + nudge[0], r.y0 + nudge[1], r.x1 + nudge[2], r.y1 + nudge[3]);
             }
             if round && let Some(last) = rects.len().checked_sub(1) {
-                let px = |name: &str| doc.resolved_style_value(id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+                let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
                 rects[0].x0 += px("margin-left");
                 rects[last].x1 -= px("margin-right");
             }
@@ -431,6 +447,7 @@ impl Pages {
     /// The boxes of part of a text node: one a line.
     pub fn text_boxes(&mut self, page: usize, id: NodeId, from: usize, to: usize) -> Vec<f64> {
         self.settle();
+        if !self.placed(page, id) { return vec![]; }
         let inside = self.with(page, |doc| doc.get_node(id).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg)).unwrap_or(false);
         if inside {
             self.dress();
@@ -442,6 +459,7 @@ impl Pages {
     /// offset left, top, width, height; client left, top, width, height; scroll width, height.
     pub fn metrics(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        if !self.placed(page, id) { return vec![]; }
         let part = self.part(page, id);
         let (nudge, spaced) = (self.nudge(page, id), self.fix(page, id).is_some_and(|f| f.spaced()));
         self.with(page, |doc| {
@@ -470,7 +488,7 @@ impl Pages {
             // What spills out: the engine counts boxes, and a browser the letters as well.
             let (over_x, over_y) = (node.scroll_width() as f64 - node.client_width() as f64, node.scroll_height() as f64 - node.client_height() as f64);
             let mut spill = [if over_x >= 1.0 { wide + over_x.round() } else { wide }, if over_y >= 1.0 { tall + over_y.round() } else { tall }];
-            if inline.is_none() && let Some(own) = doc.get_client_bounding_rect(id) {
+            if inline.is_none() && let Some(own) = rect_of(doc, id) {
                 let low = lowest(doc, id, true) - own.y - border.top as f64;
                 spill[1] = spill[1].max(whole(low));
             }
@@ -503,13 +521,13 @@ impl Pages {
                 let clear = |id: NodeId| doc.get_node(id).filter(|n| n.is_element() && n.has_boxes() && !n.parent.and_then(|p| doc.get_node(p)).is_some_and(is_svg)).and_then(|n| n.primary_styles()).is_some_and(|s| s.get_effects().opacity < 1.0 && s.get_effects().filter.0.is_empty());
                 let mut room = vec![];
                 for id in doc.tree().iter().map(|(id, _)| id).filter(|id| clear(*id)) {
-                    let Some(own) = doc.get_client_bounding_rect(id) else { continue };
+                    let Some(own) = rect_of(doc, id) else { continue };
                     let mut most = 0.0f64;
                     let mut stack = doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
                     while let Some(child) = stack.pop() {
                         let Some(node) = doc.get_node(child).filter(|n| n.is_element() && !is_svg(n)) else { continue };
                         stack.extend(node.children.iter().copied());
-                        if let Some(r) = doc.get_client_bounding_rect(child).filter(|r| r.width > 0.0 && r.height > 0.0) {
+                        if let Some(r) = rect_of(doc, child).filter(|r| r.width > 0.0 && r.height > 0.0) {
                             most = most.max(own.x - r.x).max(own.y - r.y).max(r.x + r.width - own.x - own.width).max(r.y + r.height - own.y - own.height);
                         }
                     }
@@ -567,7 +585,7 @@ impl Pages {
                     .filter(|id| !hidden(doc, *id) && doc.get_node(*id).and_then(|n| n.parent).is_some_and(|up| hidden(doc, up))).collect();
                 let mut write: HashMap<NodeId, String> = HashMap::new();
                 for id in &shown {
-                    write.insert(*id, format!(";color:{};", doc.resolved_style_value(*id, "color")));
+                    write.insert(*id, format!(";color:{};", value_of(doc, *id, "color")));
                     let mut at = doc.get_node(*id).and_then(|n| n.parent);
                     while let Some(up) = at.filter(|up| hidden(doc, *up)) { write.insert(up, CLEAR.into()); at = doc.get_node(up).and_then(|n| n.parent); }
                 }
@@ -743,7 +761,7 @@ pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
         let Some(node) = doc.get_node(id) else { break };
         if node.is_element()
             && let Some(turn) = node.transform()
-            && let Some(own) = doc.get_client_bounding_rect(id)
+            && let Some(own) = rect_of(doc, id)
         {
             let c = turn.as_coeffs();
             let scale = DENSITY as f64;
@@ -784,7 +802,7 @@ fn table_part(doc: &BaseDocument, fits: &Fits, id: NodeId) -> Option<Rect> {
             let Some(e) = node.element_data() else { continue };
             match &*e.name.local {
                 "td" | "th" if node.has_boxes() && !(single && e.attrs().iter().any(|a| &*a.name.local == "rowspan" && a.value != "1")) => {
-                    let Some(r) = doc.get_client_bounding_rect(at) else { continue };
+                    let Some(r) = rect_of(doc, at) else { continue };
                     let nudge = fits.fixes.get(&at).map(|f| f.nudge).unwrap_or_default();
                     let own = Rect::new(r.x + nudge[0], r.y + nudge[1], r.x + r.width + nudge[2], r.y + r.height + nudge[3]);
                     all = Some(all.map_or(own, |all| all.union(own)));
@@ -864,7 +882,7 @@ fn first_words(doc: &BaseDocument, id: NodeId) -> Option<(&Node, std::ops::Range
 /// Where the text of an inline formatting context starts, and its scale.
 fn text_origin(doc: &BaseDocument, root: &Node) -> Option<(f64, f64, f64)> {
     let text = root.element_data()?.inline_layout_data.as_ref()?;
-    let at = doc.get_client_bounding_rect(root.id)?;
+    let at = rect_of(doc, root.id)?;
     let layout = root.unrounded_layout();
     Some((
         at.x + (layout.border.left + layout.padding.left) as f64,
@@ -874,14 +892,14 @@ fn text_origin(doc: &BaseDocument, root: &Node) -> Option<(f64, f64, f64)> {
 }
 
 fn side(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
-    doc.resolved_style_value(id, name).trim_end_matches("px").parse().unwrap_or(0.0)
+    value_of(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0)
 }
 
 /// How far down the letters in an element reach, on the page.
 fn lowest(doc: &BaseDocument, id: NodeId, first: bool) -> f64 {
     let none = f64::NEG_INFINITY;
     let Some(node) = doc.get_node(id) else { return none };
-    if !first && node.is_element() && (doc.resolved_style_value(id, "overflow-y") != "visible" || is_svg(node)) {
+    if !first && node.is_element() && (value_of(doc, id, "overflow-y") != "visible" || is_svg(node)) {
         return none;
     }
     let mut out = none;
@@ -971,7 +989,7 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     if words.is_empty() {
         return Some(whole.iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect());
     }
-    let px = |name: &str| doc.resolved_style_value(id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
+    let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
     let (up, down) = (px("padding-top") + px("border-top-width"), px("padding-bottom") + px("border-bottom-width"));
     // Across, the engine's own fragment has the padding and any picture in it; up and down it has the whole line.
     Some(words.iter().map(|w| {
@@ -981,6 +999,29 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     }).collect())
 }
 
+pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
+    let mut at = Some(id);
+    for _ in 0..10_000 {
+        let Some(one) = at else { return true };
+        let Some(node) = doc.get_node(one) else { return false };
+        at = node.containing_block();
+    }
+    false
+}
+pub fn value_of(doc: &BaseDocument, id: NodeId, name: &str) -> String { if placed(doc, id) { doc.resolved_style_value(id, name) } else { String::new() } }
+pub fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<blitz_dom::BoundingRect> { if placed(doc, id) { doc.get_client_bounding_rect(id) } else { None } }
+
+/// A copy of a node. One of a style sheet has no rules until it is on the page: the engine takes it that it does.
+pub fn copy(doc: &mut BaseDocument, id: NodeId) -> NodeId {
+    let new = doc.deep_clone_node(id);
+    let mut all = vec![new];
+    while let Some(id) = all.pop() {
+        let Some(node) = doc.get_node_mut(id) else { continue };
+        all.extend(node.children.iter());
+        if let Some(own) = node.element_data_mut() && matches!(own.special_data, SpecialElementData::Stylesheet(_)) { own.special_data = SpecialElementData::None; }
+    }
+    new
+}
 pub fn make(doc: &mut BaseDocument, space: &str, tag: &str) -> NodeId {
     let space = if space.is_empty() { ns!(html) } else { Namespace::from(space) };
     doc.mutate().create_element(QualName::new(None, space, LocalName::from(tag)), Vec::<Attribute>::new())

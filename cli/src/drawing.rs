@@ -71,7 +71,7 @@ impl<'a> Sheet<'a> {
         let root = drawing_of(doc, id)?;
         let node = doc.get_node(root)?;
         let ImageData::Svg(svg) = node.element_data()?.image_data()? else { return None };
-        let (at, layout) = (doc.get_client_bounding_rect(root)?, node.unrounded_layout());
+        let (at, layout) = (crate::dom::rect_of(doc, root)?, node.unrounded_layout());
         let (edge, pad) = (layout.border, layout.padding);
         let fit = svg.viewport_transform(at.width as f32 - edge.left - edge.right - pad.left - pad.right, at.height as f32 - edge.top - edge.bottom - pad.top - pad.bottom);
         let fit = Affine::translate((at.x + (edge.left + pad.left) as f64, at.y + (edge.top + pad.top) as f64)) * affine(fit);
@@ -130,7 +130,7 @@ impl<'a> Sheet<'a> {
                     }
                 }
                 let Some((node, ..)) = drawn.first().cloned() else { continue };
-                let spaced = self.doc.get_node(node).and_then(|n| n.parent).map(|p| self.doc.resolved_style_value(p, "letter-spacing"));
+                let spaced = self.doc.get_node(node).and_then(|n| n.parent).map(|p| crate::dom::value_of(self.doc, p, "letter-spacing"));
                 let wide = wide + spaced.and_then(|s| s.strip_suffix("px")?.parse::<f64>().ok()).unwrap_or(0.0);
                 let near = out.last().filter(|w| w.node == node).map(|w| w.line.inverse() * Point::new(c[4], c[5])).filter(|p| p.y.abs() < 0.01 && p.x > -size && c[1].abs() < 1e-6);
                 if near.is_none() {
@@ -209,7 +209,7 @@ pub fn shape_box(doc: &BaseDocument, id: NodeId) -> Option<Rect> {
     let mut hidden = Some(id);
     while let Some(at) = hidden.filter(|at| *at != sheet.root) {
         let node = doc.get_node(at)?;
-        if doc.resolved_style_value(at, "display") == "none" || matches!(tag(node), "defs" | "symbol" | "clipPath" | "mask" | "pattern" | "marker" | "linearGradient" | "radialGradient" | "filter") {
+        if crate::dom::value_of(doc, at, "display") == "none" || matches!(tag(node), "defs" | "symbol" | "clipPath" | "mask" | "pattern" | "marker" | "linearGradient" | "radialGradient" | "filter") {
             return None;
         }
         hidden = node.parent;
@@ -257,7 +257,7 @@ pub fn turn_of(doc: &BaseDocument, id: NodeId) -> Option<String> {
     let node = doc.get_node(id)?;
     let styles = node.primary_styles()?;
     let own = styles.get_box();
-    let from = (doc.resolved_style_value(id, "transform-origin"), node.attr(LocalName::from("transform")).is_some());
+    let from = (crate::dom::value_of(doc, id, "transform-origin"), node.attr(LocalName::from("transform")).is_some());
     if from.1 && matches!(from.0.as_str(), "" | "0px 0px" | "0px 0px 0px") {
         return None;
     }

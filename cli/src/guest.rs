@@ -30,9 +30,14 @@ const MEMORY: usize = 256 << 20;
 const MEMORY_ALL: usize = 768 << 20;
 const STACK: usize = 2 << 20;
 /// What a page can hold, how deep, and how many letters may be put on it in all.
-const NODES: usize = 200_000;
+/// The engine cannot lay out more than 65,535 changes of style in one paragraph.
+const NODES: usize = 60_000;
 const DEEP: usize = 400;
-const LETTERS: usize = 256 << 20;
+const LETTERS: usize = 64 << 20;
+/// More than this, from a script that had to be stopped, is taken away again.
+const MANY: usize = 3_000;
+const TOO_LONG: &str = "ran too long";
+const TOO_MUCH: &str = "put too much on the page";
 /// When Chrome takes the picture, on the clock of the page.
 pub const END: f64 = 8000.0;
 
@@ -77,7 +82,7 @@ anyone!(bool, usize, f64, Vec<usize>);
 fn letters(pages: &Pages, more: usize) -> bool {
     let Some(hold) = &pages.held else { return true };
     hold.letters.set(hold.letters.get().saturating_add(more));
-    if hold.letters.get() > LETTERS { hold.stop("put too much on the page"); }
+    if hold.letters.get() > LETTERS { hold.stop(TOO_MUCH); }
     hold.letters.get() <= LETTERS
 }
 impl Own for String {
@@ -93,11 +98,12 @@ impl Own for Option<String> {
 impl Own for At {
     type Plain = usize;
     fn own(&self, pages: &mut Pages) -> bool {
+        let Some(hold) = &pages.held else { pages.looking = self.0; return true };
+        if hold.page != self.0 { return false; }
         pages.looking = self.0;
-        let Some(hold) = &pages.held else { return true };
         // What script asks of the layout can be slow, and the engine looks at the clock only now and then.
-        if Instant::now() > hold.until.get() { hold.stop("ran too long"); }
-        hold.page == self.0 && hold.why.get().is_none()
+        if Instant::now() > hold.until.get() { hold.stop(TOO_LONG); }
+        hold.why.get().is_none()
     }
     fn plain(self) -> usize { self.0 }
 }
@@ -119,7 +125,8 @@ impl Own for Spot {
 fn known(doc: &BaseDocument, id: NodeId) -> bool {
     let Some(node) = doc.get_node(id) else { return false };
     let made_up = node.parent.and_then(|up| doc.get_node(up)).is_some_and(|up| up.before() == Some(id) || up.after() == Some(id));
-    !node.is_anonymous() && !made_up
+    // The engine finds a node by its number alone too, but then does not see that it is the same one.
+    node.id == id && !node.is_anonymous() && !made_up
 }
 
 /// The page a script is held to while it runs.
@@ -155,12 +162,12 @@ impl Pages {
     }
     /// Room for this many more nodes.
     pub fn may_make(&mut self, page: usize, more: usize) -> bool {
-        self.may(page, |doc| if doc.tree().len() + more > NODES { Err("put too much on the page") } else { Ok(()) })
+        self.may(page, |doc| if doc.tree().len() + more > NODES { Err(TOO_MUCH) } else { Ok(()) })
     }
     pub fn may_copy(&mut self, page: usize, id: NodeId) -> bool {
         self.may(page, |doc| {
             if id == doc.root_node().id || within(doc, id).any(|(id, _)| doc.get_node(id).is_some_and(|n| n.element_data().is_some_and(|e| &*e.name.local == "iframe"))) { return Err(""); }
-            if doc.tree().len() + within(doc, id).count() > NODES { Err("put too much on the page") } else { Ok(()) }
+            if doc.tree().len() + within(doc, id).count() > NODES { Err(TOO_MUCH) } else { Ok(()) }
         })
     }
     pub fn may_insert(&mut self, page: usize, up: NodeId, id: NodeId, before: f64) -> bool {
@@ -168,7 +175,7 @@ impl Pages {
             let root = doc.root_node().id;
             let first = doc.try_root_element().map(|n| n.id);
             if id == root || up == root || Some(id) == first || !doc.get_node(up).is_some_and(|n| n.is_element()) { return Err(""); }
-            if before >= 0.0 && (before as u64 == id.as_u64() || doc.get_node(NodeId::from_u64(before as u64)).and_then(|n| n.parent) != Some(up)) { return Err(""); }
+            if before >= 0.0 && (before as u64 == id.as_u64() || !doc.get_node(up).is_some_and(|n| n.children.contains(&NodeId::from_u64(before as u64)))) { return Err(""); }
             let (mut deep, mut at) = (0, Some(up));
             while let Some(id_up) = at {
                 if id_up == id { return Err(""); }
@@ -205,9 +212,12 @@ fn within(doc: &BaseDocument, id: NodeId) -> impl Iterator<Item = (NodeId, usize
 #[derive(Default)]
 struct Watch {
     running: Option<(u64, Instant)>,
+    /// Whose scripts have run, and whether the engine came to grief after that.
+    ran: HashSet<u64>,
+    broke: bool,
     /// Stopped once already: gets less time.
     slow: HashSet<u64>,
-    /// Could not be stopped: is left out.
+    /// Could not be stopped, or filled the page: is left out.
     never: HashSet<u64>,
     said: HashSet<String>,
 }
@@ -224,9 +234,17 @@ pub fn print(text: &str) -> u64 {
 }
 
 /// Does the work on a thread of its own, with a stack that a deep page fits on. If a script gets stuck where nothing
-/// stops it, the work is started again without that script.
+/// stops it, or leaves the page in a state that the layout has a fault with, the work is started again without that script.
 pub fn watched<R: Send + 'static>(act: impl Fn() -> R + Send + Sync + 'static) -> Result<R, String> {
     let (act, state) = (Arc::new(act), Arc::new(Mutex::new(Watch::default())));
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |fault| {
+        // This ends the program once it returns, so with a script to blame it does not.
+        let blamed = WATCH.try_with(|own| own.try_borrow().is_ok_and(|own| own.try_lock().is_ok_and(|mut w| { w.broke = !w.ran.is_empty(); w.broke }))).unwrap_or(false);
+        if !blamed { return before(fault); }
+        if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("fault: {fault}"); }
+        loop { std::thread::park(); }
+    }));
     for _ in 0..8 {
         let ((tell, told), (own, theirs)) = (mpsc::channel(), (act.clone(), state.clone()));
         std::thread::Builder::new().stack_size(256 << 20).spawn(move || {
@@ -240,9 +258,17 @@ pub fn watched<R: Send + 'static>(act: impl Fn() -> R + Send + Sync + 'static) -
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             let mut w = state.lock().unwrap_or_else(|broken| broken.into_inner());
+            if std::mem::take(&mut w.broke) {
+                w.running = None;
+                let ran = std::mem::take(&mut w.ran);
+                w.never.extend(ran);
+                if w.said.insert("broke".into()) { eprintln!("What a script made of a page cannot be laid out, so the page is shown without it."); }
+                break;
+            }
             if let Some((which, since)) = w.running && since.elapsed() > STUCK {
                 w.running = None;
                 w.never.insert(which);
+                w.ran.clear();
                 if w.said.insert("stuck".into()) { eprintln!("A script in a page ran too long and could not be stopped, so the page is shown without it."); }
                 break;
             }
@@ -259,9 +285,15 @@ struct Guest {
     began: f64,
     next: Cell<f64>,
     done: Cell<bool>,
+    /// How long it has run, and how long it may take in all.
     spent: Cell<Duration>,
+    all: Duration,
+    had: usize,
+    /// What was in the page before any of it ran.
+    written: String,
     print: Cell<u64>,
     hold: Hold,
+    unheard: Unheard,
     step: Option<Persistent<Function<'static>>>,
     context: Context,
     runtime: Runtime,
@@ -269,6 +301,14 @@ struct Guest {
 impl Drop for Guest {
     // What is held for script has to go before the engine it is in.
     fn drop(&mut self) { self.step = None; }
+}
+
+type Unheard = Rc<RefCell<Vec<(usize, String)>>>;
+/// What an error says of itself, without asking the script, which may have changed how that is done.
+fn said(error: &Value) -> String {
+    if let Some(error) = error.as_exception() { return error.message().unwrap_or_else(|| "an error".into()); }
+    if error.is_null() { return "out of memory".into(); }
+    error.as_string().and_then(|words| words.to_string().ok()).unwrap_or_else(|| "an error".into())
 }
 
 #[derive(Default)]
@@ -284,6 +324,8 @@ impl Guests {
         if scripts {
             match self.open(pages, page, name, now) {
                 Ok(guest) => { let guest = Rc::new(guest); self.0.borrow_mut().push(guest.clone()); guest.go(pages, "begin", 0.0); }
+                // One that is left out: that was said when it was found out.
+                Err(why) if why.is_empty() => {}
                 Err(why) => say(format!("The scripts in {name} could not be run: {why}")),
             }
         }
@@ -300,11 +342,22 @@ impl Guests {
         runtime.set_max_stack_size(STACK);
         runtime.set_memory_limit(MEMORY.min(MEMORY_ALL.saturating_sub(held)).max(8 << 20));
         let hold = Hold { page, until: Rc::new(Cell::new(Instant::now() + ONCE)), why: Rc::default(), letters: Rc::default() };
-        runtime.set_interrupt_handler(Some(Box::new({ let hold = hold.clone(); move || { if Instant::now() > hold.until.get() { hold.stop("ran too long"); } hold.why.get().is_some() } })));
+        runtime.set_interrupt_handler(Some(Box::new({ let hold = hold.clone(); move || { if Instant::now() > hold.until.get() { hold.stop(TOO_LONG); } hold.why.get().is_some() } })));
+        // A promise that went wrong with nobody to hear of it.
+        let unheard: Unheard = Rc::default();
+        runtime.set_host_promise_rejection_tracker(Some(Box::new({ let unheard = unheard.clone(); move |_, promise, error, heard| {
+            let which = unsafe { rquickjs::qjs::JS_VALUE_GET_PTR(promise.as_raw()) } as usize;
+            let mut all = unheard.borrow_mut();
+            if heard { all.retain(|(own, _)| *own != which); } else if all.len() < 100 { all.push((which, said(&error))); }
+        } })));
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let print = pages.borrow_mut().with(page, |doc| self::print(&scripts_of(doc))).unwrap_or(0);
-        let mut own = Guest { page, name: name.into(), began: now, next: Cell::new(f64::INFINITY), done: Cell::new(false), spent: Cell::default(), print: Cell::new(print), hold, step: None, context, runtime };
-        if watch(|w| w.never.contains(&print)) { return Err("they cannot be stopped".into()); }
+        let all = if watch(|w| w.slow.contains(&print)) { ALL / 5 } else { ALL };
+        let had = pages.borrow_mut().with(page, |doc| doc.tree().len()).unwrap_or(0);
+        let written = pages.borrow_mut().with(page, |doc| body(doc).and_then(|id| doc.get_node(id)).map(|n| n.children.iter().filter_map(|id| doc.get_node(*id)).map(|n| n.outer_html()).collect::<String>())).flatten().unwrap_or_default();
+        let mut own = Guest { page, name: name.into(), began: now, next: Cell::new(f64::INFINITY), done: Cell::new(false), spent: Cell::default(), all, had, written, print: Cell::new(print), hold, unheard, step: None, context, runtime };
+        if watch(|w| w.never.contains(&print)) { return Err(String::new()); }
+        watch(|w| w.ran.insert(print));
         let step = own.held(pages, || own.context.with(|c| -> Result<_, String> {
             let failed = |e: rquickjs::CaughtError| e.to_string();
             let offered = script::offer(&c, pages).map_err(|e| e.to_string())?;
@@ -351,8 +404,34 @@ impl Guest {
         out
     }
 
+    /// What no script can catch, such as running out of memory.
+    fn wrong(&self, error: Option<Value>) {
+        if self.hold.why.get().is_some() { return; }
+        let says = error.map_or_else(|| "out of memory".into(), |e| said(&e));
+        self.say(&says);
+    }
+    fn say(&self, says: &str) {
+        say(format!("A script in {} stopped: {}", self.name, says.chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect::<String>()));
+    }
+
     /// Goes on until there is nothing more to do at this time.
     fn go(&self, pages: &Shared, what: &str, now: f64) {
+        self.steps(pages, what, now);
+        // Whoever compares the page looks in these two, so one that a script took away is put back empty.
+        let mut pages = pages.borrow_mut();
+        pages.with(self.page, |doc| {
+            let Some(root) = doc.try_root_element().map(|n| n.id) else { return };
+            for name in ["head", "body"] {
+                let there = doc.get_node(root).is_some_and(|n| n.children.iter().any(|id| tag(doc, *id) == Some(name)));
+                if there || (name == "body" && doc.get_node(root).is_some_and(|n| n.children.iter().any(|id| tag(doc, *id) == Some("frameset")))) { continue; }
+                let made = crate::dom::make(doc, "http://www.w3.org/1999/xhtml", name);
+                let first = doc.get_node(root).and_then(|n| n.children.first().copied()).filter(|_| name == "head");
+                let mut change = doc.mutate();
+                match first { Some(first) => change.insert_nodes_before(first, &[made]), None => change.append_children(root, &[made]) }
+            }
+        });
+    }
+    fn steps(&self, pages: &Shared, what: &str, now: f64) {
         let mut what = what;
         while !self.done.get() {
             // Each step is one script or one event, so that what goes wrong in one ends there.
@@ -360,24 +439,38 @@ impl Guest {
                 let next = self.context.with(|c| -> Result<f64, String> {
                     let Some(step) = self.step.clone() else { return Ok(-1.0) };
                     let next = step.restore(&c).and_then(|step| step.call::<_, f64>((what, now)));
-                    next.catch(&c).map_err(|e| e.to_string())
+                    next.catch(&c).map_err(|e| { let says = e.to_string(); match e { rquickjs::CaughtError::Exception(e) => self.wrong(Some(e.into_value())), rquickjs::CaughtError::Value(e) => self.wrong(Some(e)), _ => {} } says })
                 });
                 // Promises. What goes wrong in one leaves the others. After a stop each is stopped as it starts, and one
                 // that goes on by itself for all that is left where it is.
                 let mut stopped = 0;
                 while self.runtime.is_job_pending() && stopped < 20 {
-                    let _ = self.context.with(|c| c.drain_jobs().map_err(drop));
+                    self.context.with(|c| if let Err(error) = c.drain_jobs() { self.wrong(error.into_value(&c).ok()); });
                     if self.hold.why.get().is_some() { stopped += 1; }
                 }
                 next
             });
+            for (_, says) in self.unheard.take() { if self.hold.why.get().is_none() { self.say(&says); } }
             what = "go on";
             if let Some(why) = self.hold.why.take() {
                 watch(|w| w.slow.insert(self.print.get()));
+                // One that never ends may have been at it all that time.
+                let now = pages.borrow_mut().with(self.page, |doc| doc.tree().len()).unwrap_or(0);
+                let why = if why == TOO_LONG && now > self.had + MANY { TOO_MUCH } else { why };
+                if why == TOO_MUCH {
+                    watch(|w| w.never.insert(self.print.get()));
+                    // Laying it out would take for ever as well.
+                    say(format!("A script in {} {why}, so the page is shown as it was without it.", self.name));
+                    let mut pages = pages.borrow_mut();
+                    if let Some(id) = pages.with(self.page, |doc| body(doc)).flatten() { pages.change_in(self.page, id, |doc| doc.mutate().set_inner_html(id, &self.written)); }
+                    self.done.set(true);
+                    return;
+                }
                 say(format!("A script in {} {why}, so it was stopped there.", self.name));
-                if self.runtime.is_job_pending() || self.hold.letters.get() > LETTERS { self.done.set(true); }
+                if self.runtime.is_job_pending() { self.done.set(true); }
             }
-            if self.spent.get() > if watch(|w| w.slow.contains(&self.print.get())) { ALL / 3 } else { ALL } {
+            if self.spent.get() > self.all {
+                watch(|w| w.slow.insert(self.print.get()));
                 say(format!("The scripts in {} ran too long in all, so they were stopped.", self.name));
                 self.done.set(true);
             }
@@ -417,7 +510,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     })?)?;
     // How long a line is, and the point that is so far along it.
     out.set("along", Function::new(c.clone(), |line: String, far: f64| along(&line, far))?)?;
-    give!("selector", |p, selector: String| { let at = p.looking; p.with(at, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false) });
+    give!("selector", |p, selector: String| { let at = p.held.as_ref().map_or(p.looking, |hold| hold.page); p.with(at, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false) });
     give!("byId", |p, at: At, name: String| p.with(at, |d| found(d.get_element_by_id(&name))).unwrap_or_default());
     give!("comment", |p, at: At, words: String| if p.may_make(at, 1) { p.with(at, |d| found(Some(d.mutate().create_comment_node(&words)))).unwrap_or_default() } else { Found::default() });
     give!("content", |p, at: At, id: Id| if p.may_write(at, node(id), false) { p.with(at, |d| found(Some(d.mutate().template_contents(node(id))))).unwrap_or_default() } else { Found::default() });
@@ -425,6 +518,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     give!("scroll", |p, at: At, id: Id, x: f64, y: f64| {
         if x.is_finite() && y.is_finite() && p.may_write(at, node(id), false) {
             p.settle();
+            if !p.placed(at, node(id)) { return; }
             p.with(at, |d| if d.get_node(node(id)).is_some_and(|n| n.has_boxes()) { d.scroll_to(node(id), x, y, blitz_dom::ScrollBehavior::Instant) });
         }
     });
@@ -444,7 +538,10 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     give!("draw", |p, at: At, id: Id, svg: String| if p.may_write(at, node(id), false) { p.draw_canvas(at, node(id), svg); });
     let name = RefCell::new(HashSet::new());
     // Says what this cannot do, or what went wrong, once.
+    let shared = pages.clone();
     out.set("tell", Function::new(c.clone(), move |words: String| {
+        // One that is being stopped goes wrong everywhere on its way out.
+        if shared.borrow().held.as_ref().is_some_and(|hold| hold.why.get().is_some()) { return; }
         let words: String = words.chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect();
         if name.borrow().len() < 20 && name.borrow_mut().insert(words.clone()) { say(words); }
     })?)?;
@@ -489,12 +586,15 @@ fn frames(doc: &BaseDocument) -> Vec<NodeId> {
     out.sort_by_key(|id| id.as_u64());
     out
 }
+fn body(doc: &BaseDocument) -> Option<NodeId> { all(doc).find(|(_, name)| *name == "body").map(|(id, _)| id) }
+/// What is between an element's own tags.
+fn inside(html: &str) -> String { html.split_once('>').and_then(|(_, rest)| rest.rsplit_once("</")).map(|(inside, _)| inside.to_string()).unwrap_or_default() }
 /// A browser that runs scripts does not show what a page holds for one that does not.
 fn quiet(doc: &mut BaseDocument) {
     let found: Vec<NodeId> = all(doc).filter(|(_, name)| *name == "noscript").map(|(id, _)| id).collect();
     for id in found {
         let Some(html) = doc.get_node(id).map(|n| n.outer_html()) else { continue };
-        let inside = html.split_once('>').and_then(|(_, rest)| rest.rsplit_once("</")).map(|(inside, _)| inside.to_string()).unwrap_or_default();
+        let inside = inside(&html);
         let old = doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
         let words = doc.create_text_node(&inside);
         let mut change = doc.mutate();

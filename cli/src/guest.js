@@ -49,7 +49,7 @@
 
   let deep = 0;
   const report = (error) => {
-    let says = "?"; try { says = String(error); } catch { says = "an error"; }
+    let says = "?"; try { says = error === null ? "out of memory" : String(error); } catch { says = "an error"; }
     $.tell("A script in the page stopped: " + says); $.say(says + "\n" + (error && error.stack));
     if (deep > 2) return; deep += 1; try { fire(G, new events.ErrorEvent("error", { message: "Uncaught " + says, error, cancelable: true })); } finally { deep -= 1; }
   };
@@ -378,8 +378,9 @@
       if (all.length) guarded(() => one.$act.call(one, all, one)); }
   };
   // A browser without a window draws a frame only where something makes it: two at the start, one when the page is
-  // drawn over, and a few when the picture is taken.
-  const frame = () => { look(); const all = wanted; wanted = []; for (const one of all) guarded(() => one.act.call(G, START + now)); watch(); inked(); };
+  // drawn over, and a few when the picture is taken. The first two are as good as one, so nothing has moved yet when the
+  // page is read.
+  const frame = () => { look(); const all = wanted; wanted = []; for (const one of all) guarded(() => one.act.call(G, now < 500 ? START : START + now)); watch(); inked(); };
   const waits = () => wanted.length || sizes.size || sights.size || lists.size || (heard.has(G) && (heard.get(G).get("resize") || []).length) || typeof G.onresize === "function" || inks.size;
 
   const motion = (node, steps, options) => {
