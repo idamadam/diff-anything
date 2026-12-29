@@ -386,7 +386,7 @@
       out.push(rule);
     }
   };
-  const sheetOf = (element) => { const page = element.$page; if (!$.hasSheet(page.at, element.$id)) return null; let known; return { ownerNode: element, href: element.localName === "link" ? element.href : null, disabled: false, media: { mediaText: element.getAttribute("media") || "" }, get cssRules() { return (known ||= rules(page, element.$id, [])); } }; };
+  const sheetOf = (element) => { const page = element.$page; if (!$.hasSheet(page.at, element.$id)) return null; let known; return { ownerNode: element, href: element.localName === "link" ? element.href : null, disabled: false, media: { mediaText: element.getAttribute("media") || "" }, get cssRules() { if (element.localName === "link" && /^https?:/i.test(element.href)) throw new Error("Cannot access rules"); return (known ||= rules(page, element.$id, [])); } }; };
 
   // ---- what script reads the page with ----
   class Range {

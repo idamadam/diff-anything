@@ -90,7 +90,9 @@ fn cuts(doc: &BaseDocument, node: &Node, top: f64, avoid: bool, out: &mut Vec<Cu
         let scale = text.layout.scale() as f64;
         let at = |v: f32| y - top + text.block_offset as f64 + v as f64 / scale;
         let lines: Vec<_> = text.layout.lines().map(|l| (at(l.metrics().block_min_coord), at(l.metrics().block_max_coord))).collect();
-        for n in 1..lines.len() { out.push(Cut { end: lines[n - 1].1, next: lines[n].0, bad: avoid || n < 2 || lines.len() - n < 2, must: false }); }
+        // Two lines stay together at the end of a column. Two at the start of the next one only where the first two can: of
+        // three lines, Chrome takes the last one over.
+        for n in 1..lines.len() { out.push(Cut { end: lines[n - 1].1, next: lines[n].0, bad: avoid || n < 2 || (lines.len() - n < 2 && lines.len() > 3), must: false }); }
         return;
     }
     let all = node.layout_children.borrow().as_ref().map(|all| all.to_vec()).unwrap_or_default();

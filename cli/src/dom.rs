@@ -98,6 +98,7 @@ pub fn html_name(name: &str) -> QualName {
 impl Pages {
     pub fn new(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32) -> Self {
         fit::allow();
+        crate::web::prepare(html);
         let look = crate::times::span("fonts");
         let fonts = crate::fonts::context(html);
         drop(look);
@@ -1286,6 +1287,16 @@ pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
 }
 pub fn value_of(doc: &BaseDocument, id: NodeId, name: &str) -> String { if placed(doc, id) { doc.resolved_style_value(id, name) } else { String::new() } }
 pub fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<blitz_dom::BoundingRect> { if placed(doc, id) { doc.get_client_bounding_rect(id) } else { None } }
+
+/// The page's style sheets as text: those in it, and those it links to on the web.
+pub fn sheets(doc: &BaseDocument) -> Vec<(NodeId, String)> {
+    find(doc, None, "style, link[rel~=stylesheet]", usize::MAX).into_iter().filter_map(|id| {
+        let node = doc.get_node(id)?;
+        if &*node.element_data()?.name.local == "style" { return Some((id, text_of(doc, id))) }
+        let href = node.attr(LocalName::from("href"))?;
+        Some((id, crate::web::sheet(url::Url::parse(href.trim()).ok()?.as_str())?.0))
+    }).collect()
+}
 
 /// A copy of a node. One of a style sheet has no rules until it is on the page: the engine takes it that it does.
 pub fn copy(doc: &mut BaseDocument, id: NodeId) -> NodeId {

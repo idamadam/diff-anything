@@ -3826,7 +3826,44 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // Nothing behind it has a colour: it is on the white of the page.
     const x = lit(ink.slice(0, 3)); return 1.05 / (x + 0.05);
   };
-  const RANK = { sideways: 1, cut: 1, covers: 1, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, uneven: 2.8, lines: 4, rows: 5, taller: 6 };
+  // What a thing paints itself (its fill and its edges) against what is behind it: { shows, own }. Null wherever that
+  // cannot be told for certain: a picture or a gradient, something see-through, a neighbour that lies over or under it.
+  const rgb = (colour) => { const parts = numbers(colour); return parts.length < 3 || /^color|^okl|^la[bc]|^lch/.test(colour) ? null : parts.length < 4 ? [...parts, 1] : parts; };
+  const apart = (one, two) => Math.max(...[0, 1, 2].map((at) => Math.abs(one[at] - two[at])));
+  const paintOf = (node) => {
+    const view = node.ownerDocument.defaultView, look = (at) => view.getComputedStyle(at), style = look(node), box = node.getBoundingClientRect();
+    if (style.backgroundImage !== "none" || style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || (style.filter || "none") !== "none" || (style.backdropFilter || "none") !== "none") return null;
+    const fill = rgb(style.backgroundColor), edges = ["Top", "Right", "Bottom", "Left"].filter((side) => parseFloat(style["border" + side + "Width"]) > 0 && !/none|hidden/.test(style["border" + side + "Style"])).map((side) => rgb(style["border" + side + "Color"]));
+    if (!fill || edges.some((edge) => !edge)) return null;
+    const own = [...(fill[3] ? [fill] : []), ...edges.filter((edge) => edge[3])]; if (!own.length) return { shows: null, own };
+    // What is behind it is the nearest filled thing round it that reaches further than it does.
+    let ground = [255, 255, 255, 1];
+    for (let at = node; at; at = at.parentElement) {
+      const seen = look(at); if (Number(seen.opacity) < 0.95 || (seen.mixBlendMode || "normal") !== "normal" || (seen.transform || "none") !== "none") return null; if (at === node) continue;
+      const wide = at.getBoundingClientRect(), root = at === node.ownerDocument.body || at === node.ownerDocument.documentElement;
+      if (seen.backgroundImage !== "none") return null; const colour = rgb(seen.backgroundColor); if (!colour) return null; if (!colour[3]) continue; if (colour[3] < 0.95) return null;
+      if (!root && wide.left > box.left - 1 && wide.right < box.right + 1 && wide.top > box.top - 1 && wide.bottom < box.bottom + 1) return null;
+      ground = colour; break;
+    }
+    const on = (colour) => [0, 1, 2].map((at) => colour[at] * colour[3] + ground[at] * (1 - colour[3])), far = Math.max(...own.map((colour) => apart(on(colour), ground)));
+    return { shows: far, own, ground: ground.slice(0, 3), colour: on(own.reduce((most, one) => (apart(on(one), ground) > apart(on(most), ground) ? one : most))) };
+  };
+  // Whether something else is painted where it is: over it, or between it and what it sits in.
+  const amid = (node) => {
+    const box = node.getBoundingClientRect(), view = node.ownerDocument.defaultView;
+    for (let at = node; at.parentElement; at = at.parentElement) for (const beside of at.parentElement.children) {
+      if (beside === at || beside.id === "critter-change-islands" || /^(STYLE|SCRIPT)$/.test(beside.tagName) || !meet(node, beside)) continue;
+      if ([beside, ...beside.querySelectorAll("*")].some((one) => { if (!VISIBLE(one) || !meet(node, one)) return false; const style = view.getComputedStyle(one); return style.backgroundImage !== "none" || !/^transparent$|, 0\)$/.test(style.backgroundColor) || one.ownerSVGElement || /^(IMG|SVG|CANVAS|VIDEO)$/i.test(one.tagName); })) return true;
+    }
+    // Nor is it seen where something inside it fills it from edge to edge.
+    return [...node.querySelectorAll("*")].some((one) => { const own = one.getBoundingClientRect(), style = view.getComputedStyle(one); return own.left < box.left + 1 && own.right > box.right - 1 && own.top < box.top + 1 && own.bottom > box.bottom - 1 && (style.backgroundImage !== "none" || !/^transparent$|, 0\)$/.test(style.backgroundColor) || /^(IMG|SVG|CANVAS|VIDEO)$/i.test(one.tagName)); });
+  };
+  // Whether anything in it still shows: words, a picture, a field, or something with a colour of its own.
+  const holds = (node, ground) => ownText(node) || [...node.querySelectorAll("*")].some((one) => VISIBLE(one) && (ownText(one) || /^(IMG|SVG|CANVAS|VIDEO|INPUT|SELECT|TEXTAREA)$/i.test(one.tagName) || (() => { const paint = paintOf(one); return !paint || paint.shows > 3; })()));
+  // What to call a thing with no words of its own: its shape, and the words it is beside.
+  const shapeOf = (node) => { const { width, height } = node.getBoundingClientRect(), [long, thin] = [Math.max(width, height), Math.min(width, height)]; return thin <= 2.5 ? "line" : long <= 20 ? "dot" : thin <= 28 && long / thin > 5 ? "bar" : "box"; };
+  const besideOf = (node) => { const words = (one) => { const line = String(one.innerText || "").split("\n").map((part) => part.trim().replace(/\s+/g, " ")).find((part) => /\p{L}/u.test(part)) || ""; return line.length > 30 ? line.slice(0, 27).trim() + "…" : line; }; if (words(node)) return words(node); for (let at = node.parentElement; at && at !== node.ownerDocument.body; at = at.parentElement) if (words(at)) return words(at); return ""; };
+  const RANK = { sideways: 1, cut: 1, covers: 1, unseen: 1.4, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, uneven: 2.8, lines: 4, rows: 5, taller: 6 };
   // Which element is which on the two sides. A change of style leaves the markup alone, and then things pair up by
   // their place in it. Else the engine matches them.
   const pairUp = (pair) => {
@@ -3864,6 +3901,16 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
       const [next, after] = [was.nextElementSibling, now.nextElementSibling];
       if (next && after && was_of.get(after) === next && VISIBLE(after) && VISIBLE(next) && level(was, next) && !level(now, after) && after.getBoundingClientRect().top >= now.getBoundingClientRect().bottom - 2) add("drops", after, { name: words(after), by: words(now) });
     }
+    // A thing that showed and now has the colour of what is behind it. Its own colour may not have changed at all.
+    for (const [was, now] of pairs) {
+      if (now.ownerSVGElement || /^(BODY|HTML|IMG|SVG|CANVAS|VIDEO|INPUT|SELECT|TEXTAREA|IFRAME)$/i.test(now.tagName) || !VISIBLE(now) || !VISIBLE(was)) continue;
+      const after = paintOf(now); if (!after || after.shows === null || after.shows > 3) continue;
+      const before = paintOf(was); if (!before || before.shows === null || before.shows < 8 || amid(was) || amid(now)) continue;
+      const full = holds(now); if (full && String(before.own) !== String(after.own)) continue;
+      add("unseen", now, { name: besideOf(now), shape: shapeOf(now), full });
+    }
+    // The ones with nothing left to see come first: they are what it is called by, and where it points.
+    if (found.has("unseen")) found.get("unseen").sort((a, b) => a.full - b.full);
     // The component over something it did not touch before.
     const leaves = pairs.filter(([was, now]) => ownText(now) && VISIBLE(now) && VISIBLE(was));
     for (const part of parts) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const [oldLeaf, leaf] of leaves) if (!part.contains(leaf) && !leaf.contains(part) && meet(part, leaf) && !meet(was, oldLeaf)) { add("covers", part, { name: words(part), other: words(leaf) }); break; } }
@@ -3885,16 +3932,19 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     if (component && changedSomewhere) for (const now of parts) { const was = was_of.get(now); if (was && VISIBLE(now) && !differ(was, now).length && Math.abs(was.getBoundingClientRect().height - now.getBoundingClientRect().height) < 1) add("kept", now, { name: words(now) || "One" }); }
     const one = (item) => (item.name ? (item.now && parts.has(item.now) ? item.name + (noun ? " " + noun : "") : "“" + item.name + "”") : "");
     const called = (list) => { const names = [...new Set(list.map(one))]; return names[0] + (names.length > 1 ? " and " + (names.length - 1) + " more" : ""); };
+    const things = (list) => { const alike = list.every((item) => item.shape === list[0].shape) ? list[0].shape : "box", many = list.length > 1 ? (alike === "box" ? "boxes" : alike + "s") : alike, names = [...new Set(list.map((item) => item.name).filter(Boolean))]; return names.length > 2 ? names.slice(0, 2).join(", ") + " and " + (list.length - 2) + " more " + many : names.length ? names.join(" and ") + " " + many : list.length > 1 ? list.length + " " + many : "One " + alike; };
+    const unseen = (list) => { const whole = list.filter((item) => !item.full), some = list.filter((item) => item.full); return [things(whole.length ? whole : some), [row(whole.length ? "Visible" : "Background visible", "yes", "no"), ...(whole.length && some.length ? [row("Background visible", some.length + " more", "none of them")] : [])]]; };
     const row = (property, before, after) => ({ property, before: String(before), after: String(after) }), only = (property) => ({ property });
     const callout = {
       sideways: (list) => ["Whole page", [row("Width", list[0].m, list[0].n)]], cut: (list) => [called(list), [row("Words", "all shown", "cut short")]],
       covers: (list) => [called(list), [row("Covers", "nothing", "“" + list[0].other + "”")]], faint: (list) => [called(list), [row("Contrast", list[0].from.toFixed(1), list[0].to.toFixed(1))]],
+      unseen,
       wraps: (list) => [called(list), [row("Lines", list[0].m, list[0].n)]], drops: (list) => [called(list), [row("Sits", "beside", "under"), ]],
       fewer: (list) => ["Each row", [row("Height", list[0].m, list[0].n), row("Rows in view", list[0].x, list[0].y)]], kept: (list) => [called(list), [only("Same as before")]],
       uneven: (list) => [called(list), [row("Height", "same as the " + (noun || "one beside it"), Math.abs(list[0].by) + (list[0].by > 0 ? " shorter" : " taller"))]],
       lines: (list) => [called(list), [row("Lines", list[0].m, list[0].n)]], rows: (list) => ["Each row", [row("Height", list[0].m, list[0].n)]], taller: (list) => ["Whole page", [row("Height", list[0].m, list[0].n)]],
     };
-    return [...found].map(([kind, list]) => ({ kind, needsALook: RANK[kind] <= 3, rank: RANK[kind], name: callout[kind](list)[0], rows: callout[kind](list)[1], ...(kind === "cut" ? { by: Math.max(...list.map((item) => item.by)) } : {}), about: list.filter((item) => item.now).map(({ was, now }) => ({ was, now })) })).sort((a, b) => a.rank - b.rank);
+    return [...found].map(([kind, list]) => ({ kind, needsALook: RANK[kind] <= 3, rank: RANK[kind], name: callout[kind](list)[0], rows: callout[kind](list)[1], ...(kind === "cut" ? { by: Math.max(...list.map((item) => item.by)) } : {}), about: list.filter((item) => item.now && !(kind === "unseen" && item.full && !list[0].full)).map(({ was, now }) => ({ was, now })) })).sort((a, b) => a.rank - b.rank);
   }
   // A changed word that is a fact (a number, a time, a price, a not), and words that fell under what can be read.
   const FACT = /[0-9$€£¥%]|^(am|pm|a\.m\.|p\.m\.|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|double|twice|once|not|no|never|only|free|must|may|cannot|can.t|won.t|don.t|before|after|until|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)$/i;

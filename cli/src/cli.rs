@@ -48,8 +48,8 @@ pub enum Ask {
     /// A compare page that is already made.
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
-    Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, page: Option<PathBuf>, notes: Option<String>, json: bool },
-    Annotate { picture: PathBuf, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
+    Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool },
+    Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
 
 const VALUED: &[&str] = &["--labels", "--fit", "--close-ups", "--theme", "--width", "--scale"];
@@ -117,7 +117,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
         let (name, joined) = match arg.split_once('=') { Some((n, v)) => (n, Some(v.to_string())), None => (arg.as_str(), None) };
         let mut value = || joined.clone().or_else(|| rest.next().cloned()).ok_or_else(|| wrong(format!("{name} needs a value after it.")));
         match name {
-            "--out" if named.is_none() => out = Some(value()?),
+            "--out" if named != Some("render") => out = Some(value()?),
             "--png" if named != Some("annotate") => out = match (out, value()?) { (Some(o), v) if o.ends_with(".html") || o.ends_with(".htm") => { page = Some(o); Some(v) } (_, v) => Some(v) },
             "--html" if named != Some("render") => page = Some(value()?),
             "--notes" if named != Some("render") => notes = Some(value()?),
@@ -140,19 +140,20 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
             _ => return Err(wrong("Name the picture to annotate:\n  diff-anything annotate diff.png <<'END'\n  a: short title | what it means\n  END")),
         };
         dress(&mut Look::default(), &set)?;
-        return Ok(Ask::Annotate { picture: whole(Path::new(picture)).with_extension("png"), page: page.map(|p| place(&p, &["html", "htm"])).transpose()?, notes, json, set });
+        return Ok(Ask::Annotate { picture: whole(Path::new(picture)).with_extension("png"), out: out.map(|p| place(&p, &["png"])).transpose()?, page: page.map(|p| place(&p, &["html", "htm"])).transpose()?, notes, json, set });
     }
     let [before, after] = &files[..] else { return Err(wrong("Give two HTML files, or two pictures:\n  diff-anything before.html after.html --out diff.png")) };
     let (before, after) = (exists(Path::new(before))?, exists(Path::new(after))?);
     let mut look = Look::default();
     if !set.iter().any(|(name, _)| name == "--theme") { look.theme = nearest_theme(); }
     dress(&mut look, &set)?;
+    let given = out.is_some() || page.is_some();
     // As with the scripts, --out can name the page: then the picture goes beside it.
     let out = place(out.as_deref().unwrap_or(match &page { Some(p) => p, None => "diff.png" }), &["png", "html", "htm"])?;
     let page = match page { Some(p) => Some(place(&p, &["html", "htm"])?), None => (!out.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))).then(|| out.clone()) };
     let picture = out.with_extension("png");
     if [Some(&picture), page.as_ref()].into_iter().flatten().any(|p| *p == before || *p == after) { return Err(wrong("That would write over one of the two files. Choose another --out.")); }
-    Ok(Ask::Compare { before, after, look, wide: set.iter().any(|(name, _)| name == "--width"), picture, page, notes, json })
+    Ok(Ask::Compare { before, after, look, wide: set.iter().any(|(name, _)| name == "--width"), picture, named: given, page, notes, json })
 }
 
 #[cfg(test)]

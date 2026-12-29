@@ -6,7 +6,7 @@ use anyrender::{
     RenderContext,
 };
 use glifo::FontEmbolden;
-use kurbo::{Affine, Diagonal2, Rect, Shape, Stroke};
+use kurbo::{Affine, Diagonal2, Shape, Stroke};
 use peniko::{BlendMode, Color, Compose, Fill, FontData, ImageBrush, Mix, StyleRef};
 use vello_common::paint::ImageSource;
 use vello_cpu::{PaintType, Pixmap};
