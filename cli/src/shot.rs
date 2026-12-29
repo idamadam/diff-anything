@@ -45,8 +45,9 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
     Ok((page, result, size))
 }
 
-/// Where everything on the page is, to tell whether a window of another size moves anything.
-const PLACES: &str = "[...document.querySelectorAll('body, body *')].map((node) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
+/// Where everything on the page is, to tell whether a window of another size moves anything. The body itself is always as
+/// wide as the window.
+const PLACES: &str = "[...document.querySelectorAll('body *')].map((node) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
 
 /// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
 pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> { look(html, width, png, None).map(|found| found.0) }

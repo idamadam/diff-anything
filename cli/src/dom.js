@@ -73,14 +73,14 @@
     get childNodes() { return $.children(this.$page.at, this.$id, false).map((id) => wrap(this.$page, id)); }
     get firstChild() { return this.childNodes[0] || null; }
     get lastChild() { return this.childNodes.at(-1) || null; }
-    get nextSibling() { const up = this.parentNode, all = up ? up.childNodes : []; return all[all.indexOf(this) + 1] || null; }
-    get previousSibling() { const up = this.parentNode, all = up ? up.childNodes : []; return all[all.indexOf(this) - 1] || null; }
+    get nextSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, false, false)); }
+    get previousSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, true, false)); }
     get textContent() { return $.text(this.$page.at, this.$id); }
     set textContent(value) { $.setText(this.$page.at, this.$id, value === null || value === undefined ? "" : String(value)); this.$page.changed(); }
     get isConnected() { let at = this; while (at.parentNode) at = at.parentNode; return at.nodeType === 9; }
     get baseURI() { return this.$page.url; }
     getRootNode() { let at = this; while (at.parentNode) at = at.parentNode; return at; }
-    contains(other) { for (let at = other; at; at = at.parentNode) if (at === this) return true; return false; }
+    contains(other) { return Boolean(other) && (other === this || (other.$page === this.$page && $.within(this.$page.at, other.$id, this.$id))); }
     compareDocumentPosition(other) {
       if (other === this) return 0;
       if (this.contains(other)) return 20; if (other.contains(this)) return 10;
@@ -160,8 +160,8 @@
     get children() { return $.children(this.$page.at, this.$id, true).map((id) => wrap(this.$page, id)); }
     get childElementCount() { return this.children.length; }
     get firstElementChild() { return this.children[0] || null; } get lastElementChild() { return this.children.at(-1) || null; }
-    get nextElementSibling() { const up = this.parentNode, all = up ? up.children : []; return all[all.indexOf(this) + 1] || null; }
-    get previousElementSibling() { const up = this.parentNode, all = up ? up.children : []; return all[all.indexOf(this) - 1] || null; }
+    get nextElementSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, false, true)); }
+    get previousElementSibling() { return wrap(this.$page, $.beside(this.$page.at, this.$id, true, true)); }
     getAttribute(name) { return $.attribute(this.$page.at, this.$id, this.namespaceURI === HTML ? String(name).toLowerCase() : String(name)) ?? null; }
     getAttributeNS(_, name) { return this.getAttribute(name) ?? this.getAttribute("xlink:" + name); }
     setAttribute(name, value) { $.setAttribute(this.$page.at, this.$id, this.namespaceURI === HTML ? String(name).toLowerCase() : String(name), text(value)); this.$page.changed(); }

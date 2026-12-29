@@ -49,6 +49,21 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         let Some(n) = d.get_node(node(id)) else { return vec![] };
         n.children.iter().filter(|c| d.get_node(**c).is_some_and(|c| c.is_element() || (!elements && !c.is_anonymous()))).map(|c| number(*c)).collect::<Vec<f64>>()
     }));
+    give!("within", |p, at: At, id: Id, up: Id| ask(&mut p, at, |d| {
+        let mut own = Some(node(id));
+        while let Some(at) = own { if at == node(up) { return true } own = d.get_node(at).and_then(|n| n.parent); }
+        false
+    }));
+    // What stands right after or before it.
+    give!("beside", |p, at: At, id: Id, back: bool, elements: bool| ask(&mut p, at, |d| {
+        let all = d.get_node(node(id)).and_then(|n| n.parent).and_then(|up| d.get_node(up)).map_or(&[][..], |up| &up.children[..]);
+        let mut from = all.iter().position(|c| *c == node(id)).map_or(-1, |at| at as i32 + if back { -1 } else { 1 });
+        while from >= 0 && let Some(c) = all.get(from as usize) {
+            if d.get_node(*c).is_some_and(|c| c.is_element() || (!elements && !c.is_anonymous())) { return Found(number(*c)) }
+            from += if back { -1 } else { 1 };
+        }
+        Found(some(None))
+    }));
     give!("text", |p, at: At, id: Id| ask(&mut p, at, |d| dom::text_of(d, node(id))));
     give!("setText", |p, at: At, id: Id, value: String| {
         if !p.may_write(at, node(id), true) || !p.may_make(at, 1) { return; }
