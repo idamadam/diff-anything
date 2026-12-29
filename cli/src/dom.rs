@@ -795,22 +795,13 @@ impl Pages {
         let folds = self.folds(0);
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         let ground = Rect::new(0.0, 0.0, w as f64, h as f64);
-        if changed || !thin.is_empty() {
-            let mut all = anyrender::Scene::new();
-            all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
-            crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
-            effects::embolden(&mut all, &thin);
-            let all = effects::finish(all, w, h);
-            renderer.render_to_vec(|scene| scene.append_scene(all, Affine::IDENTITY), &mut pixels);
-        } else {
-            renderer.render_to_vec(
-                |scene| {
-                    scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
-                    crate::strips::paint(scene, &mut self.main, &folds, (w, h));
-                },
-                &mut pixels,
-            );
-        }
+        let mut all = anyrender::Scene::new();
+        all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
+        crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
+        if !thin.is_empty() { effects::embolden(&mut all, &thin); }
+        effects::thin_out(&mut all);
+        if changed { all = effects::finish(all, w, h); }
+        renderer.render_to_vec(|scene| scene.append_scene(all, Affine::IDENTITY), &mut pixels);
         (w, h, pixels)
     }
 }

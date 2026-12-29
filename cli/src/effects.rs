@@ -71,6 +71,28 @@ pub fn embolden(scene: &mut Scene, thin: &Thin) {
     }
 }
 
+/// Leaves out the part of a shadow that is under its own box, where nobody sees it: every dot of it is worked out one by one.
+pub fn thin_out(scene: &mut Scene) {
+    let mut out = Vec::with_capacity(scene.commands.len() + 32);
+    for c in std::mem::take(&mut scene.commands) {
+        let RenderCommand::BoxShadow(own) = &c else { out.push(c); continue };
+        let [a, b, x, d, ..] = own.transform.as_coeffs();
+        let corners = &own.box_shape.radii;
+        let round = [corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left].iter().fold(0.0, |most: f64, r| most.max(r.x).max(r.y));
+        let hole = own.transform.transform_rect_bbox(own.box_shape.rect.inset(-round - 1.0));
+        let hole = Rect::new(hole.x0.ceil(), hole.y0.ceil(), hole.x1.floor(), hole.y1.floor());
+        if own.kind != anyrender::BoxShadowKind::OutsetUnclipped || own.std_dev <= 0.0 || a <= 0.0 || d <= 0.0 || b != 0.0 || x != 0.0 || hole.width() < 60.0 || hole.height() < 60.0 { out.push(c); continue }
+        let far = own.std_dev * 3.0 + own.spread.abs() + own.offset.x.abs().max(own.offset.y.abs()) + 2.0;
+        let all = own.transform.transform_rect_bbox(own.box_shape.rect.inflate(far, far)).expand();
+        for part in [Rect::new(all.x0, all.y0, all.x1, hole.y0), Rect::new(all.x0, hole.y1, all.x1, all.y1), Rect::new(all.x0, hole.y0, hole.x0, hole.y1), Rect::new(hole.x1, hole.y0, all.x1, hole.y1)] {
+            out.push(RenderCommand::PushClipLayer(ClipCommand { fill: Fill::NonZero, transform: Affine::IDENTITY, clip: part.to_path(0.1) }));
+            out.push(RenderCommand::BoxShadow(own.clone()));
+            out.push(RenderCommand::PopLayer);
+        }
+    }
+    scene.commands = out;
+}
+
 /// Marks every element that something is done to. Says whether there is any.
 pub fn prepare(doc: &mut BaseDocument) -> bool {
     use style::values::computed::basic_shape::ClipPath;
