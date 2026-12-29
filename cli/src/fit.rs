@@ -156,6 +156,7 @@ impl Fits {
             let inside: HashSet<_> = elements(doc, &self.work.within).into_iter().collect();
             self.fixes = old.extract_if(|id, _| !inside.contains(id)).collect();
         }
+        if self.work.within.is_none() { crate::letters::back(doc); }
         let mut change = doc.mutate();
         for id in old.keys() {
             if change.doc.get_node(*id).is_some() {

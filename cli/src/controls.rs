@@ -36,11 +36,11 @@ input[type=color]:disabled,:is(button,input[type=button],input[type=submit],inpu
 select:is(:disabled,fieldset[disabled] *){color:rgb(128,128,128);border-color:rgba(118,118,118,0.3)}option[disabled]{color:rgb(128,128,128)}";
 
 /// The parts of a control that a page can style by name, and the short names they go by here.
-const PARTS: [(&str, &str); 13] = [
+const PARTS: [(&str, &str); 14] = [
     ("placeholder", "words"), ("-webkit-input-placeholder", "words"), ("-webkit-progress-bar", "bar"), ("-webkit-progress-value", "value"),
     ("-webkit-meter-bar", "bar"), ("-webkit-meter-optimum-value", "value"), ("-webkit-slider-runnable-track", "bar"), ("-webkit-slider-thumb", "value"),
     ("-webkit-details-marker", "marker"), ("marker", "marker"), ("file-selector-button", "button"), ("-webkit-file-upload-button", "button"),
-    ("-webkit-calendar-picker-indicator", "icon"),
+    ("-webkit-calendar-picker-indicator", "icon"), ("first-letter", "letter"),
 ];
 
 /// The properties that the engine does not read.
@@ -71,7 +71,9 @@ fn echo(css: &str, names: &mut Vec<String>) -> String {
         if head.contains("::-moz-") || head.contains("::-ms-") { continue; }
         let said: Vec<(&str, &str)> = split(body, ';').into_iter().filter_map(|one| one.split_once(':')).map(|(name, value)| (name.trim(), value.trim())).filter(|(name, _)| !name.contains(['{', '&', ' '])).collect();
         for one in split(head, ',') {
-            let one = one.trim();
+            // The one of them that can be written with a single colon.
+            let one = one.trim().strip_suffix(":first-letter").map_or(one.trim().to_string(), |own| format!("{}::first-letter", own.trim_end_matches(':')));
+            let one = one.as_str();
             let part = one.rsplit_once("::").and_then(|(base, name)| PARTS.iter().find(|(own, _)| *own == name).map(|(_, short)| (base.trim_end_matches(' '), *short, base.ends_with(' '))));
             let mut rule = String::new();
             for (name, value) in &said {
@@ -156,7 +158,7 @@ pub fn ours(doc: &BaseDocument, id: NodeId, name: &str) -> String {
 }
 
 /// Everything the page says about a part of a control, as CSS.
-fn part(doc: &BaseDocument, id: NodeId, short: &str, names: &[String]) -> String {
+pub fn part(doc: &BaseDocument, id: NodeId, short: &str, names: &[String]) -> String {
     names.iter().filter_map(|own| own.strip_prefix(short)?.strip_prefix('-').map(|name| (own, name))).filter_map(|(own, name)| {
         let value = look(doc, id, &format!("--da-{own}"));
         let value = value.trim().trim_end_matches("!important").trim();

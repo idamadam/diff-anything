@@ -217,7 +217,8 @@ pub fn moved(doc: &BaseDocument, folds: &Folds, id: NodeId) -> (f64, f64) {
 pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, folds: &Folds, (w, h): (u32, u32)) {
     use style::values::computed::Color;
     const SCALE: f64 = crate::dom::DENSITY as f64;
-    if folds.is_empty() { return blitz_paint::paint_scene(scene, doc, 1.0, w, h, 0, 0) }
+    let turned: Vec<_> = crate::turns::all(doc).into_iter().filter(|(id, _)| over(doc, folds, *id).is_none()).collect();
+    if folds.is_empty() && turned.is_empty() { return blitz_paint::paint_scene(scene, doc, 1.0, w, h, 0, 0) }
     type Styles = style::servo_arc::Arc<style::properties::ComputedValues>;
     fn restyle(doc: &mut BaseDocument, id: NodeId, kept: &mut Vec<(NodeId, Styles)>, act: impl FnOnce(&mut style::properties::ComputedValues)) {
         let Some(mut data) = doc.get_node_mut(id).and_then(|n| n.try_stylo_element_data_mut()).and_then(|d| d.get_mut()) else { return };
@@ -228,6 +229,16 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
     fn back(doc: &mut BaseDocument, kept: Vec<(NodeId, Styles)>) {
         for (id, own) in kept.into_iter().rev() {
             if let Some(mut data) = doc.get_node_mut(id).and_then(|n| n.try_stylo_element_data_mut()).and_then(|d| d.get_mut()) { data.styles.primary = Some(own); }
+        }
+    }
+    // Something with a place of its own is drawn with what that goes by, and not with what it is in.
+    fn hide(doc: &mut BaseDocument, id: NodeId, kept: &mut Vec<(NodeId, Styles)>) {
+        restyle(doc, id, kept, |s| s.mutate_effects().opacity = 0.0);
+        let mut stack = doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
+        while let Some(id) = stack.pop() {
+            let Some(node) = doc.get_node(id).filter(|n| n.is_element()) else { continue };
+            stack.extend(node.children.iter().copied());
+            if node.primary_styles().is_some_and(|s| s.get_box().position != style::values::computed::PositionProperty::Static) { restyle(doc, id, kept, |s| s.mutate_effects().opacity = 0.0); }
         }
     }
     let inside = |doc: &BaseDocument, id: NodeId| doc.get_node(id).and_then(|n| n.layout_children.borrow().as_ref().map(|all| all.to_vec())).unwrap_or_default();
@@ -254,7 +265,7 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
                 own.overflow_y = style::values::computed::Overflow::Visible;
             });
             if these.contains(up) { continue }
-            for other in inside(doc, *up) { if !round.contains(&other) && !these.contains(&other) { restyle(doc, other, &mut kept, |s| s.mutate_effects().opacity = 0.0); } }
+            for other in inside(doc, *up) { if !round.contains(&other) && !these.contains(&other) { hide(doc, other, &mut kept); } }
         }
         kept
     };
@@ -263,8 +274,8 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
     let mut above: Vec<NodeId> = vec![];
     let mut stack = doc.try_root_element().map(|n| n.children.to_vec()).unwrap_or_default();
     while let Some(id) = stack.pop() {
-        if folds.contains_key(&id) || !doc.get_node(id).is_some_and(|n| n.is_element() && !crate::dom::is_svg(n)) { continue }
-        if lies(doc, id) && !folds.keys().any(|f| { let mut at = Some(*f); while let Some(up) = at { if up == id { return true } at = doc.get_node(up).and_then(|n| n.parent); } false }) { above.push(id); continue }
+        if folds.contains_key(&id) || turned.iter().any(|(own, _)| *own == id) || !doc.get_node(id).is_some_and(|n| n.is_element() && !crate::dom::is_svg(n)) { continue }
+        if lies(doc, id) && !folds.keys().chain(turned.iter().map(|(id, _)| id)).any(|f| { let mut at = Some(*f); while let Some(up) = at { if up == id { return true } at = doc.get_node(up).and_then(|n| n.parent); } false }) { above.push(id); continue }
         stack.extend(doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default());
     }
     // First everything else.
@@ -272,9 +283,9 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
     let mut words = vec![];
     let mut ids: Vec<NodeId> = folds.keys().copied().collect();
     ids.sort_by_key(|id| id.as_u64());
-    for id in &above { restyle(doc, *id, &mut kept, |s| s.mutate_effects().opacity = 0.0); }
+    for id in above.iter().chain(turned.iter().map(|(id, _)| id)) { hide(doc, *id, &mut kept); }
     for id in &ids {
-        for child in inside(doc, *id) { restyle(doc, child, &mut kept, |s| s.mutate_effects().opacity = 0.0); }
+        for child in inside(doc, *id) { hide(doc, child, &mut kept); }
         if let Some(node) = doc.get_node_mut(*id) && node.flags.is_inline_root() {
             node.flags.remove(blitz_dom::node::NodeFlags::IS_INLINE_ROOT);
             words.push(*id);
@@ -301,6 +312,14 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
             scene.pop_layer();
         }
         rules(scene, doc, id, fold, (x, y));
+    }
+    for (id, inside) in turned {
+        let mut kept = only(doc, &[id], false);
+        for id in inside { hide(doc, id, &mut kept); }
+        let mut flat = anyrender::Scene::new();
+        blitz_paint::paint_scene(&mut flat, doc, 1.0, w, h, 0, 0);
+        back(doc, kept);
+        crate::turns::draw(scene, doc, id, flat, (w, h));
     }
     if above.is_empty() { return }
     let kept = only(doc, &above, false);

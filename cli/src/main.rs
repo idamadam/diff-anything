@@ -9,6 +9,7 @@ mod fonts;
 mod grids;
 mod guest;
 mod inline;
+mod letters;
 mod pages;
 mod picture;
 mod pictures;
@@ -17,6 +18,7 @@ mod reader;
 mod script;
 mod shot;
 mod strips;
+mod turns;
 mod words;
 
 use std::io::{IsTerminal, Read};

@@ -207,6 +207,7 @@ impl Pages {
                 self.main.resolve_at_frame_time();
             }
             let all = own.work.within.is_none();
+            if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
             if all { self.strip(page, &mut own, crate::strips::lay); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
             for (step, find) in [crate::controls::fill as Find, crate::controls::settle, fit::from_style, fit::columns, fit::snug, fit::from_lines].into_iter().enumerate() {
@@ -394,8 +395,8 @@ impl Pages {
         const RAW: [&str; 7] = ["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext"];
         fn write(doc: &BaseDocument, node: &Node, raw: bool, own: &dyn Fn(NodeId, &str) -> Option<Option<String>>, out: &mut String) {
             match &node.data {
-                NodeData::Text(text) if raw => out.push_str(&text.content),
-                NodeData::Text(text) => out.push_str(&escaped(&text.content, false)),
+                NodeData::Text(text) if raw => out.push_str(&crate::letters::said(doc, node.id, &text.content)),
+                NodeData::Text(text) => out.push_str(&escaped(&crate::letters::said(doc, node.id, &text.content), false)),
                 NodeData::Comment { contents } => { out.push_str("<!--"); out.push_str(contents); out.push_str("-->"); }
                 _ => {
                     let Some(element) = node.element_data() else { return };
@@ -534,7 +535,13 @@ impl Pages {
         }
         let folds = self.folds(page);
         self.with(page, |doc| {
-            let rects = text_boxes(doc, id, from, to).into_iter().map(|r| turned(doc, id, r)).collect();
+            let mut rects = text_boxes(doc, id, from, to);
+            if let Some((of, first, last)) = crate::letters::of(doc, id).filter(|(_, a, b)| from < *b && to > *a) {
+                rects = if to > last { text_boxes(doc, id, from.max(last), to) } else { vec![] };
+                let own = doc.get_node(of).and_then(|n| n.before()).and_then(|b| doc.get_node(b)?.children.first().copied());
+                if let Some(own) = own { rects.splice(0..0, text_boxes(doc, own, from.saturating_sub(first), to.min(last) - first)); }
+            }
+            let rects = rects.into_iter().map(|r| turned(doc, id, r)).collect();
             crate::strips::folded(doc, &folds, id, rects, true).into_iter().flat_map(flat).collect()
         }).unwrap_or_default()
     }
@@ -851,7 +858,7 @@ pub fn drawing_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
 
 /// A box as it comes out after everything around it has been turned, scaled or nudged with `transform`.
 pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
-    let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| Point::new(x, y));
+    let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| euclid::default::Point3D::new(x, y, 0.0));
     let (mut at, mut any) = (Some(id), false);
     while let Some(id) = at {
         let Some(node) = doc.get_node(id) else { break };
@@ -864,8 +871,11 @@ pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
             let turn = Affine::new([c[0], c[1], c[2], c[3], c[4] / scale, c[5] / scale]);
             for corner in &mut corners {
                 let moved = turn * Point::new(corner.x - own.x, corner.y - own.y);
-                *corner = Point::new(moved.x + own.x, moved.y + own.y);
+                (corner.x, corner.y) = (moved.x + own.x, moved.y + own.y);
             }
+            any = true;
+        } else if let Some(turn) = crate::turns::turn(doc, id) {
+            crate::turns::move_points(doc, id, &turn, &mut corners);
             any = true;
         }
         at = node.parent;
@@ -1156,7 +1166,7 @@ pub fn make(doc: &mut BaseDocument, space: &str, tag: &str) -> NodeId {
 pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
     match doc.get_node(id) {
         Some(node) => match &node.data {
-            NodeData::Text(text) => text.content.to_string(),
+            NodeData::Text(text) => crate::letters::said(doc, id, &text.content),
             NodeData::Comment { contents } => contents.to_string(),
             _ => { let mut out = String::new(); gather(doc, node, &mut out); out }
         },
@@ -1167,7 +1177,7 @@ pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
 fn gather(doc: &BaseDocument, node: &Node, out: &mut String) {
     for child in &node.children {
         if let Some(child) = doc.get_node(*child) {
-            if let NodeData::Text(text) = &child.data { out.push_str(&text.content) } else { gather(doc, child, out) }
+            if let NodeData::Text(text) = &child.data { out.push_str(&crate::letters::said(doc, child.id, &text.content)) } else { gather(doc, child, out) }
         }
     }
 }
