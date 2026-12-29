@@ -15,6 +15,7 @@ use blitz_dom::{BaseDocument, NodeId};
 use rquickjs::context::EvalOptions;
 use rquickjs::{CatchResultExt, Context, Ctx, FromJs, Function, IntoJs, Module, Object, Persistent, Runtime, Value};
 
+use crate::script::Said;
 use crate::dom::Pages;
 use crate::script::{self, Shared};
 
@@ -85,15 +86,15 @@ fn letters(pages: &Pages, more: usize) -> bool {
     if hold.letters.get() > LETTERS { hold.stop(TOO_MUCH); }
     hold.letters.get() <= LETTERS
 }
-impl Own for String {
+impl Own for Said {
     type Plain = String;
-    fn own(&self, pages: &mut Pages) -> bool { letters(pages, self.len()) }
-    fn plain(self) -> String { self }
+    fn own(&self, pages: &mut Pages) -> bool { letters(pages, self.0.len()) }
+    fn plain(self) -> String { self.0 }
 }
-impl Own for Option<String> {
+impl Own for Option<Said> {
     type Plain = Option<String>;
-    fn own(&self, pages: &mut Pages) -> bool { letters(pages, self.as_ref().map_or(0, String::len)) }
-    fn plain(self) -> Option<String> { self }
+    fn own(&self, pages: &mut Pages) -> bool { letters(pages, self.as_ref().map_or(0, |own| own.0.len())) }
+    fn plain(self) -> Option<String> { self.map(|own| own.0) }
 }
 impl Own for At {
     type Plain = usize;
@@ -531,9 +532,9 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     out.set("part", Function::new(c.clone(), |c: Ctx<'js>, name: String| -> rquickjs::Result<Value<'js>> {
         c.eval(if name == "canvas" { include_str!("canvas.js") } else { include_str!("intl.js") })
     })?)?;
-    give!("selector", |p, selector: String| { let at = p.held.as_ref().map_or(p.looking, |hold| hold.page); p.with(at, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false) });
-    give!("byId", |p, at: At, name: String| p.with(at, |d| found(d.get_element_by_id(&name))).unwrap_or_default());
-    give!("comment", |p, at: At, words: String| if p.may_make(at, 1) { p.with(at, |d| found(Some(d.mutate().create_comment_node(&words)))).unwrap_or_default() } else { Found::default() });
+    give!("selector", |p, selector: Said| { let at = p.held.as_ref().map_or(p.looking, |hold| hold.page); p.with(at, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false) });
+    give!("byId", |p, at: At, name: Said| p.with(at, |d| found(d.get_element_by_id(&name))).unwrap_or_default());
+    give!("comment", |p, at: At, words: Said| if p.may_make(at, 1) { p.with(at, |d| found(Some(d.mutate().create_comment_node(&words)))).unwrap_or_default() } else { Found::default() });
     give!("content", |p, at: At, id: Id| if p.may_write(at, node(id), false) { p.with(at, |d| found(Some(d.mutate().template_contents(node(id))))).unwrap_or_default() } else { Found::default() });
     give!("scrolled", |p, at: At, id: Id| p.with(at, |d| d.get_node(node(id)).filter(|n| n.is_element()).map(|n| vec![n.scroll_offset().x, n.scroll_offset().y])).flatten().unwrap_or_else(|| vec![0.0, 0.0]));
     give!("scroll", |p, at: At, id: Id, x: f64, y: f64| {
@@ -544,7 +545,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
         }
     });
     // A field holds what it shows apart from what is written in the page. The engine makes that when it is laid out.
-    give!("setWords", |p, at: At, id: Id, value: String| if p.may_write(at, node(id), false) {
+    give!("setWords", |p, at: At, id: Id, value: Said| if p.may_write(at, node(id), false) {
         p.settle();
         p.change_in(at, node(id), |d| d.mutate().set_attribute(node(id), crate::dom::html_name("value"), &value));
         p.words.insert((at, node(id)), value);
@@ -557,7 +558,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
         });
     });
     give!("some", |p, at: At, id: Id, on: bool| if p.may_write(at, node(id), false) { if on { p.some.insert((at, node(id))); } else { p.some.remove(&(at, node(id))); } });
-    give!("draw", |p, at: At, id: Id, svg: String| if p.may_write(at, node(id), false) { p.draw_canvas(at, node(id), svg); });
+    give!("draw", |p, at: At, id: Id, svg: Said| if p.may_write(at, node(id), false) { p.draw_canvas(at, node(id), svg); });
     let name = RefCell::new(HashSet::new());
     // Says what this cannot do, or what went wrong, once.
     let shared = pages.clone();

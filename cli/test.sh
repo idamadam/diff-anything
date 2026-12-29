@@ -189,5 +189,9 @@ printf '<!doctype html><style>body{margin:10px;font:16px/1.4 Arial}img{width:120
 echo 'JSON.stringify([...document.querySelectorAll("img")].map((one) => one.getBoundingClientRect()).map((box) => [box.width < 80, Math.round(box.height)]))' > gone.js
 if [ "$("$program" probe gone.html gone.js 640)" = '[[true,22],[false,80]]' ]; then ok; else no "a picture that is not there"; fi
 
+# Script that cuts words in the middle of an emoji leaves half a letter.
+printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); document.body.textContent.length' > half.js
+if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi
+
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]
