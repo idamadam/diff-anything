@@ -322,6 +322,18 @@ pub fn compute_replaced_layout(
         return LayoutOutput::from_sizes(size + pb_sum, overflow_rect_for(size));
     }
 
+    // diff-anything: a side that the page gives stays as it is, whatever happens to the other. The rules below that
+    // keep both in step are for when neither is given.
+    if style_size.width.is_some() || style_size.height.is_some() {
+        let given = style_size.maybe_clamp(min_size, max_size);
+        let size = given
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .unwrap_or(inherent_size)
+            .maybe_clamp(min_size, max_size)
+            .map(|s| s.max(0.0));
+        return LayoutOutput::from_sizes(size + pb_sum, overflow_rect_for(size));
+    }
+
     let unclamped_size = if style_size.width.is_some() | style_size.height.is_some() {
         style_size
             .maybe_apply_aspect_ratio(aspect_ratio)

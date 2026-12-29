@@ -136,7 +136,16 @@ impl TextInputData {
             return 0.0;
         }
         self.editor.try_layout().map_or(0.0, |layout| {
-            ((content_box_height - layout.height() / layout.scale()) / 2.0).max(0.0)
+            // diff-anything: what is centred is the letters' own height, in whole dots. A line taller than the
+            // room for it still has its middle in the middle.
+            let (scale, room) = (layout.scale(), content_box_height * layout.scale());
+            let Some(line) = layout.lines().next().map(|line| *line.metrics()) else { return 0.0 };
+            let Some(own) = layout.root_span_metrics() else { return 0.0 };
+            let (over, under) = (own.ascent.round(), own.descent.round());
+            let stands = room - ((room - over - under) / 2.0).ceil() - under;
+            // As in a line of words, where part of what hangs below was rounded away.
+            let short = cfg!(target_os = "linux") && own.exact.0.round() < own.exact.0 - 0.001;
+            (stands - line.baseline - if short { 1.0 } else { 0.0 }) / scale
         })
     }
 

@@ -1,5 +1,4 @@
 use blitz_traits::node_id::NodeId;
-use core::str;
 use std::sync::Arc;
 use stylo_taffy::CopyStyleGetters;
 
@@ -440,10 +439,11 @@ fn collect_layout_children_with_wrap(
         // Handle text inputs
         let tag_name = el.name.local.as_ref();
         if matches!(tag_name, "input" | "textarea") {
-            let type_attr: Option<&str> = doc.nodes[container_node_id]
+            let type_attr: Option<String> = doc.nodes[container_node_id]
                 .data
                 .downcast_element()
-                .and_then(|el| el.attr(local_name!("type")));
+                .and_then(|el| el.kind());
+            let type_attr = type_attr.as_deref();
             if tag_name == "textarea" {
                 create_text_editor(doc, container_node_id, true, false);
                 return;
@@ -1072,7 +1072,7 @@ pub(crate) fn find_inline_layout_embedded_boxes(
             NodeData::Element(element_data) | NodeData::AnonymousBlock(element_data) => {
                 // if the input type is hidden, hide it
                 if *element_data.name.local == *"input" {
-                    if let Some("hidden") = element_data.attr(local_name!("type")) {
+                    if let Some("hidden") = element_data.kind().as_deref() {
                         return;
                     }
                 }

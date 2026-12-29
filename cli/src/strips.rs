@@ -278,6 +278,8 @@ pub fn paint(scene: &mut impl anyrender::PaintScene, doc: &mut BaseDocument, fol
     while let Some(id) = stack.pop() {
         if folds.contains_key(&id) || turned.iter().any(|(own, _)| *own == id) || !doc.get_node(id).is_some_and(|n| n.is_element() && !crate::dom::is_svg(n)) { continue }
         if lies(doc, id) && !folds.keys().chain(turned.iter().map(|(id, _)| id)).any(|f| { let mut at = Some(*f); while let Some(up) = at { if up == id { return true } at = doc.get_node(up).and_then(|n| n.parent); } false }) { above.push(id); continue }
+        // What is cut off at the edge of a box stays in it.
+        if ["overflow-x", "overflow-y"].iter().any(|side| look(doc, id, side) != "visible") { continue }
         stack.extend(doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default());
     }
     // First everything else.

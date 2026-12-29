@@ -193,7 +193,7 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
         let size = node.final_layout().size;
         let of = |l: &LengthPercentage, whole: f32| l.resolve(CSSPixelLength::new(whole)).px();
         let round = corners.map(|r| (of(&r.0.width.0, size.width), of(&r.0.height.0, size.height)));
-        let sharp = !cut && matches!(own.get_svg().clip_path, ClipPath::None) && round.iter().any(|r| r.0 > 0.0 && r.1 > 0.0) && node.element_data().and_then(|e| e.image_data()).is_some_and(|i| matches!(i, blitz_dom::node::ImageData::Svg(_)));
+        let sharp = !cut && matches!(own.get_svg().clip_path, ClipPath::None) && round.iter().any(|r| r.0 > 0.0 && r.1 > 0.0) && node.element_data().and_then(|e| e.image_data()).is_some_and(|i| matches!(i, blitz_dom::node::ImageData::Svg(_))) && crate::controls::tag(node) == "svg";
         if !faded && !filtered && !cut && !sharp && !masked && effects.backdrop_filter.0.is_empty() { continue }
         let ink = own.get_inherited_text().color;
         let shape = if cut { outline(&own.get_svg().clip_path, size.width as f64, size.height as f64) }

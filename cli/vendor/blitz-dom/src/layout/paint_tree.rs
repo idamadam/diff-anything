@@ -526,6 +526,11 @@ fn node_to_paint_order(node: &Node, is_flex_or_grid: bool) -> (i32, i32) {
         return (0, 0);
     };
     let position = style.clone_position();
+    // diff-anything: one that is faded, turned or moved lies over what is in the flow, as if it were positioned.
+    let position = match position {
+        Position::Static if node.is_stacking_context_root(is_flex_or_grid) => Position::Relative,
+        own => own,
+    };
     if is_flex_or_grid {
         match position {
             Position::Static => (0, style.clone_order()),

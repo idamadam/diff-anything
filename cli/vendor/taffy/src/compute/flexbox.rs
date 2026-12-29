@@ -299,7 +299,7 @@ pub fn compute_flexbox_layout(
     });
 
     // The size of the container should be floored by the padding and border
-    let styled_based_known_dimensions =
+    let mut styled_based_known_dimensions =
         known_dimensions.or(min_max_definite_size.or(clamped_style_size).maybe_max(padding_border_sum));
 
     // Skip layout when both dimensions are known, or when only the known width was requested.
@@ -330,7 +330,28 @@ pub fn compute_flexbox_layout(
     }
 
     debug_log!("FLEX:", dbg:style.flex_direction());
+
+    // diff-anything: a column as wide as what is in it settles its width first. Only then are the shares of it that
+    // its items ask for known.
+    let settles = styled_based_known_dimensions.width.is_none()
+        && style.flex_direction().is_column()
+        && !(run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal)
+        && run_mode != RunMode::PerformHiddenLayout;
     drop(style);
+    if settles {
+        let shares = tree.child_ids(node).any(|child| {
+            let own = tree.get_flexbox_child_style(child);
+            let share = |of: Dimension| {
+                let at = |basis: Option<f32>| of.maybe_resolve(basis, |val, basis| tree.calc(val, basis));
+                own.position() != Position::Absolute && at(None).is_none() && at(Some(100.0)).is_some()
+            };
+            share(own.size().width) || share(own.min_size().width.into()) || share(own.max_size().width.into())
+        });
+        if shares {
+            let first = LayoutInput { run_mode: RunMode::ComputeSize, axis: RequestedAxis::Horizontal, ..inputs };
+            styled_based_known_dimensions.width = Some(compute_flexbox_layout(tree, node, first).size.width);
+        }
+    }
 
     // Normalize the definiteness flags: they only apply to dimensions which were passed in as known
     // by the parent. Dimensions resolved from the node's own style are always definite.

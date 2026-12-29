@@ -20,6 +20,8 @@ pub fn turn(doc: &BaseDocument, id: NodeId) -> Option<Transform3D<f64>> {
     let long = |v: f64| style::values::computed::CSSPixelLength::new(v as f32);
     let size = euclid::Rect::new(euclid::Point2D::new(long(0.0), long(0.0)), euclid::Size2D::new(long(at.width), long(at.height)));
     let (list, _) = own.transform.to_transform_3d_matrix_f64(Some(&size)).ok()?;
+    // One that moves nothing, such as `translate(0, 0)`, is flat too, though the engine says nothing of it.
+    if spin.is_none() && list.is_2d() { return None }
     let mut all = Transform3D::from_untyped(&list.to_untyped());
     if let Some((x, y, z, by)) = spin { let long = (x * x + y * y + z * z).sqrt(); all = all.then(&Transform3D::rotation(x / long, y / long, z / long, euclid::Angle::radians(by))); }
     let from = (at.x + around(&own.transform_origin.horizontal, at.width), at.y + around(&own.transform_origin.vertical, at.height), own.transform_origin.depth.px() as f64);

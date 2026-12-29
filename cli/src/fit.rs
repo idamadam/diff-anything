@@ -13,7 +13,7 @@ const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
 pub const DEFAULTS: &str = "li{text-align:inherit}table[align=center i]{margin-inline:auto}input,select,textarea{color:#000}rt{line-height:normal}\
-input,select,textarea,button{font-weight:400;font-style:normal;font-variant:normal}input,select,textarea{text-align:start}\
+input,select,textarea,button{font-weight:400;font-style:normal;font-variant:normal;font-feature-settings:normal;font-variation-settings:normal}input,select,textarea{text-align:start}\
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\

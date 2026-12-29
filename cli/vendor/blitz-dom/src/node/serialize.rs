@@ -169,7 +169,59 @@ impl Node {
             skip_root_background: true,
         };
         self.write_outer_html_in_style(&mut output, opts, 0);
+        self.bring_shared(&mut output, opts);
         output
+    }
+
+    /// diff-anything: a drawing can use the parts, colours and masks of other drawings on the page (a sheet of icons).
+    /// They are copied into it, as the drawing is read on its own.
+    #[cfg(feature = "svg")]
+    fn bring_shared(&self, output: &mut String, opts: SerializeOpts) {
+        let mut asked: Vec<String> = vec![];
+        let mut from = 0;
+        while asked.len() < 1000 {
+            let mut new: Vec<String> = vec![];
+            for start in ["href=\"#", "url(#", "url(&quot;#", "url('#"] {
+                for (at, _) in output[from..].match_indices(start) {
+                    let rest = &output[from + at + start.len()..];
+                    let name = &rest[..rest.find(['"', ')', '&', '\'']).unwrap_or(0)];
+                    if !name.is_empty()
+                        && !asked.iter().chain(&new).any(|own| own == name)
+                        && !output.contains(&format!(" id=\"{name}\""))
+                    {
+                        new.push(name.to_string());
+                    }
+                }
+            }
+            let Some(end) = output.rfind("</").filter(|_| !new.is_empty()).or_else(|| (!new.is_empty()).then_some(output.len())) else { return };
+            let mut parts = String::from("<defs>");
+            for (_, node) in self.tree().iter() {
+                let Some(id) = node.attr(local_name!("id")) else { continue };
+                if new.iter().any(|own| own == id) && node.element_data().is_some_and(|e| e.name.ns == ns!(svg)) {
+                    node.write_outer_html_in_style(&mut parts, opts, 1);
+                }
+            }
+            parts.push_str("</defs>");
+            if end == output.len() { return }
+            output.insert_str(end, &parts);
+            from = end;
+            asked.extend(new);
+        }
+    }
+
+    /// diff-anything: whether what is drawn here is drawn where a `<use>` asks for it, in the colours it has there.
+    pub fn is_shared(&self) -> bool {
+        let mut at = Some(self);
+        while let Some(node) = at {
+            let Some(own) = node.element_data().filter(|e| e.name.ns == ns!(svg)) else { return false };
+            match &*own.name.local {
+                "symbol" | "defs" => return true,
+                "linearGradient" | "radialGradient" | "pattern" | "mask" | "clipPath" | "marker" | "filter" => return false,
+                _ => {}
+            }
+            at = node.parent.map(|up| &self.tree()[up]);
+        }
+        false
     }
 
     fn write_outer_html_in_style(&self, writer: &mut String, opts: SerializeOpts, nesting: usize) {
@@ -178,7 +230,7 @@ impl Node {
         let has_children = !self.children.is_empty();
         let current_color = opts
             .resolve_current_color
-            .then(|| self.primary_styles())
+            .then(|| self.primary_styles().filter(|_| !self.is_shared()))
             .flatten()
             .map(|style| style.clone_color())
             .map(|color| color.to_css_string());

@@ -26,6 +26,13 @@ const PAINT: &[&str] = &[
     "word-spacing", "font-variant-caps", "font-stretch", "text-decoration-line", "filter",
 ];
 
+/// Those of them that a part takes from what it is in.
+const INHERITED: &[&str] = &[
+    "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap",
+    "stroke-linejoin", "visibility", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor", "clip-rule",
+    "stroke-miterlimit", "paint-order", "word-spacing", "font-variant-caps", "font-stretch",
+];
+
 /// What an iframe held, as a drawing.
 struct Drawn(anyrender::Scene);
 impl blitz_dom::Widget for Drawn {
@@ -108,7 +115,7 @@ impl Pages {
         });
         drop(look);
         let _span = crate::times::span("read the html");
-        let main = HtmlDocument::from_html(
+        let mut main = HtmlDocument::from_html(
             html,
             DocumentConfig {
                 viewport: Some(viewport(width, height)),
@@ -120,6 +127,7 @@ impl Pages {
                 ..Default::default()
             },
         );
+        crate::controls::group(&mut main);
         (Self { fonts, main, frames: vec![], dirty: true, over: None, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes"), marks: Default::default(), shown: vec![], read: Default::default() }, done)
     }
 
@@ -447,8 +455,13 @@ impl Pages {
                         if !style.is_empty() && !style.trim_end().ends_with(';') {
                             style.push(';');
                         }
+                        // What is drawn where it is used takes what it does not say itself from there.
+                        let up = node.parent.filter(|_| node.is_shared());
+                        if node.element_data().is_some_and(|e| &*e.name.local == "use") { style.push_str(&format!("color:{};", web_colour(&value_of(doc, id, "color")))); }
                         for name in PAINT {
                             let value = value_of(doc, id, name);
+                            if INHERITED.contains(name) && up.is_some_and(|up| value_of(doc, up, name) == value) { continue }
+                            if up.is_some() && node.attr(LocalName::from(*name)).is_some_and(|v| v.trim().eq_ignore_ascii_case("currentcolor")) { continue }
                             // `auto`, or no filter, may only mean that the engine does not read this from an attribute.
                             if !value.is_empty() && value != "auto" && !(*name == "filter" && value == "none") {
                                 style.push_str(&format!("{name}:{};", if *name == "filter" { hexed(&nearby(&value)) } else { web_colour(&nearby(&value)) }));
@@ -918,7 +931,7 @@ todo.push((id, vec![("style", own, style)], mark));
         let mut changed = false;
         for page in 0..=self.frames.len() { changed |= self.with(page, effects::prepare) == Some(true); }
         let mut thin = Default::default();
-        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| { effects::dots(doc); effects::underline(doc); effects::set_right(doc, &mut fonts, &mut thin) }); }
+        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| { effects::dots(doc); effects::underline(doc); effects::set_right(doc, &mut fonts, &mut thin); frame_words(doc) }); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         // Asked for as zeros, so that the cores that draw also take the memory, and not one of them all of it first.
@@ -930,6 +943,7 @@ todo.push((id, vec![("style", own, style)], mark));
         let scene = crate::times::span("picture: scene");
         crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
         if !thin.is_empty() { effects::embolden(&mut all, &thin); }
+        if std::env::var("DBG").is_ok() { for c in &all.commands { eprintln!("{}", format!("{c:?}").chars().take(330).collect::<String>()); } }
         drop(scene);
         let letters = crate::times::span("picture: letters");
         crate::picture::like_chrome(&mut all);
@@ -1140,7 +1154,9 @@ pub fn wide(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     use skrifa::{MetadataProvider, instance::{LocationRef, Size}};
     let field = doc.get_node(id)?.element_data()?.text_input_data()?;
     let run = field.letter.as_ref()?.lines().next()?.runs().next().map(|r| (r.font().clone(), r.font_size()))?;
-    let own = skrifa::FontRef::from_index(run.0.data.as_ref(), run.0.index).ok()?.metrics(Size::new(run.1), LocationRef::default());
+    // The letters are set in whole 64ths of a dot, but these are worked out from the size that was asked for.
+    let asked = doc.get_node(id)?.primary_styles().map(|s| s.clone_font().font_size.computed_size().px() * DENSITY as f32);
+    let own = skrifa::FontRef::from_index(run.0.data.as_ref(), run.0.index).ok()?.metrics(Size::new(asked.unwrap_or(run.1)), LocationRef::default());
     let bounds = own.bounds?;
     let average = own.average_width? as f64;
     Some((average.max(average.round()), ((bounds.x_max - bounds.x_min) as f64).round()))
@@ -1237,6 +1253,35 @@ fn text_origin(doc: &BaseDocument, root: &Node) -> Option<(f64, f64, f64)> {
 
 fn side(doc: &BaseDocument, id: NodeId, name: &str) -> f64 {
     value_of(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0)
+}
+
+/// Hands the engine the boxes of what flows with the words and has a ground, an edge or a shadow, as it draws none itself.
+pub fn frame_words(doc: &mut BaseDocument) {
+    use style::values::computed::{BorderStyle, OutlineStyle};
+    let mut all: HashMap<NodeId, Vec<(NodeId, Vec<[f64; 4]>)>> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some())).map(|(id, _)| (id, vec![])).collect();
+    let mut stack: Vec<NodeId> = doc.try_root_element().map(|n| n.id).into_iter().collect();
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id).filter(|n| n.is_element() && !is_svg(n)) else { continue };
+        stack.extend(node.children.iter().rev().copied());
+        if !node.is_non_atomic_inline() { continue }
+        let Some(own) = node.primary_styles() else { continue };
+        let (ground, edge, line) = (own.get_background(), own.get_border(), own.get_outline());
+        let sides = [(edge.border_top_width.0, edge.border_top_style), (edge.border_right_width.0, edge.border_right_style), (edge.border_bottom_width.0, edge.border_bottom_style), (edge.border_left_width.0, edge.border_left_style)];
+        let seen = own.get_inherited_box().visibility == style::computed_values::visibility::T::Visible
+            && (ground.background_color.resolve_to_absolute(&own.get_inherited_text().color).alpha > 0.0
+                || ground.background_image.0.iter().any(|i| !matches!(i, style::values::generics::image::GenericImage::None))
+                || sides.iter().any(|(wide, style)| wide.to_f32_px() > 0.0 && !style.none_or_hidden())
+                || !own.get_effects().box_shadow.0.is_empty()
+                || !matches!(line.outline_style, OutlineStyle::BorderStyle(BorderStyle::None)));
+        drop(own);
+        if !seen { continue }
+        let Some(root) = node.inline_root_ancestor().map(|n| (n.id, n.absolute_position(0.0, 0.0))) else { continue };
+        let dots = DENSITY as f64;
+        let place = |v: f64, from: f32| (v * dots).round() / dots - from as f64;
+        let boxes: Vec<_> = inline_boxes(doc, id).unwrap_or_default().into_iter().filter(|r| r.width() > 0.0).map(|r| [place(r.x0, root.1.x), place(r.y0, root.1.y), place(r.x1, root.1.x), place(r.y1, root.1.y)]).collect();
+        if !boxes.is_empty() { all.entry(root.0).or_default().push((id, boxes)); }
+    }
+    for (id, own) in all { if let Some(data) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()) { data.inline_frames = Some(own); } }
 }
 
 /// How far down the letters in an element reach, on the page.

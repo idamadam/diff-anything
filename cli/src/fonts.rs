@@ -23,6 +23,7 @@ impl HtmlParserProvider for Provider {
     }
     fn parse_document(&self, html: &str, config: DocumentConfig) -> Box<dyn Document> {
         let mut page = HtmlProvider.parse_document(html, DocumentConfig { font_ctx: Some(self.0.clone()), ua_stylesheets: sheets(), ..config });
+        crate::controls::group(&mut page.inner_mut());
         if html.contains("shadowrootmode") { crate::shadow::adopt(&mut page.inner_mut()); }
         page
     }

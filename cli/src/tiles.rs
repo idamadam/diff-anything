@@ -50,8 +50,10 @@ fn drawn(doc: &BaseDocument, id: NodeId, made: &mut HashMap<String, Option<Strin
     let (sizes, repeats) = (split(&sizes, ','), split(&repeats, ','));
     let own = doc.get_node(id)?.unrounded_layout().size;
     let mut any = false;
+    let mut wide: Vec<String> = vec![];
     let all: Vec<String> = split(&images, ',').iter().enumerate().map(|(at, image)| {
         let said = split(sizes[at % sizes.len()], ' ');
+        wide.push(sizes[at % sizes.len()].to_string());
         let svg = image.contains("image/svg+xml").then(|| svg_size(image)).flatten();
         let of = |n: usize, whole: f64| { let v = said.get(n).copied().unwrap_or("auto"); v.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).or_else(|| v.strip_suffix('%').and_then(|v| v.parse::<f64>().ok()).map(|v| v * whole / 100.0)).unwrap_or(whole) };
         let (w, h) = (of(0, own.width as f64), of(1, own.height as f64));
@@ -73,11 +75,10 @@ fn drawn(doc: &BaseDocument, id: NodeId, made: &mut HashMap<String, Option<Strin
         let way = repeats[at % repeats.len()];
         let (across, down) = (!matches!(way, "no-repeat" | "repeat-y") && !way.starts_with("no-repeat "), !matches!(way, "no-repeat" | "repeat-x") && !way.ends_with(" no-repeat"));
         let many = often(across, own.width as f64, w) * often(down, own.height as f64, h);
-        // The engine draws a drawing once and does not repeat it.
-        if w <= 0.0 || h <= 0.0 || !(image.contains("gradient(") && many >= MANY || svg.is_some() && many > 1.0 && w * h < 4e6) { return image.to_string(); }
-        match made.entry(format!("{image}/{w}/{h}")).or_insert_with(|| tile(image, w, h)) { Some(link) => { any = true; link.clone() } None => image.to_string() }
+        if w <= 0.0 || h <= 0.0 || many < MANY || svg.is_none() && !image.contains("gradient(") { return image.to_string(); }
+        match made.entry(format!("{image}/{w}/{h}")).or_insert_with(|| tile(image, w, h)) { Some(link) => { any = true; wide[at] = format!("{w}px {h}px"); link.clone() } None => image.to_string() }
     }).collect();
-    any.then(|| all.join(","))
+    any.then(|| format!("{}!important;background-size:{}", all.join(","), wide.join(",")))
 }
 
 /// For the picture, and nothing asks after it.

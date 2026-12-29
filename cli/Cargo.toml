@@ -100,5 +100,6 @@ parley = { path = "vendor/parley" }
 anyrender_vello_cpu = { path = "vendor/anyrender_vello_cpu" }
 # 0.3.0-beta.8 with changes marked "diff-anything" in its layout: see README.md.
 blitz-dom = { path = "vendor/blitz-dom" }
+blitz-paint = { path = "vendor/blitz-paint" }
 taffy = { path = "vendor/taffy" }
 parley_web = { path = "vendor/parley_web" }

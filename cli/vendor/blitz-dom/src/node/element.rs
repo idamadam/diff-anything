@@ -93,6 +93,9 @@ pub struct ElementData {
     pub list_item_data: Option<Box<ListItemLayout>>,
     /// diff-anything: how far the baseline of a mark outside the item is from the top of its line, and how tall that is.
     pub mark_stands: Option<(f32, f32)>,
+    /// diff-anything: the boxes of the elements that flow with the words here and have a ground or an edge to draw,
+    /// from the corner of this one: `[x0, y0, x1, y1]` for each line that they are on. Outer ones come first.
+    pub inline_frames: Option<Vec<(NodeId, Vec<[f64; 4]>)>>,
 
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
@@ -332,6 +335,7 @@ impl Clone for ElementData {
             inline_layout_data: self.inline_layout_data.clone(),
             list_item_data: self.list_item_data.clone(),
             mark_stands: self.mark_stands,
+            inline_frames: None,
             template_contents: self.template_contents,
 
             // Runtime state: reset to defaults.
@@ -447,6 +451,7 @@ impl ElementData {
             inline_layout_data: None,
             list_item_data: None,
             mark_stands: None,
+            inline_frames: None,
             special_data: SpecialElementData::None,
             template_contents: None,
             background_images: ThinVec::new(),
@@ -475,7 +480,7 @@ impl ElementData {
         // selectors can be matched (and invalidated) from `ElementState`.
         if data.name.local == local_name!("input")
             && matches!(
-                data.attr(local_name!("type")),
+                data.kind().as_deref(),
                 Some("checkbox") | Some("radio")
             )
             && data.has_attr(local_name!("checked"))
@@ -554,7 +559,9 @@ impl ElementData {
     }
 
     pub fn can_be_disabled(&self) -> bool {
-        local_names!("button", "input", "select", "textarea").contains(&self.name.local)
+        // diff-anything: the last three can be as well.
+        local_names!("button", "input", "select", "textarea", "fieldset", "option", "optgroup")
+            .contains(&self.name.local)
     }
 
     /// Whether this element is a link (an `<a>` or `<area>` element with an `href` attribute)
@@ -919,6 +926,17 @@ impl ElementData {
             }),
             _ => false,
         }
+    }
+
+    /// diff-anything: its `type`, which can be written in capitals too. An input of a type nobody knows is for text.
+    pub(crate) fn kind(&self) -> Option<String> {
+        const TYPES: [&str; 21] = [
+            "password", "email", "number", "search", "tel", "url", "hidden", "checkbox", "radio", "button", "submit",
+            "reset", "file", "image", "range", "color", "date", "time", "month", "week", "datetime-local",
+        ];
+        let own = self.attr(local_name!("type"))?.to_ascii_lowercase();
+        let known = self.name.local != local_name!("input") || TYPES.contains(&own.as_str());
+        Some(if known { own } else { "text".into() })
     }
 
     pub fn is_reset_button(&self) -> bool {

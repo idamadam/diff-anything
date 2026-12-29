@@ -142,13 +142,42 @@ pub fn tag(node: &Node) -> &str { node.element_data().map_or("", |e| &e.name.loc
 fn attr<'a>(node: &'a Node, name: &str) -> Option<&'a str> { node.attrs()?.iter().find(|a| &*a.name.local == name).map(|a| &*a.value) }
 fn number(node: &Node, name: &str) -> Option<f64> { attr(node, name).and_then(|v| v.trim().parse().ok()).filter(|v: &f64| v.is_finite()) }
 
+/// The types an input can have, other than those for words. One of any other type is for words too.
+const TYPES: [&str; 15] = ["hidden", "checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "date", "time", "month", "week", "datetime-local"];
+
 /// What sort of control it is: the `type` of an input, or the name of the element.
 fn kind(node: &Node) -> String {
     match tag(node) {
-        "input" => match attr(node, "type").unwrap_or("text").to_ascii_lowercase() { t if matches!(t.as_str(), "password" | "email" | "number" | "search" | "tel" | "url" | "") => "text".into(), t => t },
+        "input" => match attr(node, "type").unwrap_or("text").to_ascii_lowercase() { t if matches!(t.as_str(), "password" | "email" | "number" | "search" | "tel" | "url" | "") => "text".into(), t if TYPES.contains(&t.as_str()) => t, _ => "text".into() },
         "select" if attr(node, "multiple").is_some() || number(node, "size").is_some_and(|n| n > 1.0) => "list".into(),
         name => name.into(),
     }
+}
+
+/// What one field does to others as the page is read: of radio buttons that go together only the last can be on, and
+/// what is in a group of fields that is off is off too, but for what is in its legend.
+pub fn group(doc: &mut BaseDocument) {
+    let all = crate::dom::find(doc, None, "input, fieldset[disabled]", usize::MAX);
+    let mut on: HashMap<(Option<NodeId>, String), NodeId> = HashMap::new();
+    let mut off = vec![];
+    for id in all {
+        let Some(node) = doc.get_node(id) else { continue };
+        if tag(node) == "fieldset" {
+            let legend = node.children.iter().copied().find(|c| doc.get_node(*c).is_some_and(|n| tag(n) == "legend"));
+            let mut stack: Vec<NodeId> = node.children.iter().copied().filter(|c| Some(*c) != legend).collect();
+            while let Some(id) = stack.pop() {
+                let Some(node) = doc.get_node_mut(id) else { continue };
+                stack.extend(node.children.iter().copied());
+                if node.element_data().is_some_and(|e| e.can_be_disabled() && !matches!(&*e.name.local, "option" | "optgroup")) { node.disable(); }
+            }
+        } else if kind(node) == "radio" && attr(node, "checked").is_some() && let Some(name) = attr(node, "name").filter(|n| !n.is_empty()) {
+            let name = name.to_string();
+            let mut form = node.parent;
+            while let Some(up) = form && doc.get_node(up).is_some_and(|n| tag(n) != "form") { form = doc.get_node(up).and_then(|n| n.parent); }
+            off.extend(on.insert((form, name), id));
+        }
+    }
+    for id in off { doc.mutate().clear_attribute(id, html_name("checked")); }
 }
 
 /// What a style attribute or a style sheet says of a property that the engine does not know.
