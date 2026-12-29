@@ -127,6 +127,13 @@ echo secret > site/notes.txt
 printf '%s\n' '<link rel="stylesheet" href="/site/css/a.css?v=2"><link rel="icon" href="gone.ico">' '<img src="img/dot.svg" alt=""><img src="notes.txt">' '<link href=gone.css rel=stylesheet media="print">' '<style>i{background:url( "gone.png" )} u{background:url(data:x)}</style><a href="/etc/passwd">x</a><SCRIPT>1</SCRIPT>' > site/page.html
 "$program" site/page.html before.html --out linked.html > out 2> err
 sh "$here/../skills/diff-anything/scripts/inline.sh" site/page.html 2> missing | sed 's|</SCRIPT|<\\/SCRIPT|' > inlined; echo >> inlined
+# Some Macs come with an awk that the script fails in. Then what it should give is written out here.
+if grep -q 'could not be put in' missing; then
+  echo "The skill's own inline.sh failed on this machine, so there is nothing to compare with:"; head -5 missing | cut -c1-300
+  printf 'Not found, so not shown: gone.css\nNot found, so not shown: gone.png\n' > missing
+  dot="data:image/svg+xml;base64,$(base64 < site/img/dot.svg | tr -d '\r\n')"
+  printf '%s\n' "<style>p { color: red } @media screen {b { background: url($dot) }}</style><link rel=\"icon\" href=\"gone.ico\">" "<img src=\"$dot\" alt=\"\"><img src=\"notes.txt\">" '<style media="print"></style>' '<style>i{background:url( "gone.png" )} u{background:url(data:x)}</style><a href="/etc/passwd">x</a><SCRIPT>1<\/SCRIPT>' > inlined; echo >> inlined
+fi
 if cmp -s err missing; then ok; else no "links that lead nowhere"; fi
 sed -n '/id="diff-anything-before"/,/^<\/script>$/p' linked.html | sed '1d;$d' > put
 if grep -q 'data:image/svg' put && cmp -s put inlined; then ok; else no "files put in the page"; diff put inlined | head; fi
