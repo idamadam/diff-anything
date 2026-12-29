@@ -959,7 +959,8 @@ pub fn columns(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>
 
 /// Breaks the lines of `text-wrap: balance` and `pretty` where Chrome does. Of all ways to set a balanced text in as many
 /// lines, up to six, it takes the one whose lines come nearest to the full width, by the sum of the squares of what each
-/// falls short, but leaves no word alone at the end of more than three. In a pretty one it does the same with the last four lines, where the last would be one word that is
+/// falls short, but leaves no word alone at the end of more than three. With three or fewer it looks only for the widest
+/// line to be as narrow as can be. In a pretty one it does the same with the last four lines, where the last would be one word that is
 /// shorter than a third of the width, and the last line may be as short as it likes if it has more than one word.
 pub fn even(doc: &mut BaseDocument) {
     let all: Vec<(NodeId, bool)> = doc.tree().iter().filter(|(_, n)| n.element_data().and_then(|e| e.inline_layout_data.as_ref()).is_some_and(|t| t.layout.len() > 1)).filter_map(|(id, _)| {
@@ -1002,9 +1003,11 @@ pub fn even(doc: &mut BaseDocument) {
                     if wide > room && from + 1 < to { break }
                     if best[line - 1][from].0 == f64::MAX { continue }
                     let short = (room - wide) as f64;
+                    let widest = balance && pieces.len() <= 3;
                     let alone = to == pieces.len() && to - from == 1 && if balance { pieces.len() > 3 } else { wide < room / 3.0 };
                     let cost = if balance || to < pieces.len() { short * short } else { 0.0 } + if alone { 1e9 } else { 0.0 };
-                    if best[line - 1][from].0 + cost < best[line][to].0 { best[line][to] = (best[line - 1][from].0 + cost, from); }
+                    let sum = if widest { best[line - 1][from].0.max(wide as f64) } else { best[line - 1][from].0 + cost };
+                    if sum < best[line][to].0 { best[line][to] = (sum, from); }
                 }
             }
         }
