@@ -157,7 +157,7 @@ globalThis.Words = (() => {
       if (item.kind === "faint" && [...faint.values()].flat().some((other) => other.n === item.change)) continue;
       const line = quoted(item.what, 40) + ": " + item.says.replace(/→/g, "->"), one = item.change && owner(item.change, ["Text", "Font size", "Width", "Padding", "Font weight"]);
       // A change like the others, told as one: nothing here says whether it was meant.
-      if (item.kind === "unseen") { const fact = clean(item.what) + ": " + lower(item.says); if (one) one.hint.push(fact); else apart.push(fact); continue; }
+      if (/^(unseen|outside)$/.test(item.kind)) { const fact = clean(item.what) + ": " + lower(item.says); if (one) one.hint.push(fact); else apart.push(fact); continue; }
       if (one) one.warn.push("it also broke something: " + line); else loose.push(line);
     }
 

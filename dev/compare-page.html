@@ -270,6 +270,7 @@ PASTE THE AFTER HTML HERE
     const says = { wraps: (rows) => "Now wraps to " + value(rows[0], "after") + " lines", drops: () => "Dropped to a line of its own", cut: () => "Its words are cut short now",
       sideways: (rows) => "Wider than its window: " + value(rows[0], "after") + " in " + value(rows[0], "before"), covers: (rows) => "Now covers " + value(rows[0], "after"),
       faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), uneven: (rows) => "Now " + value(rows[0], "after") + " than the one beside it", fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before"),
+      outside: (rows) => "Now sticks out of its box, " + value(rows[0], "after") + " past the " + rows[0].property.split(" ")[2] + " edge",
       unseen: (rows) => (rows[0].property === "Visible" ? "No longer visible" : "Background no longer visible") + ": same colour as what is behind" + (rows[1] ? ". " + value(rows[1], "before") + (/^1 /.test(value(rows[1], "before")) ? " lost its" : " lost their") + " background the same way" : "") };
     for (const fact of facts) {
       const about = fact.about.filter(({ was, now }) => !(fact.kind === "wraps" && was && was.textContent !== now.textContent)); if (!about.length || !says[fact.kind]) continue;
@@ -279,7 +280,7 @@ PASTE THE AFTER HTML HERE
       if (beside) say = "Now " + (/shorter/.test(say) ? say.match(/[0-9]+/)[0] + " taller" : say.match(/[0-9]+/)[0] + " shorter") + " than the box beside it";
       const change = beside || about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => changes.find((one) => elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
       // It is pointed at itself, even where nothing about it changed: only what is behind it did.
-      if (fact.kind === "unseen") for (const { was, now } of about) if (!at(now)) {
+      if (/unseen|outside/.test(fact.kind)) for (const { was, now } of about) if (!at(now)) {
         const idOf = (side, node) => ([...recorded[side].elements].find(([, one]) => one === node) || [])[0], [beforeId, afterId] = [idOf("before", was), idOf("after", now)], side = (name, id) => recorded[name].records.find((one) => one.id === id); if (!beforeId || !afterId) continue;
         const [old, own] = [side("before", beforeId), side("after", afterId)]; places.push({ n: 1 + Math.max(...result.changes.map((one) => one.n), ...places.map((one) => one.n)), kind: "appearance", label: "No longer visible", details: [], place: true, beforeId, afterId, beforeRect: old.rect, afterRect: own.rect });
       }
