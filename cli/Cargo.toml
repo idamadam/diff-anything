@@ -16,7 +16,8 @@ blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
 style = { package = "stylo", version = "=0.26.0", default-features = false, features = ["servo"] }
 anyrender = "0.16"
 anyrender_vello_cpu = { version = "0.20", features = ["filters"] }
-anyrender_svg = "0.17"
+# Without its own search for fonts: the words in a drawing use the layout's.
+anyrender_svg = { version = "0.17", default-features = false }
 skrifa = "0.50"
 euclid = "0.22"
 kurbo = "0.13"
@@ -37,9 +38,12 @@ svgtypes = "0.16"
 # The notes, the settings and the saved state are JSON.
 serde_json = { version = "1", features = ["preserve_order"] }
 
+# Asks fontconfig which font the system gives for a name. It is looked for when the program runs, not linked: a machine
+# without it can run the program too. The versions are the ones parley uses.
 [target.'cfg(target_os = "linux")'.dependencies]
-# The version parley uses, to ask which font the system gives for a name.
-fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6" }
+fontique = { version = "0.14", default-features = false, features = ["fontconfig-dlopen"] }
+fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6", features = ["dlopen"] }
+libloading = "0.8"
 
 [profile.release]
 strip = true
@@ -47,6 +51,18 @@ lto = true
 codegen-units = 1
 panic = "abort"
 opt-level = "s"
+
+# Small, but for what most of the time goes on, the script and the drawing: a tenth slower than all of it at 2, and a
+# sixth smaller.
+[profile.release.package]
+rquickjs-sys.opt-level = 3
+vello_common.opt-level = 3
+vello_cpu.opt-level = 3
+fearless_simd.opt-level = 3
+anyrender_vello_cpu.opt-level = 3
+png.opt-level = 3
+fdeflate.opt-level = 3
+miniz_oxide.opt-level = 3
 
 # Quick to build, for working on it: cargo build --profile fast
 [profile.fast]

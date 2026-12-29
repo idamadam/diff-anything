@@ -1,7 +1,7 @@
 //! Opens a finished page, waits for it, and takes its data and its picture: ../skills/diff-anything/scripts/screenshot.sh.
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 
-use crate::{dom, picture, script};
+use crate::{dom, fonts, picture, script};
 
 /// What a page may load: what is written in it, and nothing else. Local files are put in before it gets here.
 pub struct Inside;
@@ -24,6 +24,7 @@ pub fn save(path: &str, (width, height, pixels): (u32, u32, Vec<u8>)) -> Result<
 /// The page once its script is done, and what it found.
 fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u32, u32)), String> {
     let page = script::Page::open(dom::Pages::new(html, std::sync::Arc::new(Inside), width, height))?;
+    fonts::missing()?;
     let read = |name: &str| page.ask(&format!("document.documentElement.getAttribute('data-diff-anything{name}')"));
     let result = page.ask("(document.getElementById('diff-anything-result') || {}).textContent || null")?.unwrap_or_default();
     match read("")?.as_deref() {
