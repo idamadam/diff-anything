@@ -537,6 +537,39 @@ pub fn typeface(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     Some((font.ascent.round() as f64, font.descent.round() as f64))
 }
 
+/// The same for an element with no words in it, from the font it would use.
+pub fn face(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
+    let layout = doc.get_node(id)?.element_data()?.text_input_data()?.editor.try_layout()?;
+    let line = layout.lines().next()?;
+    if let Some(run) = line.runs().next() {
+        return Some((run.font_metrics().ascent.round() as f64, run.font_metrics().descent.round() as f64));
+    }
+    let own = line.metrics();
+    Some(((own.baseline - own.block_min_coord) as f64, (own.block_max_coord - own.baseline) as f64))
+}
+
+/// How far down the page the last line of words in an element stands, or the first.
+pub fn stands_on(doc: &BaseDocument, id: NodeId, last: bool) -> Option<f64> {
+    fn roots(doc: &BaseDocument, id: NodeId, out: &mut Vec<NodeId>) {
+        let Some(node) = doc.get_node(id) else { return };
+        if node.element_data().and_then(|e| e.inline_layout_data.as_ref()).is_some_and(|t| !t.text.is_empty()) {
+            out.push(id);
+            return;
+        }
+        let made = node.layout_children.borrow();
+        for child in made.as_ref().map(|all| all.to_vec()).unwrap_or_default() {
+            roots(doc, child, out);
+        }
+    }
+    let mut all = vec![];
+    roots(doc, id, &mut all);
+    let root = doc.get_node(*if last { all.last() } else { all.first() }?)?;
+    let (_, top, scale) = text_origin(doc, root)?;
+    let text = root.element_data()?.inline_layout_data.as_ref()?;
+    let line = if last { text.layout.lines().last() } else { text.layout.lines().next() }?;
+    Some(top + line.metrics().baseline as f64 / scale)
+}
+
 pub fn lines_of(doc: &BaseDocument, id: NodeId) -> usize {
     inline_boxes(doc, id).map_or(0, |all| all.len())
 }

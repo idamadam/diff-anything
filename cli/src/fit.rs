@@ -153,15 +153,33 @@ fn elements(doc: &BaseDocument) -> Vec<NodeId> {
     out
 }
 
+fn add(out: &mut HashMap<NodeId, Fix>, id: NodeId, fix: Fix) {
+    let held = out.entry(id).or_default();
+    held.own.push_str(&fix.own);
+    held.before.push_str(&fix.before);
+    held.after.push_str(&fix.after);
+    for (name, value) in fix.said {
+        held.said.entry(name).or_insert(value);
+    }
+    held.nudge = fix.nudge;
+}
+
 /// The fixes that follow from what the style sheets say.
 pub fn from_style(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     for id in elements(doc) {
         let Some(node) = doc.get_node(id) else { continue };
         let name = tag(node);
+        // A length here is taken for so many dots.
+        if let Some(up) = look(doc, id, "vertical-align").strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v != 0.0) {
+            let fix = out.entry(id).or_default();
+            keep(doc, id, fix, &["vertical-align"]);
+            fix.own.push_str(&format!("vertical-align:{}px;", plain(up * SCALE)));
+        }
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
-        } else if name == "input" {
+            sit(doc, node, &mut out);
+        } else if name == "input" || look(doc, id, "display").starts_with("inline-") {
             sit(doc, node, &mut out);
         } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table") && look(doc, id, "display") == "inline" {
             pad(doc, node, &mut out);
@@ -214,7 +232,7 @@ fn pad(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
         fix.before = space(ml + pl);
         fix.after = space(mr + pr);
     }
-    out.insert(id, fix);
+    add(out, id, fix);
 }
 
 /// A button is as wide as its label where any other box would fill the row.
@@ -229,25 +247,42 @@ fn hug(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
         return;
     }
     let fix = Fix { own: "width:fit-content;".into(), ..Default::default() };
-    out.insert(id, fix);
+    add(out, id, fix);
 }
 
-/// A text field sits on the line by the words in it, and not by its bottom edge.
+/// A box in a line of words sits on it by the words in the box. The engine leaves that out for text fields, and for
+/// some others when it only measures them, so it is told how far down each reaches.
 fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
-    if matches!(kind(node).as_str(), "checkbox" | "radio" | "range" | "color" | "file" | "image" | "hidden") || !look(doc, id, "display").starts_with("inline") || look(doc, id, "vertical-align") != "baseline" {
+    let display = look(doc, id, "display");
+    if !matches!(display.as_str(), "inline-block" | "inline-flex" | "inline-grid") || look(doc, id, "vertical-align") != "baseline" {
         return;
     }
-    let Some(editor) = node.element_data().and_then(|e| e.text_input_data()) else { return };
-    let Some(layout) = editor.editor.try_layout() else { return };
-    let Some((over, under)) = layout.lines().next().map(|l| (l.metrics().baseline - l.metrics().block_min_coord, l.metrics().block_max_coord - l.metrics().baseline)).map(|(a, b)| (a as f64, b as f64)) else { return };
-    let edge = |which: &str| px(doc, id, &format!("padding-{which}")) + px(doc, id, &format!("border-{which}-width"));
-    let tall = node.unrounded_layout().size.height as f64;
-    let inside = tall - edge("top") - edge("bottom");
-    let below = edge("bottom") + (inside - (over + under) / SCALE) / 2.0 + under / SCALE;
-    let mut fix = Fix { own: format!("vertical-align:-{}px;", plain((below * SCALE).round() / SCALE)), ..Default::default() };
-    keep(doc, id, &mut fix, &["vertical-align"]);
-    out.insert(id, fix);
+    let button = tag(node) == "button" || matches!(kind(node).as_str(), "button" | "submit" | "reset");
+    let own = node.unrounded_layout();
+    let below = if matches!(kind(node).as_str(), "checkbox" | "radio") {
+        0.0
+    } else if let Some(field) = node.element_data().and_then(|e| e.text_input_data()) && !button {
+        if matches!(kind(node).as_str(), "range" | "color" | "file" | "image" | "hidden") || field.is_multiline {
+            return;
+        }
+        // Set in the middle of the box, whether or not there is anything in it.
+        let Some((over, under)) = crate::dom::face(doc, id) else { return };
+        let edge = |which: &str| px(doc, id, &format!("padding-{which}")) + px(doc, id, &format!("border-{which}-width"));
+        let inside = own.size.height as f64 - edge("top") - edge("bottom");
+        edge("bottom") + (((inside * SCALE - over - under) / 2.0).ceil() + under) / SCALE
+    } else {
+        if !button && look(doc, id, "overflow-y") != "visible" {
+            return;
+        }
+        let Some(at) = doc.get_client_bounding_rect(id) else { return };
+        let Some(line) = crate::dom::stands_on(doc, id, display == "inline-block" && !button) else { return };
+        at.y + own.size.height as f64 - line
+    };
+    let below = below + px(doc, id, "margin-bottom");
+    let fix = out.entry(id).or_default();
+    keep(doc, id, fix, &["vertical-align", "contain"]);
+    fix.own.push_str(&format!("contain:layout;vertical-align:-{}px;", plain(below * SCALE)));
 }
 
 #[derive(Clone, Default)]
@@ -361,11 +396,11 @@ fn share(doc: &BaseDocument, table: &Node, out: &mut HashMap<NodeId, Fix>) {
             -lines[at][2].wide / 2.0,
             -lines[at][3].wide / 2.0,
         ];
-        out.insert(*cell, fix);
+        add(out, *cell, fix);
     }
     let mut fix = Fix { own: "border-collapse:separate;border-spacing:0px;border-width:0px;padding:0px;".into(), ..Default::default() };
     keep(doc, table.id, &mut fix, &["border-collapse", "border-spacing", "border-width", "border", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "padding"]);
-    out.insert(table.id, fix);
+    add(out, table.id, fix);
 }
 
 /// The cells of a table that take one column each, by column. Nothing where a column has none, or has a width of its own.
@@ -403,7 +438,7 @@ pub fn widest(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> {
         tables.0.insert(id, (node.unrounded_layout().size.width as f64, vec![]));
         let mut fix = Fix { own: "width:max-content;min-width:0px;max-width:none;".into(), ..Default::default() };
         keep(doc, id, &mut fix, &["min-width", "max-width"]);
-        out.insert(id, fix);
+        add(&mut out, id, fix);
     }
     out
 }
@@ -418,7 +453,7 @@ pub fn columns(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> 
         let (all, whole) = (likes.iter().sum::<f64>(), wide(id));
         let mut fix = Fix { own: format!("width:{room}px;box-sizing:border-box;"), ..Default::default() };
         keep(doc, id, &mut fix, &["box-sizing"]);
-        out.insert(id, fix);
+        add(&mut out, id, fix);
         let spare = room - whole;
         if spare < 0.0 || all <= 0.0 {
             continue;
@@ -426,7 +461,7 @@ pub fn columns(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> 
         for (cell, like) in cells.iter().zip(&likes) {
             let mut fix = Fix { own: format!("box-sizing:border-box;width:{}px;", like + spare * like / all), ..Default::default() };
             keep(doc, *cell, &mut fix, &["box-sizing"]);
-            out.insert(*cell, fix);
+            add(&mut out, *cell, fix);
         }
     }
     out
@@ -504,7 +539,7 @@ pub fn from_lines(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
         if look(doc, id, "box-sizing") != "border-box" && !look(doc, id, "height").is_empty() && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_height()) != "Auto") {
             continue;
         }
-        out.insert(id, fix);
+        add(&mut out, id, fix);
     }
     out
 }
