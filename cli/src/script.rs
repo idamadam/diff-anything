@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use blitz_dom::{BaseDocument, NodeId};
-use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime, TypedArray};
+use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime, TypedArray, Value};
 
 use blitz_dom::node::ImageData;
 use crate::dom::{self, Pages};
@@ -74,7 +74,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     give!("text", |p, at: At, id: Id| asked(&mut p, at, |d, f| f.text(d, node(id))));
     // Script gave an element a shadow root.
     give!("shade", |p, at: At, id: Id, root: Id| { p.change(at, |d| crate::shadow::attach(d, node(id), node(root))); });
-    give!("setText", |p, at: At, id: Id, value: String| {
+    give!("setText", |p, at: At, id: Id, value: Said| {
         if !p.may_write(at, node(id), true) || !p.may_make(at, 1) { return; }
         p.change_in(at, node(id), |d| {
             let id = node(id);
@@ -89,13 +89,13 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
             if let Some(new) = new { change.append_children(id, &[new]); }
         });
     });
-    give!("make", |p, at: At, space: String, tag: String| {
+    give!("make", |p, at: At, space: Said, tag: Said| {
         if !p.may_make(at, 1) { return Found::default(); }
         let made = p.with(at, |d| dom::make(d, &space, &tag));
         if let Some(id) = made { p.made(at, id); }
         Found(some(made))
     });
-    give!("makeText", |p, at: At, value: String| if p.may_make(at, 1) { ask(&mut p, at, |d| Found(number(d.create_text_node(&value)))) } else { Found::default() });
+    give!("makeText", |p, at: At, value: Said| if p.may_make(at, 1) { ask(&mut p, at, |d| Found(number(d.create_text_node(&value)))) } else { Found::default() });
     give!("clone", |p, at: At, id: Id| if { p.unfold(at); p.may_copy(at, node(id)) } { ask(&mut p, at, |d| Found(number(dom::copy(d, node(id))))) } else { Found::default() });
     give!("insert", |p, at: At, up: Id, id: Id, before: Spot| {
         p.unfold(at);
@@ -108,24 +108,24 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         true
     });
     give!("remove", |p, at: At, id: Id| if { p.unfold(at); p.may_remove(at, node(id)) } { p.lift(at, node(id)); });
-    give!("setMarkup", |p, at: At, id: Id, html: String| {
+    give!("setMarkup", |p, at: At, id: Id, html: Said| {
         p.unfold(at);
         if !p.may_write(at, node(id), false) || !p.may_make(at, html.matches('<').count() * 2) { return; }
         p.change_in(at, node(id), |d| d.mutate().set_inner_html(node(id), &html));
         p.check_deep(at, node(id));
     });
     give!("markup", |p, at: At, id: Id| p.markup(at, node(id)));
-    give!("attribute", |p, at: At, id: Id, name: String| p.attribute(at, node(id), &name));
+    give!("attribute", |p, at: At, id: Id, name: Said| p.attribute(at, node(id), &name));
     give!("attributes", |p, at: At, id: Id| p.attribute_names(at, node(id)));
-    give!("setAttribute", |p, at: At, id: Id, name: String, value: Option<String>| {
+    give!("setAttribute", |p, at: At, id: Id, name: Said, value: Option<Said>| {
         if !p.may_write(at, node(id), false) { return; }
         // A mark for script to find again changes nothing that is drawn, unless a style sheet asks for it: that is worked out by the engine.
         p.change_in(at, node(id), |d| dom::set_attribute(d, node(id), &name, value.as_deref()));
     });
-    give!("query", |p, at: At, id: Id, selector: String, all: bool| asked(&mut p, at, |d, f|
+    give!("query", |p, at: At, id: Id, selector: Said, all: bool| asked(&mut p, at, |d, f|
         dom::find_in(d, Some(f), Some(node(id)), &selector, if all { usize::MAX } else { 1 }).into_iter().map(number).collect::<Vec<f64>>()));
-    give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && dom::matches(d, node(id), &selector)));
-    give!("closest", |p, at: At, id: Id, selector: String| asked(&mut p, at, |d, f| {
+    give!("matches", |p, at: At, id: Id, selector: Said| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && dom::matches(d, node(id), &selector)));
+    give!("closest", |p, at: At, id: Id, selector: Said| asked(&mut p, at, |d, f| {
         let mut own = Some(node(id)).filter(|id| d.get_node(*id).is_some_and(|n| n.is_element()));
         while let Some(from) = own {
             let found = dom::closest(d, from, &selector);
@@ -141,21 +141,21 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     give!("reads", |p, at: At, id: Id| p.reads(at, node(id)));
     give!("metrics", |p, at: At, id: Id| p.metrics(at, node(id)));
     give!("size", |p, at: At| p.size(at));
-    give!("style", |p, at: At, id: Id, name: String, pseudo: String| p.style(at, node(id), &name, &pseudo));
+    give!("style", |p, at: At, id: Id, name: Said, pseudo: Said| p.style(at, node(id), &name, &pseudo));
     give!("frame", |p, at: At, id: Id| p.frame(at, node(id)));
     give!("picture", |p, at: At, id: Id| if !p.may_write(at, node(id), false) { vec![] } else { ask(&mut p, at, |d| opened(d, node(id), picture::size).unwrap_or_else(|| vec![0.0, 0.0])) });
     give!("words", |p, at: At, id: Id| p.words.get(&(at, node(id))).cloned());
     give!("canvas", |p, at: At, id: Id| p.canvas(at, node(id)));
-    give!("media", |p, at: At, media: String| { let _ = at; p.width > 0 && !media.contains("dark") && !media.contains("reduce") && !media.contains("print") });
-    give!("declarations", |p, own: String| ask(&mut p, 0, |d| d.style_attr_serialize(&own)));
-    give!("declared", |p, own: String, name: String| ask(&mut p, 0, |d| d.style_attr_get_property(&own, &name)));
-    give!("declare", |p, own: String, name: String, value: String| {
+    give!("media", |p, at: At, media: Said| { let _ = at; p.width > 0 && !media.contains("dark") && !media.contains("reduce") && !media.contains("print") });
+    give!("declarations", |p, own: Said| ask(&mut p, 0, |d| d.style_attr_serialize(&own)));
+    give!("declared", |p, own: Said, name: Said| ask(&mut p, 0, |d| d.style_attr_get_property(&own, &name)));
+    give!("declare", |p, own: Said, name: Said, value: Said| {
         let (value, important) = match value.strip_suffix(" !important") { Some(v) => (v.to_string(), true), None => (value, false) };
         ask(&mut p, 0, |d| {
             if value.is_empty() { d.style_attr_remove_property(&own, &name).map(|r| r.0).unwrap_or(own) } else { d.style_attr_set_property(&own, &name, &value, important).unwrap_or(own) }
         })
     });
-    give!("supports", |p, name: String, value: String| ask(&mut p, 0, |d| d.css_declaration_is_valid(&name, &value)));
+    give!("supports", |p, name: Said, value: Said| ask(&mut p, 0, |d| d.css_declaration_is_valid(&name, &value)));
     give!("hasSheet", |p, at: At, id: Id| ask(&mut p, at, |d| d.node_has_stylesheet(node(id))));
     give!("rule", |p, at: At, id: Id, path: Vec<usize>| ask(&mut p, at, |d| d.stylesheet_rule_info(node(id), &path)).map(|r| {
         // name, text, has rules, has style ("" or "1"), then pairs.
@@ -164,9 +164,9 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         out
     }));
     give!("ruleText", |p, at: At, id: Id, path: Vec<usize>| ask(&mut p, at, |d| d.stylesheet_rule_style_css_text(node(id), &path).unwrap_or_default()));
-    give!("ruleValue", |p, at: At, id: Id, path: Vec<usize>, name: String| ask(&mut p, at, |d| d.stylesheet_rule_style_get_property(node(id), &path, &name).map(|v| v.0).unwrap_or_default()));
-    give!("colour", |p, value: String| ask(&mut p, 0, |d| colour(d, &value)));
-    give!("join", |p, base: String, link: String| { let _ = &p; blitz_traits::net::Url::parse(&base).and_then(|b| b.join(&link)).or_else(|_| blitz_traits::net::Url::parse(&link)).map(|u| u.to_string()).unwrap_or(link) });
+    give!("ruleValue", |p, at: At, id: Id, path: Vec<usize>, name: Said| ask(&mut p, at, |d| d.stylesheet_rule_style_get_property(node(id), &path, &name).map(|v| v.0).unwrap_or_default()));
+    give!("colour", |p, value: Said| ask(&mut p, 0, |d| colour(d, &value)));
+    give!("join", |p, base: Said, link: Said| { let _ = &p; blitz_traits::net::Url::parse(&base).and_then(|b| b.join(&link)).or_else(|_| blitz_traits::net::Url::parse(&link)).map(|u| u.to_string()).unwrap_or(link) });
     // Not for a compared page's own script, which is asked of too, by the page around it.
     if pages.borrow().held.is_none() { out.set("marks", pages.borrow().marks.shared(c)?)?; }
     let laid = pages.clone();
@@ -178,7 +178,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         let dots = shared.borrow_mut().with(at, |d| opened(d, node(id), |image| picture::dots(image, ground))).flatten().unwrap_or_default();
         TypedArray::<u8>::new(c, dots)
     })?)?;
-    give!("selector", |p, selector: String| p.with(0, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false));
+    give!("selector", |p, selector: Said| p.with(0, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false));
     // How long a line is, and the point that is so far along it.
     out.set("along", Function::new(c.clone(), |line: String, far: f64| guest::along(&line, far))?)?;
     out.set("say", Function::new(c.clone(), |words: String| if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{words}") })?)?;
@@ -193,6 +193,20 @@ pub fn opened<R>(d: &mut BaseDocument, id: NodeId, look: impl FnOnce(&ImageData)
     let found = d.get_node(id).and_then(|n| n.element_data()?.image_data()).and_then(look);
     if loose { d.mutate().remove_node(id); }
     found
+}
+
+/// Words from a script. One that cut them in the middle of an emoji has half a letter in them, which no text in Rust can
+/// hold: it is replaced as a browser does when it shows it.
+pub struct Said(pub String);
+impl<'js> rquickjs::FromJs<'js> for Said {
+    fn from_js(c: &Ctx<'js>, value: Value<'js>) -> rquickjs::Result<Self> {
+        if let Some(own) = value.as_string() {
+            if let Ok(own) = own.to_string() { return Ok(Said(own)); }
+            let whole: Function = c.eval("(words) => words.toWellFormed()")?;
+            return Ok(Said(whole.call((value,))?));
+        }
+        String::from_js(c, value).map(Said)
+    }
 }
 
 /// Red, green, blue and alpha (0 to 255) of a colour written any way a style sheet can, or nothing.

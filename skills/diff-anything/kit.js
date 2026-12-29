@@ -1928,7 +1928,7 @@ function describeElement(recorded, id) {
     ...(text ? {} : (() => {
       const parent = recorded.records.find((item) => item.id === entry.parentId);
       const around = parent ? parent.identity.subtreeText : "";
-      return around ? { within: around.length > 60 ? around.slice(0, 59) + "…" : around } : {};
+      return around ? { within: around.length > 60 ? around.slice(0, 59).replace(/[\ud800-\udbff]$/, "") + "…" : around } : {};
     })()),
   };
 }
@@ -2686,7 +2686,7 @@ function notes(result, written, options = {}) {
       if (note.quote || note.count || !note.title || !(moved || mechanical.some((other) => other !== note && other.title === note.title && other.kind === note.kind))) continue;
       const described = byNumber.get(note.changes[0]).after || byNumber.get(note.changes[0]).before;
       const words = (described.text || described.within || "").split(" ").slice(0, 3).join(" ");
-      if (words) note.quote = words.length > 24 ? words.slice(0, 23) + "…" : words + (words.length < (described.text || "").length ? "…" : "");
+      if (words) note.quote = words.length > 24 ? words.slice(0, 23).replace(/[\ud800-\udbff]$/, "") + "…" : words + (words.length < (described.text || "").length ? "…" : "");
     }
     out.push(...mechanical);
   }
@@ -2699,7 +2699,7 @@ function notes(result, written, options = {}) {
 function copyRow(change) {
   const detail = (change.details || []).find((item) => item.property === "Text");
   if (!detail) return null;
-  const short = (value, limit) => value.length > limit ? value.slice(0, limit - 1).trimEnd() + "…" : value;
+  const short = (value, limit) => value.length > limit ? value.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, "").trimEnd() + "…" : value;
   const whole = [change.before && change.before.ownText ? change.before.text : "", change.after && change.after.ownText ? change.after.text : ""];
   if (whole[0] && whole[1] && whole[0].length <= 44 && whole[1].length <= 44) return { property: "Copy", before: whole[0], after: whole[1], text: true };
   if (change.words && change.words.rewritten) return { property: "Copy rewritten" };
@@ -2820,7 +2820,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     readDrawings(result, recorded);
     // What a change is about, in the reader's words: the text they can see on it and a plain noun,
     // never the name the code gives it.
-    const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).trim() + "…" : flat; };
+    const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).replace(/[\ud800-\udbff]$/, "").trim() + "…" : flat; };
     const NOUNS = { td: "cell", th: "cell", textarea: "field", select: "menu", label: "label", button: "button", a: "link", h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", img: "image", svg: "icon", li: "item", p: "text", table: "table", form: "form", nav: "navigation", aside: "sidebar", header: "header", footer: "footer", line: "line", polyline: "line" };
     const SOFT = { help: "hint", hint: "hint", desc: "hint", caption: "caption", pill: "badge", tag: "tag", chip: "chip", cta: "button", btn: "button", box: "bar", row: "row", tile: "tile", card: "card", badge: "badge", link: "link", line: "line", notice: "notice", section: "section", paragraph: "text", heading: "heading", button: "button", input: "field", label: "label", panel: "panel", message: "message", chart: "chart", sidebar: "sidebar", form: "form", table: "table", list: "list", column: "column", total: "total", price: "price", status: "status", owner: "owner", date: "date", time: "time", bar: "bar", dot: "dot", seat: "seat", desk: "desk", room: "room" };
     const classOf = (own) => String((own.getAttribute && own.getAttribute("class")) || "");
@@ -3809,7 +3809,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     // Lettering that changed colour where a border drawn in the same colour did is one change.
     return found.filter((item) => item.property !== "Border colour" || !found.some((other) => other.property === "Background" && other.before === item.before && other.after === item.after));
   };
-  const words = (node) => { const text = String(node.innerText || node.value || node.getAttribute("aria-label") || "").trim().split("\n")[0].replace(/\s+/g, " "); return text.length > 30 ? text.slice(0, 27).trim() + "…" : text; };
+  const words = (node) => { const text = String(node.innerText || node.value || node.getAttribute("aria-label") || "").trim().split("\n")[0].replace(/\s+/g, " "); return text.length > 30 ? text.slice(0, 27).replace(/[\ud800-\udbff]$/, "").trim() + "…" : text; };
   const linesOf = (node) => { const range = node.ownerDocument.createRange(); range.selectNodeContents(node); const tops = []; for (const box of range.getClientRects()) if (box.width > 0 && !tops.some((top) => Math.abs(top - box.top) < box.height * 0.6)) tops.push(box.top); return tops.length; };
   const level = (one, two) => { const [a, b] = [one.getBoundingClientRect(), two.getBoundingClientRect()]; return b.top < a.bottom - 2 && a.top < b.bottom - 2; };
   const meet = (one, two) => { const [a, b] = [one.getBoundingClientRect(), two.getBoundingClientRect()]; return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2; };
@@ -3862,8 +3862,33 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
   const holds = (node, ground) => ownText(node) || [...node.querySelectorAll("*")].some((one) => VISIBLE(one) && (ownText(one) || /^(IMG|SVG|CANVAS|VIDEO|INPUT|SELECT|TEXTAREA)$/i.test(one.tagName) || (() => { const paint = paintOf(one); return !paint || paint.shows > 3; })()));
   // What to call a thing with no words of its own: its shape, and the words it is beside.
   const shapeOf = (node) => { const { width, height } = node.getBoundingClientRect(), [long, thin] = [Math.max(width, height), Math.min(width, height)]; return thin <= 2.5 ? "line" : long <= 20 ? "dot" : thin <= 28 && long / thin > 5 ? "bar" : "box"; };
-  const besideOf = (node) => { const words = (one) => { const line = String(one.innerText || "").split("\n").map((part) => part.trim().replace(/\s+/g, " ")).find((part) => /\p{L}/u.test(part)) || ""; return line.length > 30 ? line.slice(0, 27).trim() + "…" : line; }; if (words(node)) return words(node); for (let at = node.parentElement; at && at !== node.ownerDocument.body; at = at.parentElement) if (words(at)) return words(at); return ""; };
-  const RANK = { sideways: 1, cut: 1, covers: 1, unseen: 1.4, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, uneven: 2.8, lines: 4, rows: 5, taller: 6 };
+  const besideOf = (node) => { const words = (one) => { const line = String(one.innerText || "").split("\n").map((part) => part.trim().replace(/\s+/g, " ")).find((part) => /\p{L}/u.test(part)) || ""; return line.length > 30 ? line.slice(0, 27).replace(/[\ud800-\udbff]$/, "").trim() + "…" : line; }; if (words(node)) return words(node); for (let at = node.parentElement; at && at !== node.ownerDocument.body; at = at.parentElement) if (words(at)) return words(at); return ""; };
+  // A box a person can see the edges of: a fill of its own, an edge all round, a shadow.
+  const edged = (node) => {
+    const style = node.ownerDocument.defaultView.getComputedStyle(node); if (style.boxShadow !== "none" && !/inset/.test(style.boxShadow)) return true;
+    const paint = paintOf(node); if (!paint || paint.shows === null || paint.shows <= 3) return false;
+    if (["Top", "Right", "Bottom", "Left"].every((side) => parseFloat(style["border" + side + "Width"]) > 0 && !/none|hidden/.test(style["border" + side + "Style"]) && !/^transparent$|, 0\)$/.test(style["border" + side + "Color"]))) return true;
+    const fill = rgb(style.backgroundColor); return fill && fill[3] > 0.95 && apart(fill, paint.ground) > 3;
+  };
+  // Where the thing itself shows: its own box if that can be seen, else its words. A line of words is a little shorter
+  // than the room its letters are given.
+  const extent = (node, letters = false) => {
+    if (!letters && (edged(node) || /^(IMG|SVG|CANVAS|VIDEO|INPUT|SELECT|TEXTAREA|BUTTON)$/i.test(node.tagName))) return node.getBoundingClientRect(); if (!ownText(node)) return null;
+    const lines = [...node.childNodes].filter((child) => child.nodeType === 3 && child.textContent.trim()).flatMap((child) => { const range = node.ownerDocument.createRange(); range.selectNodeContents(child); return [...range.getClientRects()].filter((one) => one.width > 0); }); if (!lines.length) return null;
+    return { left: Math.min(...lines.map((one) => one.left)), right: Math.max(...lines.map((one) => one.right)), top: Math.min(...lines.map((one) => one.top + one.height * 0.2)), bottom: Math.max(...lines.map((one) => one.bottom - one.height * 0.2)) };
+  };
+  // The box it is laid out in, or null where it is placed by hand, hangs out on purpose, or is clipped on the way.
+  const boxRound = (node) => {
+    const view = node.ownerDocument.defaultView, body = node.ownerDocument.body;
+    for (let at = node; at && at !== body && at !== node.ownerDocument.documentElement; at = at.parentElement) {
+      const style = view.getComputedStyle(at); if (at !== node && edged(at)) return /visible/.test(style.overflowX) && /visible/.test(style.overflowY) ? at : null;
+      if (/absolute|fixed|sticky/.test(style.position) || style.transform !== "none" || Number(style.opacity) < 0.1 || (at !== node && !(/visible/.test(style.overflowX) && /visible/.test(style.overflowY))) || ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(style["margin" + side]) < 0)) return null;
+      if (style.position === "relative" && ["top", "right", "bottom", "left"].some((side) => parseFloat(style[side]))) return null;
+    }
+    return null;
+  };
+  const past = (box, round) => { const out = round.getBoundingClientRect(); return { right: box.right - out.right, left: out.left - box.left, bottom: box.bottom - out.bottom, top: out.top - box.top }; };
+  const RANK = { sideways: 1, cut: 1, covers: 1, outside: 1.3, unseen: 1.4, faint: 1.5, wraps: 2, fewer: 2.2, drops: 2.4, kept: 2.6, uneven: 2.8, lines: 4, rows: 5, taller: 6 };
   // Which element is which on the two sides. A change of style leaves the markup alone, and then things pair up by
   // their place in it. Else the engine matches them.
   const pairUp = (pair) => {
@@ -3911,6 +3936,17 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     }
     // The ones with nothing left to see come first: they are what it is called by, and where it points.
     if (found.has("unseen")) found.get("unseen").sort((a, b) => a.full - b.full);
+    // A thing that was inside its box and now reaches past an edge of it. The outermost one says it for what it holds.
+    for (const [was, now] of pairs) {
+      if (now.ownerSVGElement || !VISIBLE(now) || !VISIBLE(was) || (found.get("outside") || []).some((item) => item.now.contains(now))) continue;
+      // Its words against its own box, then it against the box it sits in.
+      const seen = doc.defaultView.getComputedStyle(now), own = ownText(now) && /visible/.test(seen.overflowX) && /visible/.test(seen.overflowY) && edged(now) && [extent(was, true), was, extent(now, true), now];
+      const round = extent(now) && boxRound(now), old = round && was_of.get(round), around = old && old.contains(was) && [extent(was), old, extent(now), round];
+      for (const [first, out, box, holder] of [own, around].filter(Boolean)) {
+        if (!first || !box) continue; const [then, here] = [past(first, out), past(box, holder)], side = Object.keys(here).filter((name) => here[name] >= 3 && then[name] <= 1).sort((a, b) => here[b] - here[a])[0];
+        if (side) { add("outside", now, { name: words(now), side, by: Math.round(here[side]) }); break; }
+      }
+    }
     // The component over something it did not touch before.
     const leaves = pairs.filter(([was, now]) => ownText(now) && VISIBLE(now) && VISIBLE(was));
     for (const part of parts) { const was = was_of.get(part); if (!was || !VISIBLE(part) || !VISIBLE(was)) continue; for (const [oldLeaf, leaf] of leaves) if (!part.contains(leaf) && !leaf.contains(part) && meet(part, leaf) && !meet(was, oldLeaf)) { add("covers", part, { name: words(part), other: words(leaf) }); break; } }
@@ -3938,7 +3974,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     const callout = {
       sideways: (list) => ["Whole page", [row("Width", list[0].m, list[0].n)]], cut: (list) => [called(list), [row("Words", "all shown", "cut short")]],
       covers: (list) => [called(list), [row("Covers", "nothing", "“" + list[0].other + "”")]], faint: (list) => [called(list), [row("Contrast", list[0].from.toFixed(1), list[0].to.toFixed(1))]],
-      unseen,
+      outside: (list) => [called(list), [row("Past the " + list[0].side + " edge of its box", 0, list[0].by)]], unseen,
       wraps: (list) => [called(list), [row("Lines", list[0].m, list[0].n)]], drops: (list) => [called(list), [row("Sits", "beside", "under"), ]],
       fewer: (list) => ["Each row", [row("Height", list[0].m, list[0].n), row("Rows in view", list[0].x, list[0].y)]], kept: (list) => [called(list), [only("Same as before")]],
       uneven: (list) => [called(list), [row("Height", "same as the " + (noun || "one beside it"), Math.abs(list[0].by) + (list[0].by > 0 ? " shorter" : " taller"))]],

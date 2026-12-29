@@ -764,8 +764,10 @@ todo.push((id, vec![("style", own, style)], mark));
                 let far = (node.unrounded_layout().size.width as f64).max(node.scroll_width() as f64);
                 out[6] = width as f64;
                 out[7] = height as f64;
-                out[8] = (far + 0.01).floor().max(width as f64);
-                out[9] = (low + 0.01).floor().max(height as f64);
+                // To the nearest of the screen's dots first. A line of boxes can come out a trace narrower than in Chrome.
+                let dots = |v: f64| ((v * DENSITY as f64 + 0.05).round() / DENSITY as f64 + 0.01).floor();
+                out[8] = dots(far).max(width as f64);
+                out[9] = dots(low).max(height as f64);
             }
             Some(out)
         })

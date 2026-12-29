@@ -70,7 +70,7 @@
     readDrawings(result, recorded);
     // What a change is about, in the reader's words: the text they can see on it and a plain noun,
     // never the name the code gives it.
-    const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).trim() + "…" : flat; };
+    const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).replace(/[\ud800-\udbff]$/, "").trim() + "…" : flat; };
     const NOUNS = { td: "cell", th: "cell", textarea: "field", select: "menu", label: "label", button: "button", a: "link", h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", img: "image", svg: "icon", li: "item", p: "text", table: "table", form: "form", nav: "navigation", aside: "sidebar", header: "header", footer: "footer", line: "line", polyline: "line" };
     const SOFT = { help: "hint", hint: "hint", desc: "hint", caption: "caption", pill: "badge", tag: "tag", chip: "chip", cta: "button", btn: "button", box: "bar", row: "row", tile: "tile", card: "card", badge: "badge", link: "link", line: "line", notice: "notice", section: "section", paragraph: "text", heading: "heading", button: "button", input: "field", label: "label", panel: "panel", message: "message", chart: "chart", sidebar: "sidebar", form: "form", table: "table", list: "list", column: "column", total: "total", price: "price", status: "status", owner: "owner", date: "date", time: "time", bar: "bar", dot: "dot", seat: "seat", desk: "desk", room: "room" };
     const classOf = (own) => String((own.getAttribute && own.getAttribute("class")) || "");

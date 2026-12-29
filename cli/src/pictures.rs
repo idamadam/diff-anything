@@ -15,7 +15,12 @@ pub const LINES: &[(&str, &str)] = &[
     ("const notShown = [], plainValue =", "for (const view of views) {
     const short = (window.diffAnythingShort || []).filter((one) => one.view === view), dots = short.length && dotsOf(view.of); if (!short.length) continue;
     const shell = view.shell.getBoundingClientRect(), left = shell.left + view.shell.clientLeft - view.box.x * view.scale, top = shell.top + view.shell.clientTop - view.box.y * view.scale;
-    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], dots ? dots.at(2, 2) : null, (a, b) => (dots ? jumps(dots, (a[0] - left) / view.scale, (a[1] - top) / view.scale, (b[0] - left) / view.scale, (b[1] - top) / view.scale) * 9 : 0));
+    diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], dots ? dots.at(2, 2) : null, (a, b) => {
+      if (!dots) return 0;
+      // A little to either side of it too: a line between two lines of words touches neither, and still runs through them.
+      const flat = Math.abs(b[1] - a[1]) < Math.abs(b[0] - a[0]), beside = (by) => jumps(dots, (a[0] - left) / view.scale + (flat ? 0 : by), (a[1] - top) / view.scale + (flat ? by : 0), (b[0] - left) / view.scale + (flat ? 0 : by), (b[1] - top) / view.scale + (flat ? by : 0));
+      return Math.max(beside(0), beside(-4) - 1, beside(4) - 1) * 9;
+    });
   }
   const notShown = [], plainValue ="),
 ];
@@ -67,6 +72,16 @@ fn around<'a>(all: impl Iterator<Item = &'a Value>) -> Value {
     json!({ "left": left, "top": top, "width": right - left, "height": bottom - top })
 }
 
+/// Where to point for several changes: at all of them where they lie together. Apart, the box round them has other things in
+/// it, and a line to its edge would end at one of those: it goes to the one it can get to most easily, the furthest right.
+fn spot(all: Vec<&Value>) -> Value {
+    let area = |b: &Value| b["width"].as_f64().unwrap_or(0.0) * b["height"].as_f64().unwrap_or(0.0);
+    let far = |b: &Value| b["left"].as_f64().unwrap_or(0.0) + b["width"].as_f64().unwrap_or(0.0);
+    let (whole, own) = (around(all.iter().copied()), all.iter().filter(|b| b.is_object()).map(|b| area(b)).sum::<f64>());
+    if whole.is_null() || area(&whole) <= own * 1.6 { return whole; }
+    all.into_iter().filter(|b| b.is_object()).max_by(|a, b| far(a).total_cmp(&far(b)).then(b["top"].as_f64().unwrap_or(0.0).total_cmp(&a["top"].as_f64().unwrap_or(0.0)))).cloned().unwrap_or(whole)
+}
+
 /// What the agent said about these, put on the list: joined into one change, named and explained.
 fn told(state: &Value, said: &Value) -> (Value, Vec<String>) {
     let all = state["list"]["changes"].as_array().cloned().unwrap_or_default();
@@ -79,7 +94,7 @@ fn told(state: &Value, said: &Value) -> (Value, Vec<String>) {
         if note["hide"] == true || members.is_empty() { continue; }
         let mut one = all[members[0]].clone();
         if members.len() > 1 {
-            for side in ["whereBefore", "whereAfter"] { one[side] = around(members.iter().map(|m| &all[*m][side])); if one[side].is_null() { one.as_object_mut().unwrap().remove(side); } }
+            for side in ["whereBefore", "whereAfter"] { one[side] = spot(members.iter().map(|m| &all[*m][side]).collect()); if one[side].is_null() { one.as_object_mut().unwrap().remove(side); } }
             for side in ["before", "after"] { one["marks"][side] = members.iter().flat_map(|m| all[*m]["marks"][side].as_array().cloned().unwrap_or_default()).collect(); }
             for m in &members[1..] { for (key, value) in all[*m]["measurements"].as_object().into_iter().flatten() { if one["measurements"][key].is_null() { one["measurements"][key] = value.clone(); } } }
             if members.iter().any(|m| all[*m]["kind"] != one["kind"]) { one["kind"] = "changed".into(); }

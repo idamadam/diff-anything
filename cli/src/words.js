@@ -113,9 +113,12 @@ globalThis.Words = (() => {
   const label = (node) => {
     const cell = node && node.closest("td, th"); if (cell) node = cell;
     const up = node && node.parentElement; if (!up) return null;
-    if (/^t[dh]$/.test(node.localName)) { const cells = up.cells || [], [head] = cells; if (cells.every((one) => one.localName === "th")) return null; return head && head !== node && clean(textOf(head)) ? "row " + quoted(textOf(head), 30) : null; }
-    const all = kids(up).filter((one) => clean(textOf(one))), own = clean(textOf(node)), at = all.indexOf(node); if (all.length > 4) return null;
-    if (!own) return all.length ? "beside " + quoted(bits(all[0]).map((one) => (one.nodeType === 3 ? one.data : "")).join(" ").trim() || textOf(all[0]), 30) : null;
+    if (/^t[dh]$/.test(node.localName)) { const cells = up.cells || [], [head] = cells; if (cells.every((one) => one.localName === "th")) return null; const same = up.parentElement ? kids(up.parentElement).filter((row) => row.cells && row.cells[0] && squash(textOf(row.cells[0])) === squash(textOf(head))).length : 1, more = same > 1 && cells[1] && cells[1] !== node ? " " + textOf(cells[1]) : ""; return head && head !== node && clean(textOf(head)) ? "row " + quoted(textOf(head) + more, 30) : null; }
+    const all = kids(up).filter((one) => clean(textOf(one))), own = clean(textOf(node)), at = all.indexOf(node), same = (a, b) => a.localName === b.localName && first(a) === first(b);
+    // One of a row of things alike, behind the word that names the row: in "Top". The one next to it is no name for it.
+    if (at > 0 && own.length <= 24 && all.length > 2 && all.slice(1).every((one) => same(one, node)) && !same(all[0], node) && clean(textOf(all[0])).length <= 24) return "in " + quoted(textOf(all[0]), 24);
+    if (all.length > 4 || (at > 0 && same(all[at - 1], node))) return null;
+    if (!own) return all.length ? "for " + quoted(bits(all[0]).map((one) => (one.nodeType === 3 ? one.data : "")).join(" ").trim() || textOf(all[0]), 30) : null;
     if (own.length > 24 || at < 1 || kids(node).length) return null; const said = clean(textOf(all[at - 1])); return said.length <= 30 ? "beside " + quoted(said, 30) : null;
   };
 
@@ -141,7 +144,12 @@ globalThis.Words = (() => {
     const visible = (node) => shown(node) && view.getComputedStyle(node).visibility !== "hidden";
     const words = [page.body, ...all].filter(visible).flatMap((node) => [...bits(node).filter((one) => one.nodeType === 3).map((one) => clean(one.data)), ...(/^(input|textarea)$/.test(node.localName) && !/^(checkbox|radio|hidden)$/.test(node.type) ? [clean(node.value || node.getAttribute("placeholder"))] : [])]).filter(Boolean), text = words.join(" \n ");
     const long = text.length > LONG, old = board.frames.before.contentWindow.document.body, over = long ? new Map([...headingsOf(old), ...headingsOf(page.body)]) : null, room = !long ? 160 : groups.length <= 20 ? 50 : groups.length <= 40 ? 35 : 20;
+    // A page under one heading: that it is in there says nothing.
+    const whole_page = (node, spot) => over && !place(node) && new Set(over.values()).size === 1 && under(node) === spot;
     const under = (node) => { const head = over && node && over.get(node); return head ? quoted(ownText(head)) : null; };
+    // Where the one thing with these words is, on either page: null when there is none, or more than one.
+    const alone = (words, root) => { const all = root.querySelectorAll("*").filter((node) => !kids(node).length && squash(textOf(node)) === squash(words)); return all.length === 1 ? all[0] : null; };
+    const spotOf = (node) => { const near = place(node) || under(node), own = label(node); return near ? "in " + near : own && !own.startsWith("beside") ? own : null; };
     const nodeOf = (change) => element(change, change.after ? "after" : "before");
     const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
 
@@ -157,7 +165,7 @@ globalThis.Words = (() => {
       if (item.kind === "faint" && [...faint.values()].flat().some((other) => other.n === item.change)) continue;
       const line = quoted(item.what, 40) + ": " + item.says.replace(/→/g, "->"), one = item.change && owner(item.change, ["Text", "Font size", "Width", "Padding", "Font weight"]);
       // A change like the others, told as one: nothing here says whether it was meant.
-      if (item.kind === "unseen") { const fact = clean(item.what) + ": " + lower(item.says); if (one) one.hint.push(fact); else apart.push(fact); continue; }
+      if (/^(unseen|outside)$/.test(item.kind)) { const fact = clean(item.what) + ": " + lower(item.says); if (one) one.hint.push(fact); else apart.push(fact); continue; }
       if (one) one.warn.push("it also broke something: " + line); else loose.push(line);
     }
 
@@ -168,15 +176,17 @@ globalThis.Words = (() => {
       if (note.everywhere) {
         const used = unique(Object.values(one.pairs).flat()).sort(); head = name + " on " + (note.on || "").replace(/×/g, "x");
         if (name === "Colour" && used.length > 1) head += " (as " + used.map((property) => property.toLowerCase().replace(" color", "")).join(", ") + ")";
+        // Shapes without words, such as the bars of a chart, are named by the words that go with them.
+        const near = texts.length ? [] : unique(nodes.map(label).filter((words) => words && words.startsWith("for ")).map((words) => words.slice(4))); if (near.length) head += " (the " + (near.length === 1 ? "one" : near.length) + " that go" + (near.length === 1 ? "es" : "") + " with " + near.slice(0, 3).join(", ") + (near.length > 3 ? ", ..." : "") + ")";
       } else {
         if (texts.length && !copy && !rewritten && name !== "Column" && !(long && many > 1 && note.kind !== "changed")) { const said = texts.slice(0, 3).map((words) => quoted(words, 26)).join(", ") + (texts.length > 3 ? ", ..." : ""); head += " " + (many === 1 ? said : "(" + said + ")"); }
         if (note.inside) head += ", inside the " + note.inside.toLowerCase();
       }
       if (name === "Column" && texts.length) head = "Column " + quoted(texts[0], 26);
-      const named = many === 1 && nodes[0] && ((copy && !long) || !texts.length || nodes[0].closest("td, th")) ? label(nodes[0]) : null; one.named = named;
+      const named = many === 1 && nodes[0] && ((copy && !long) || !texts.length || note.kind === "added" || note.kind === "removed" || changes.every((change) => change.move) || nodes[0].closest("td, th")) ? label(nodes[0]) : null; one.named = named;
       const spots = unique(nodes.map((node) => node && (place(node) || under(node)))), spot = spots.length === 1 && spots[0];
-      if (spot && !["Sidebar", "Column"].includes(name) && squash(spot.replace(/^"|"$/g, "")) !== squash(texts.length === 1 ? texts[0] : "") && (!named || named.startsWith("row "))) head += ", in " + spot;
-      if (named) head += ", " + named;
+      if (spot && !["Sidebar", "Column"].includes(name) && squash(spot.replace(/^"|"$/g, "")) !== squash(texts.length === 1 ? texts[0] : "")) head += named && whole_page(nodes[0], spot) ? "" : ", in " + spot;
+      if (named && !(spot && !whole_page(nodes[0], spot) && named.startsWith("in ")) && !(name === "Column")) head += ", " + named;
       // How many look-alikes did the same.
       let peers = null; one.some = null;
       if (nodes[0] && !copy && !rewritten && !note.everywhere && note.kind === "changed" && !changes.every((change) => keysOf(change).includes("Moved"))) {
@@ -196,6 +206,11 @@ globalThis.Words = (() => {
         return row.text ? values(row) : row.before === undefined && row.after === undefined ? lower(clean(row.property)) : (property && !note.everywhere ? property + " " : "") + values(row, corner);
       });
       one.head = head; one.body = note.kind !== "changed" ? note.kind : said.join("; ") || "rewritten"; one.more = [];
+      // Where it was put, so that nobody has to guess. What is placed by hand has no place in a row.
+      if (note.kind === "added" && many === 1 && nodes[0] && nodes[0].parentElement && !/absolute|fixed/.test(nodes[0].ownerDocument.defaultView.getComputedStyle(nodes[0]).position)) {
+        const row = kids(nodes[0].parentElement).filter((one) => clean(textOf(one))), at = row.indexOf(nodes[0]), next = at > 0 ? row[at - 1] : row[at + 1];
+        if (at >= 0 && next && clean(textOf(next)).length <= 60) one.body += (at > 0 ? ", after " : ", first, before ") + quoted(textOf(next), 26);
+      }
       if (long && many > 1 && note.kind !== "changed") {
         const all = changes.map((change, at) => "- " + (spots.length > 1 && (place(nodes[at]) || under(nodes[at])) ? "in " + (place(nodes[at]) || under(nodes[at])) + ": " : "") + quoted(side(change).text, 60 + room));
         if (all.length < MEMBERS + 3) one.more.push(...all); else one.more.push(...all.slice(0, MEMBERS), "- and " + (all.length - MEMBERS) + " more. --json lists them all, with their numbers");
@@ -204,11 +219,23 @@ globalThis.Words = (() => {
       if (rewritten) one.more.push("was: " + cut(removed.join(" ... "), 420), "now: " + cut(added.join(" ... "), 420));
       if ((copy || rewritten) && change.words) {
         const [a, b] = [facts(removed), facts(added)], low = (list) => list.map((word) => word.toLowerCase()), minus = unique(a.filter((word) => !low(b).includes(word.toLowerCase()))), plus = unique(b.filter((word) => !low(a).includes(word.toLowerCase())));
+        // Two times in one row that were in order, and are not now: it arrives before it leaves.
+        const row_of = (node) => node && (node.closest("tr") || node.parentElement), clocks = (node) => { const all = node ? kids(node).map((one) => /^(\d{1,2}):(\d\d)$/.exec(clean(textOf(one)))).filter(Boolean).map((m) => [m[0], m[1] * 60 + +m[2]]) : []; return all; };
+        const [first_two, now_two] = ["before", "after"].map((side) => clocks(row_of(element(change, side)))); if (many === 1 && first_two.length === now_two.length) for (let i = 1; i < now_two.length; i++) if ([now_two[i][0], now_two[i - 1][0]].includes(clean(change.after.text)) && now_two[i][1] < now_two[i - 1][1] && first_two[i][1] >= first_two[i - 1][1]) one.warn.push(now_two[i][0] + " now comes before the " + now_two[i - 1][0] + " to its left. In order until now, so it looks like a mistake");
         const said_in = (runs) => runs.join(" ").toLowerCase().match(/\p{L}{2,}/gu) || [], other_words = said_in(added);
         // "Up 1 point" -> "2 more than last week" is not 1 -> 2.
         if (minus.length && plus.length && squash(removed.join("")) === squash(change.before.text || "") && said_in(removed).length && other_words.length && !said_in(removed).some((word) => other_words.includes(word))) one.warn.push("another statement now, not the old one with a new number");
         else if (minus.length && plus.length) one.warn.push("facts changed: " + minus.join(", ") + " -> " + plus.join(", ")); else if (plus.length) one.hint.push("facts new in the words: " + plus.join(", ")); else if (minus.length) one.hint.push("facts gone from the words: " + minus.join(", "));
-        if (!rewritten || clean(change.before.text).length < 30) for (const raw of removed) {
+        // Things that changed places read as words that changed. Who went where, and who is gone, is worked out here.
+        const [left, came] = [change.before.text, change.after.text].map(clean); let told = false;
+        if (many === 1 && !rewritten && nodes[0] && left !== came && [left, came].every((words) => /\p{L}{3}/u.test(words) && words.split(" ").length < 5)) {
+          const from = alone(came, old), to = alone(left, page.body), moved = from && alone(came, page.body) ? spotOf(from) : null, went = to && alone(left, old) ? spotOf(to) : null, here = spotOf(nodes[0]);
+          if (moved || went) {
+            told = true; one.body = [quoted(left, 60) + " out, " + quoted(came, 60) + " in", ...said.filter((words, at) => !rows[at].text)].join("; "); one.hint.push([went && quoted(left, 30) + (went === here ? " only moved along, still " : " is now ") + went, moved && quoted(came, 30) + (moved === here ? " only moved along, it was " + moved : " came from " + moved.replace(/^in /, "")), !from && quoted(came, 30) + " is new on the page"].filter(Boolean).join("; "));
+            if (moved && !squash(text).includes(squash(left))) one.warn.push(quoted(left, 30) + " is gone: it now appears nowhere on the page. Ask with a ? line if that was meant");
+          }
+        }
+        if (!told) if (!rewritten || clean(change.before.text).length < 30) for (const raw of removed) {
           const run = clean(raw).replace(/^[.,:;]+|[.,:;]+$/g, ""); if (run.length < 4 || run[0].toLowerCase() === run[0] || run.split(" ").length > 2 || /\d/.test(run)) continue;
           const word = re(`(?<!${W})${escaped(run)}`, "i"), still = added.some((words) => word.test(clean(words))) ? [] : unique(words.filter((words) => words.split(" ").length < 5 && word.test(words)));
           if (still.length) one.hint.push("the old word is still on the page: " + still.slice(0, 3).map((words) => quoted(words, 30)).join(", "));
@@ -238,8 +265,8 @@ globalThis.Words = (() => {
     }
     // Two things that traded looks.
     const look = (it, a, b) => it.rows.filter((row) => row.color && row.property).map((row) => [row.property, row[a] || "", row[b] || ""].join("|")).sort().join("\n");
-    const alone = groups.filter((it) => it.n.length === 1).map((it) => ({ it, mine: look(it, "before", "after"), back: look(it, "after", "before") }));
-    for (const [at, { it: one, mine }] of alone.entries()) for (const { it: other, back } of mine ? alone.slice(0, at) : []) {
+    const singles = groups.filter((it) => it.n.length === 1).map((it) => ({ it, mine: look(it, "before", "after"), back: look(it, "after", "before") }));
+    for (const [at, { it: one, mine }] of singles.entries()) for (const { it: other, back } of mine ? singles.slice(0, at) : []) {
       if (mine !== back) continue;
       const called = (it) => { const own = clean((by.get(it.n[0]).after || {}).text); return own ? quoted(own, 24) : it.named ? "the one " + it.named : it.id; }; other.peers = "";
       one.hint.push(other.id + " and " + one.id + " traded colours exactly: what " + called(other) + " looked like, " + called(one) + " looks like now. One decision" + ([one, other].every((it) => !clean((by.get(it.n[0]).after || {}).text)) ? ". If they are switches, one went on and the other off" : ""));
@@ -297,7 +324,7 @@ globalThis.Words = (() => {
   // What was found, and how to say what it means.
   function found(data, seen, picture, small, named = true) {
     const count = seen.groups.length, ids = seen.groups.map((one) => one.id); if (!count) return "No visible difference.\n" + (data.truncated ? "The page is too large: some elements were not compared.\n" : "");
-    const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture, without your words yet: " + picture];
+    const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture, without your words yet: " + (small || picture)];
     if (seen.parts.length) out.push("Parts of the page: " + seen.parts.slice(0, 8).join(", ") + (seen.parts.length > 8 ? ", ..." : ""));
     out.push("", ...seen.lines, ...seen.loose.map((words) => "! " + words));
     if (data.consequences) out.push("", "Not listed: " + data.consequences + " that only moved because of these.");
@@ -314,8 +341,9 @@ diff-anything annotate ${shell(picture)}${named ? "" : " --out THE-FILE-YOU-WERE
 ${(free.length ? free : ids).slice(0, 2).join(" ")}: short title | what is different for the person using it
 ${warned}?: short title | what looks like a loss or a mistake, as a question, and what goes wrong if it is one
 END
-- Always write the # line: it is the title on the picture.
+- Always write the # line: it is the title on the picture. If you ask something with ?, the # line says that first.
 - One line per decision: join letters that are one decision (a b c:). Most changes are 2 to 4 lines.
+- Name each thing that came, went or moved ("Lotte joins Tuesday", not "names reshuffled"). Say where it is or how big only as listed.
 - Under 20 words each. The values are drawn for you, so leave them out.
 - ?: is a check. It stands out on the picture, so use it 0 to 3 times: something lost, harder to read, broken, or done to
   only some of a set. "Does it still fit?" about everything is noise.
@@ -346,7 +374,7 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
       const line = raw.trim(), where = "line " + (at + 1); if (!line) { last = null; return; } if (line.startsWith("```") || line === "END" || line === "EOF") return;
       let plain = line.replace(/^[-*•]\s+/, "").replace(/\*\*|`/g, "").trim(); const turned = /^\?\s*(?=\[?[a-z]{1,2}\b[^|]*:)/i.test(plain) ? plain.replace(/^\?\s*([^:|]*?)\s*:/, "$1?:") : plain; if (turned !== plain) plain = turned; let m = /^(#+|headline:|summary:|>)\s*(.*)$/i.exec(plain);
       if (m) {
-        const body = m[2].trim().replace(/^headline:\s*/i, ""), kind = m[1].toLowerCase(); last = null;
+        const body = m[2].trim().replace(/^headline:\s*/i, "").replace(/^(\?:?|check:)\s+(?=\S)/i, ""), kind = m[1].toLowerCase(); last = null;
         if (kind === "summary:" || kind === ">" || (kind[0] === "#" && said.headline)) said.summary = [said.summary, body].filter(Boolean).join(" ");
         else { const split = body.indexOf(" | "); said.headline = (split < 0 ? body : body.slice(0, split)).trim(); if (split >= 0 && body.slice(split + 3).trim()) said.summary = body.slice(split + 3).trim(); }
         return;
@@ -466,6 +494,13 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
     return bad;
   }
 
+  // The short names that came or went under these letters, where a note over several can lose them.
+  const passed = (state, one, several) => {
+    const { page, was = "" } = state.look, has = (text, words) => squash(text).includes(squash(words)), by = new Map(state.data.changes.map((change) => [change.n, change]));
+    return one.n.flatMap((n) => { const { before, after } = by.get(n) || {}, [a, b] = [before, after].map((side) => clean((side || {}).text)), short = (text) => text && text.split(" ").length <= 4 && /\p{L}{3}/u.test(text); return a === b || (a && b && !several) ? [] : [...(short(b) && !has(was, b) ? [b] : []), ...(short(a) && !has(page, a) ? [a] : [])]; });
+  };
+  const stems = (text) => (text || "").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)?.map((word) => word.slice(0, 5)) || [];
+
   // What the picture says now, and what is worth another line.
   function drawn(state, { said, auto, items, old = [], quiet = false }, how, picture, small) {
     const { groups } = state.look, out = ["Drawn: " + picture], line = (item) => [item.title, item.say].filter(Boolean).join(" | "), kept = state.said && old.some(Boolean) ? items.filter((item, at) => old[at]) : [], same = Boolean(state.said) && !quiet && said.headline === state.said.headline && said.summary === state.said.summary;
@@ -482,8 +517,22 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
       const who = item.refs.join(" "), count = item.say.split(/\s+/).filter(Boolean).length; if (count > 24) bad.push(who + ": " + count + " words. Under 20 gets read");
       if (item.turned) out.push("  (" + who + " asks something, so it is drawn as a check)");
     }
+    if (!state.look.pictures) for (const [at, item] of said.items.entries()) {
+      if (told[at]) continue;
+      // New words inside a thing that also got rounder belong to the line about the words.
+      const others = new Set(groups.filter((one) => !item.refs.includes(one.id)).flatMap((one) => passed(state, one, true)));
+      const own = groups.filter((one) => item.refs.includes(one.id)), all = own.reduce((sum, one) => sum + one.n.length, 0), text = squash((item.title || "") + item.say), lost = all < 2 ? [] : unique(own.flatMap((one) => passed(state, one, own.length > 1))).filter((name) => !others.has(name) && !name.split(" ").some((word) => word.length > 2 && text.includes(squash(word))));
+      if (lost.length) bad.push(item.refs.join(" ") + ": does not name " + lost.slice(0, 5).map((name) => quoted(name, 24)).join(", ") + ". Say what came and what went");
+      // Letters written from memory land on the wrong thing: the words are then those of one nobody spoke about.
+      const says = (one) => passed(state, one, true).find((name) => name.split(" ").every((word) => word.length < 3 || text.includes(squash(word)))), meant = own.length && !own.some(says) && left.find(says);
+      if (meant) bad.push(item.refs.join(" ") + ": is about " + quoted(says(meant), 24) + ", and that is " + meant.id + ". Check your letters against the list");
+      const grew = /(?<!\b(?:no|any) )\b(longer|wider|bigger|larger|taller|narrower|smaller)\b/i.exec(item.title + " " + item.say); if (grew && own.length && own.every((one) => one.rows.length && one.rows.every((row) => row.text)) && !/\b(label|text|word|words|wording|name|title|sentence)\b/i.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + grew[1] + '", but only its words changed, not its size');
+    }
+    // The words of the thing asked about, not of its place: "names change on Thursday" does not say that Jonas is gone.
+    const asks = said.items.filter((item) => item.check), top = stems(said.headline + " " + said.summary), of = (item) => groups.filter((one) => item.refs.includes(one.id)), lost_of = (item) => of(item).flatMap((one) => [...one.warn.join(" ").matchAll(/“([^”]+)” is gone|"([^"]+)" is gone/g)].map((m) => m[1] || m[2]));
+    if (said.headline && asks.length && !(same || quiet) && !asks.some((item) => { const gone = lost_of(item); return stems(gone.length ? gone.join(" ") : item.title + " " + of(item).map((one) => one.quote || "").join(" ")).some((stem) => top.includes(stem)); })) bad.push("the headline leaves out what you ask in " + asks[0].refs.join(" ") + "?. That matters most: # say it first");
     const checks = said.items.filter((item) => item.check).length; if (checks > 3 && told.some((one) => !one)) bad.push(checks + " checks. More than 3 and none stands out: keep what is a loss or looks like a mistake"); if (!said.headline && !state.said) bad.push("no headline yet: # the whole change in one line");
-    return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. Checked: nothing overlaps and all your words are there in full."]), ...(small ? ["To look at it, open " + small] : [])].join("\n") + "\n";
+    return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. Checked: nothing overlaps and all your words are there in full."]), ...(small ? ["To look at it, open " + small + ", not the full-size one"] : [])].join("\n") + "\n";
   }
 
   // The width a page gives itself, where it says one.

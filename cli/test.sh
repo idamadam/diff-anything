@@ -50,7 +50,7 @@ check "json with a page" 0 ',"pageFile": "' -- before.html after.html --json --h
 check "the page, through page" 0 '"total": 10' ',"picture": "' -- page page.html --png again.png
 check "the page, through render" 0 '"total": 10' -- render page.html --png again2.png
 if cmp -s again.png j.png && cmp -s again.png again2.png; then ok; else no "a page gives the picture it was made for"; fi
-check "the page as --out" 0 "yet: $work/old.png" -- before.html after.html --out old.html
+check "the page as --out" 0 "diff-anything annotate $work/old.png" -- before.html after.html --out old.html
 [ -s old.html ] && ok || no "the page as --out"
 check "every option" 0 "without your words yet: " -- --side --bands --fit 1200 --close-ups none --labels "Old, New" --theme none before.html after.html --out all.png
 for part in "" more page pictures; do check "help $part" 0 "diff-anything" -- --help $part; done
@@ -88,7 +88,7 @@ say '# x\na: Edge' "annotated somewhere else" 0 "Drawn: $work/other.png" "$work/
 wide=$here/../dev/bench/pairs/nav-header
 check "a wide piece" 0 "without your words yet: " -- "$wide/before.html" "$wide/after.html" --width 1000 --out wide.png
 if grep -q "run into each other" out; then no "annotations run into each other"; else ok; fi
-say '# Shorter menu\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
+say '# Shorter menu, heading on two lines\nb: Docs moved\nf?: Heading | Two lines now?' "a wide piece with words" 0 "Done." -- annotate wide.png --html wide.html
 if grep -q "note-rows .note-row > .prop" wide.html; then ok; else no "long values were not given room"; fi
 
 # Only on a picture somebody wrote on does a line go on over it, to what it is about. As data it is as it was.
@@ -156,6 +156,16 @@ say 'Rounder corners all over' "no letter" 1 'names no difference. Start it with
 say '{"notes":[{"changes":[99]}]}' "no such number" 1 'note 1: there is no "99".' -- annotate diff.png
 say '{"notes":[\n}' "broken json" 1 "The JSON does not parse: " "line 2" -- annotate diff.png
 if newer diff.png before-it; then no "drawn again after a mistake"; else ok; fi
+check "drawn for a copy" 0 "without your words yet: " -- before.html after.html --width 380 --out first.png
+cp first.png copy.png
+say '# Softer\na: T | S' "a picture that was copied" 0 "Drawn: " -- annotate copy.png
+say '# Softer\na: T | S' "its own width again" 0 "Drawn: " -- annotate first.png --width 380
+say '# Softer\na: T | S' "another width" 1 "This was measured 380 wide" -- annotate first.png --width 500
+say '# Softer\na: T | S' "named by its small copy" 0 "Drawn: $work/first.png" -- annotate first.small.png
+printf '<body style="width:300px"><p>Stay</p><button>Send</button></body>' > was.html
+printf '<body style="width:300px"><p>Stay</p><button style="height:60px">Send</button><p>Boost</p></body>' > now.html
+check "two to mix up" 0 "a  " "b  " -- was.html now.html --out mixed.png
+say '# Boost added, taller button\na: Boost row | A new line at the end' "the wrong letter" 0 'a: is about "Boost", and that is b.' -- annotate mixed.png
 check "nothing to annotate" 1 "was not drawn by diff-anything. First run:" -- annotate nowhere.png --notes notes.txt
 echo '<p>More</p>' >> after.html
 check "the files moved on" 1 "have changed since this was drawn" -- annotate diff.png --notes notes.txt
@@ -188,6 +198,10 @@ if grep -q 'data:image/svg' put && cmp -s put inlined; then ok; else no "files p
 printf '<!doctype html><style>body{margin:10px;font:16px/1.4 Arial}img{width:120px;height:80px}</style><p><img src="gone.png" alt="Logo"></p><p><img src="gone.png" alt=""></p>' > gone.html
 echo 'JSON.stringify([...document.querySelectorAll("img")].map((one) => one.getBoundingClientRect()).map((box) => [box.width < 80, Math.round(box.height)]))' > gone.js
 if [ "$("$program" probe gone.html gone.js 640)" = '[[true,22],[false,80]]' ]; then ok; else no "a picture that is not there"; fi
+
+# Script that cuts words in the middle of an emoji leaves half a letter.
+printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
+if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi
 
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]
