@@ -39,14 +39,16 @@ window.diffAnythingReach = (() => {
       const edges = [shown, ...words.filter((word) => word.solid && holds(word, box))], along = (a, b) => edges.some((edge) => (Math.abs(b[1] - a[1]) < 4 ? [edge.top, edge.bottom].some((y) => Math.abs(y - a[1]) < 5) && Math.min(Math.max(a[0], b[0]), edge.right) - Math.max(Math.min(a[0], b[0]), edge.left) > 8 : Math.abs(b[0] - a[0]) < 4 && [edge.left, edge.right].some((x) => Math.abs(x - a[0]) < 5) && Math.min(Math.max(a[1], b[1]), edge.bottom) - Math.max(Math.min(a[1], b[1]), edge.top) > 8));
       // What holds it is entered once: a line that leaves it again crosses its edge, such as the axis of a chart.
       const within = ([x, y], one, by = 1) => x >= one.left - by && x <= one.right + by && y >= one.top - by && y <= one.bottom + by, homes = edges.filter(Boolean), leaves = (a, b) => homes.some((one) => !within(b, one) && (within(a, one) || inside(a, b, one) > 1));
-      const price = (a, b) => {
+      // Once it comes to `most` it is not worth it, and how much more it costs is all the same.
+      const price = (a, b, most = Infinity) => {
         // Level and upright read as the lines outside do, so a slant has to be worth it.
-        const long = Math.hypot(b[0] - a[0], b[1] - a[1]), whole = boxOf([a, b]); let cost = Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) < 1 ? long : long * 1.3 + 60;
+        const long = Math.hypot(b[0] - a[0], b[1] - a[1]), whole = boxOf([a, b]); let cost = Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) < 1 ? long : long * 1.3 + 60; if (cost >= most) return cost;
+        cost += more(a, b) + (along(a, b) ? 200 : 0) + (leaves(a, b) ? 400 : 0); if (cost >= most) return cost;
         for (const word of bounds) { if (!meets(word, whole)) continue; const through = inside(a, b, word); if (through > 0) cost += 400 + through * 6; }
-        for (const mark of others) cost += inside(a, b, mark) * 1.5;
+        if (cost >= most) return cost; for (const mark of others) cost += inside(a, b, mark) * 1.5;
         // Not over another line, nor so close beside one that the two look like one.
-        for (const { line, room } of beside) { if (!meets(room, whole)) continue; if (crosses([a, b], line)) cost += 400; for (let step = 8; step < long; step += 8) if (off([a[0] + (b[0] - a[0]) * step / long, a[1] + (b[1] - a[1]) * step / long], line) < NEAR) cost += 12; if (off(b, line) < NEAR) cost += 40; }
-        return cost + more(a, b) + (along(a, b) ? 200 : 0) + (leaves(a, b) ? 400 : 0);
+        for (const { line, room } of beside) { if (cost >= most) return cost; if (!meets(room, whole)) continue; if (crosses([a, b], line)) cost += 400; for (let step = 8; step < long; step += 8) if (off([a[0] + (b[0] - a[0]) * step / long, a[1] + (b[1] - a[1]) * step / long], line) < NEAR) cost += 12; if (off(b, line) < NEAR) cost += 40; }
+        return cost;
       };
       // Where on its edge the line can end: what is nearest, unless another way in is clear.
       const at = (share, low, high) => low + (high - low) * share, [w, h] = [box.right - box.left, box.bottom - box.top], shares = (long) => (long < 14 ? [0.5] : [0.5, 0.25, 0.75, 0.1, 0.9]);
@@ -61,7 +63,7 @@ window.diffAnythingReach = (() => {
         .map(({ to, flush }) => ({ to, extra: flush + (ends.some((end) => Math.hypot(end[0] - to[0], end[1] - to[1]) < DOTS) ? 80 : 0) }));
       if (!places.length) continue;
       let best = null; const offer = (route, cost) => { if (!best || cost < best.cost) best = { route, cost }; };
-      for (const { to, extra } of places) offer([start, to], price(start, to) + extra);
+      for (const { to, extra } of places) offer([start, to], price(start, to, best ? best.cost - extra : Infinity) + extra);
       // One bend or two, where they keep the line off something: at a corner of what is in the way, or level with either end.
       const near = places.map(({ to }) => to).sort((a, b) => Math.hypot(a[0] - start[0], a[1] - start[1]) - Math.hypot(b[0] - start[0], b[1] - start[1])).slice(0, 6), blocks = bounds.filter((word) => near.some((to) => inside(start, to, word) > 0)).slice(0, 14);
       const corners = blocks.flatMap((word) => { const { left, top, right, bottom } = wider(word, STEP); return [[left, top], [right, top], [left, bottom], [right, bottom]]; }), seen = new Set();
@@ -71,10 +73,10 @@ window.diffAnythingReach = (() => {
       const bends = [...corners, ...(lanes || []).flatMap((by) => [[start[0], start[1] + by], ...places.slice(0, 2).map(({ to }) => [to[0], start[1] + by])]), ...corners.flatMap(([x, y]) => [[x, start[1]], [start[0], y]]), ...places.flatMap(({ to }) => [[start[0], to[1]], [to[0], start[1]], ...corners.flatMap(([x, y]) => [[x, to[1]], [to[0], y]]), ...[0.25, 0.5, 0.75].flatMap((share) => [[to[0], at(share, start[1], to[1])], [start[0], at(share, start[1], to[1])], [at(share, start[0], to[0]), to[1]]])])]
         .filter((bend) => { const key = bend.map((n) => Math.round(n / 3)).join(); return !seen.has(key) && seen.add(key); })
         .map((bend) => ({ bend, long: Math.min(...places.map(({ to }) => Math.hypot(bend[0] - start[0], bend[1] - start[1]) + Math.hypot(to[0] - bend[0], to[1] - bend[1]))) })).sort((a, b) => a.long - b.long).slice(0, BENDS).map((one) => one.bend).concat(round);
-      const last = (route, cost) => { const bend = route.at(-1); for (const { to, extra } of places) if (cost + extra + Math.hypot(to[0] - bend[0], to[1] - bend[1]) < best.cost) offer([...route, to], cost + extra + price(bend, to)); };
-      const firsts = bends.filter((bend) => Math.hypot(bend[0] - start[0], bend[1] - start[1]) < best.cost).map((bend) => ({ bend, cost: price(start, bend) + 14 })).sort((a, b) => a.cost - b.cost);
+      const last = (route, cost) => { const bend = route.at(-1); for (const { to, extra } of places) if (cost + extra + Math.hypot(to[0] - bend[0], to[1] - bend[1]) < best.cost) offer([...route, to], cost + extra + price(bend, to, best.cost - cost - extra)); };
+      const firsts = bends.filter((bend) => Math.hypot(bend[0] - start[0], bend[1] - start[1]) < best.cost).map((bend) => ({ bend, cost: price(start, bend, best.cost - 14) + 14 })).sort((a, b) => a.cost - b.cost);
       for (const { bend, cost } of firsts) if (cost < best.cost) last([start, bend], cost);
-      if (best.cost > Math.hypot(best.route.at(-1)[0] - start[0], best.route.at(-1)[1] - start[1]) + 50) for (const { bend, cost } of firsts.filter((one, at) => at < SECOND || round.includes(one.bend))) for (const next of bends) if (next !== bend && cost + 14 + Math.hypot(next[0] - bend[0], next[1] - bend[1]) < best.cost) { const both = cost + price(bend, next) + 14; if (both < best.cost) last([start, bend, next], both); }
+      if (best.cost > Math.hypot(best.route.at(-1)[0] - start[0], best.route.at(-1)[1] - start[1]) + 50) for (const { bend, cost } of firsts.filter((one, at) => at < SECOND || round.includes(one.bend))) for (const next of bends) if (next !== bend && cost + 14 + Math.hypot(next[0] - bend[0], next[1] - bend[1]) < best.cost) { const both = cost + price(bend, next, best.cost - cost - 14) + 14; if (both < best.cost) last([start, bend, next], both); }
       // Nor along another line, nor by the dot of one: it would be read as going there.
       const dots = [...ends, ...short.filter((one) => one.dot !== dot && !one.dot.dataset.reached).map((one) => [+one.dot.getAttribute("cx"), +one.dot.getAttribute("cy")])];
       const crowds = (a, b) => dots.some((one) => off(one, [a, b]) < NEAR) || beside.some(({ line }) => { let run = 0; const long = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let step = 0; step <= long; step += 2) if (off([a[0] + (b[0] - a[0]) * step / long, a[1] + (b[1] - a[1]) * step / long], line) < 5) run += 2; return run > 14; });

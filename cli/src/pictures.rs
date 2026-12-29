@@ -15,11 +15,20 @@ pub const LINES: &[(&str, &str)] = &[
     ("const notShown = [], plainValue =", "for (const view of views) {
     const short = (window.diffAnythingShort || []).filter((one) => one.view === view), dots = short.length && dotsOf(view.of); if (!short.length) continue;
     const shell = view.shell.getBoundingClientRect(), left = shell.left + view.shell.clientLeft - view.box.x * view.scale, top = shell.top + view.shell.clientTop - view.box.y * view.scale;
+    // How often the picture changes along a row or a column of its dots, up to each one: read once, and asked thousands of times.
+    const kept = new Map(), step = dots ? dots.step : 1, along = (flat, at) => {
+      const key = (flat ? 'r' : 'c') + at; let own = kept.get(key); if (own) return own;
+      const long = Math.max(2, Math.ceil((flat ? view.box.x + view.box.width : view.box.y + view.box.height) / step) + 2); own = new Int32Array(long); let last = null;
+      for (let n = 0; n < long; n += 1) { const dot = flat ? dots.at((n + 0.5) * step, (at + 0.5) * step) : dots.at((at + 0.5) * step, (n + 0.5) * step); own[n] = (n ? own[n - 1] : 0) + (last && Math.max(Math.abs(dot[0] - last[0]), Math.abs(dot[1] - last[1]), Math.abs(dot[2] - last[2])) > 26 ? 1 : 0); last = dot; }
+      kept.set(key, own); return own;
+    };
     diffAnythingReach.draw(svg, short, callouts.map((item) => item.node.getBoundingClientRect()), [], dots ? dots.at(2, 2) : null, (a, b) => {
       if (!dots) return 0;
+      const flat = Math.abs(b[1] - a[1]) <= Math.abs(b[0] - a[0]), [x, y] = flat ? [0, 1] : [1, 0]; if (Math.abs(b[y] - a[y]) > 4) return 1000;
+      const [far, near] = [[left, top][x], [left, top][y]], cell = (value) => Math.max(0, Math.floor(value / view.scale / step)), [from, to] = [cell(Math.min(a[x], b[x]) - far), cell(Math.max(a[x], b[x]) - far)];
+      const count = (by) => { const own = along(flat, cell((a[y] + b[y]) / 2 - near + by * view.scale)); return own[Math.min(to, own.length - 1)] - own[Math.min(from, own.length - 1)]; };
       // A little to either side of it too: a line between two lines of words touches neither, and still runs through them.
-      const flat = Math.abs(b[1] - a[1]) < Math.abs(b[0] - a[0]), beside = (by) => jumps(dots, (a[0] - left) / view.scale + (flat ? 0 : by), (a[1] - top) / view.scale + (flat ? by : 0), (b[0] - left) / view.scale + (flat ? 0 : by), (b[1] - top) / view.scale + (flat ? by : 0));
-      return Math.max(beside(0), beside(-4) - 1, beside(4) - 1) * 9;
+      return Math.max(count(0), count(-4) - 1, count(4) - 1) * 9;
     });
   }
   const notShown = [], plainValue ="),
