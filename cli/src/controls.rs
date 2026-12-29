@@ -43,6 +43,9 @@ const PARTS: [(&str, &str); 13] = [
     ("-webkit-calendar-picker-indicator", "icon"),
 ];
 
+/// The properties that the engine does not read.
+const NAMES: [&str; 15] = ["accent-color", "field-sizing", "resize", "break-inside", "break-after", "break-before", "page-break-inside", "page-break-after", "page-break-before", "-webkit-column-break-inside", "column-rule", "column-rule-width", "column-rule-style", "column-rule-color", "column-fill"];
+
 /// What the engine does not read of a page's style sheets, said over again in properties of our own: `accent-color`,
 /// `field-sizing`, `resize`, and everything said about a part of a control. Which rule wins is then for the engine to work out.
 fn echo(css: &str, names: &mut Vec<String>) -> String {
@@ -74,7 +77,7 @@ fn echo(css: &str, names: &mut Vec<String>) -> String {
             for (name, value) in &said {
                 let own = match (part, *name) {
                     (Some((_, short, _)), name) if !name.starts_with("--") => format!("{short}-{name}"),
-                    (None, "accent-color" | "field-sizing" | "resize") => name.to_string(),
+                    (None, name) if NAMES.contains(&name) => name.to_string(),
                     _ => continue,
                 };
                 rule.push_str(&format!("--da-{own}:{value};"));
@@ -90,7 +93,7 @@ fn echo(css: &str, names: &mut Vec<String>) -> String {
 }
 
 /// Where the first of some characters is that is not in a string, a comment or brackets.
-fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
+pub fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
     let (mut deep, mut quote, mut skip) = (0i32, None, 0);
     for (at, c) in css.get(from..)?.char_indices() {
         if at < skip { continue; }
@@ -107,25 +110,24 @@ fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
     None
 }
 
-fn split(css: &str, by: char) -> Vec<&str> {
+pub fn split(css: &str, by: char) -> Vec<&str> {
     let (mut out, mut at) = (vec![], 0);
     while let Some(end) = until(css, at, &[by]) { out.push(&css[at..end]); at = end + by.len_utf8(); }
     out.push(&css[at..]);
     out
 }
 
-fn without_comments(css: &str) -> String {
+pub fn without_comments(css: &str) -> String {
     let (mut out, mut rest) = (String::new(), css);
     while let Some((before, after)) = rest.split_once("/*") { out.push_str(before); rest = after.split_once("*/").map_or("", |(_, r)| r); }
     out + rest
 }
 
 /// Reads the page's style sheets. Gives what to add to the engine's own, and which properties of ours are in it.
-pub fn read(doc: &BaseDocument) -> (String, Vec<String>) {
+pub fn read(sheets: &[(NodeId, String)]) -> (String, Vec<String>) {
     let (mut out, mut names) = (String::new(), vec![]);
-    for sheet in doc.query_selector_all("style").map(|all| all.to_vec()).unwrap_or_default() {
-        let css = text_of(doc, sheet);
-        if ["accent-color", "field-sizing", "resize"].iter().chain(PARTS.iter().map(|(name, _)| name)).any(|name| css.contains(name)) { out.push_str(&echo(&without_comments(&css), &mut names)); }
+    for (_, css) in sheets {
+        if NAMES.iter().chain(PARTS.iter().map(|(name, _)| name)).any(|name| css.contains(name)) { out.push_str(&echo(&without_comments(css), &mut names)); }
     }
     // The longer name says less than the shorter one: `border`, then `border-radius`.
     names.sort_by_key(|name| name.len());
@@ -148,7 +150,7 @@ fn kind(node: &Node) -> String {
 }
 
 /// What a style attribute or a style sheet says of a property that the engine does not know.
-fn ours(doc: &BaseDocument, id: NodeId, name: &str) -> String {
+pub fn ours(doc: &BaseDocument, id: NodeId, name: &str) -> String {
     let own = doc.get_node(id).and_then(|n| attr(n, "style")).into_iter().flat_map(|s| split(s, ';')).filter_map(|one| one.split_once(':')).filter(|(n, _)| n.trim() == name).last();
     own.map(|(_, v)| v.trim().to_string()).unwrap_or_else(|| look(doc, id, &format!("--da-{name}")).trim().to_string())
 }

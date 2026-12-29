@@ -35,6 +35,8 @@ pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.line-clamp.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.text-emphasis.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.appearance.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.container-queries.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.grid-template-subgrid-value.enabled", true);
 }
 
 /// What one search leaves for the next: the tables whose columns are not shared out yet, and where to look.
@@ -67,6 +69,8 @@ pub struct Fix {
     pub said: HashMap<String, String>,
     /// How far each side of the box is from where a browser has it: left, top, right, bottom.
     pub nudge: [f64; 4],
+    /// What its containers say. See `containers.rs`.
+    pub marks: Option<String>,
 }
 
 impl Fix {
@@ -86,6 +90,8 @@ pub struct Fits {
     pub stale: bool,
     /// The page's own rules that the engine doesn't read, said in a way that it does.
     echo: (String, Option<UserAgentStylesheet>),
+    pub containers: crate::containers::Held,
+    pub folds: crate::strips::Folds,
     /// What script put on the page itself, and which of it has changed since last time.
     pub made: HashSet<NodeId>,
     pub touched: Vec<NodeId>,
@@ -113,7 +119,9 @@ impl Fits {
             }
         }
         if moved {
-            let (sheet, names) = crate::controls::read(doc);
+            let sheets: Vec<(NodeId, String)> = crate::dom::find(doc, None, "style", usize::MAX).into_iter().map(|id| (id, crate::dom::text_of(doc, id))).collect();
+            if self.containers.read(doc, &sheets) { (self.work.within, again) = (None, true); }
+            let (sheet, names) = crate::controls::read(&sheets);
             if sheet != self.echo.0 {
                 if let Some(old) = &self.echo.1 { doc.remove_user_agent_stylesheet(old); }
                 let own = UserAgentStylesheet::parse(&sheet);
@@ -157,6 +165,15 @@ impl Fits {
         !old.is_empty()
     }
 
+    /// Goes back to what was there before something was only tried.
+    pub fn back(&mut self, doc: &mut BaseDocument, held: HashMap<NodeId, Fix>, tried: &[NodeId]) {
+        self.fixes = held;
+        for id in tried {
+            doc.mutate().clear_attribute(*id, crate::dom::html_name(FIT));
+            if self.fixes.contains_key(id) { self.put(doc, HashMap::from([(*id, Fix::default())])); }
+        }
+    }
+
     pub fn put(&mut self, doc: &mut BaseDocument, all: HashMap<NodeId, Fix>) {
         let mut sheet = String::new();
         for (id, fix) in all {
@@ -171,6 +188,8 @@ impl Fits {
             if fix.nudge != [0.0; 4] {
                 held.nudge = fix.nudge;
             }
+            if fix.marks.is_some() { held.marks = fix.marks; }
+            names.extend(held.marks.clone().filter(|m| !m.is_empty()));
             for (part, css) in [("", &held.own), ("::before", &held.before), ("::after", &held.after)] {
                 if css.is_empty() {
                     continue;

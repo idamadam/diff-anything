@@ -1,10 +1,12 @@
 mod cli;
+mod containers;
 mod controls;
 mod counting;
 mod dom;
 mod drawing;
 mod fit;
 mod fonts;
+mod grids;
 mod guest;
 mod inline;
 mod pages;
@@ -14,6 +16,7 @@ mod rank;
 mod reader;
 mod script;
 mod shot;
+mod strips;
 mod words;
 
 use std::io::{IsTerminal, Read};
