@@ -1,0 +1,39 @@
+[package]
+name = "diff-anything"
+version = "0.1.0"
+edition = "2024"
+description = "A visual diff of anything, in one small program that needs no browser."
+license = "MIT"
+publish = false
+
+[dependencies]
+# Lays out and draws HTML. It has no script engine, so nothing in a compared page can run.
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "woff", "system-fonts", "text-transform-icu", "floats"] }
+blitz-html = { version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg"] }
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+anyrender = "0.16"
+anyrender_vello_cpu = "0.20"
+kurbo = "0.13"
+peniko = "0.6"
+usvg = { version = "0.51", default-features = false }
+png = "0.18"
+data-url = "0.3"
+# Runs the skill's own page script against that layout.
+rquickjs = "0.15"
+svgtypes = "0.16"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "s"
+
+# Quick to build, for working on it: cargo build --profile fast
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+opt-level = 2
+incremental = true
