@@ -368,6 +368,39 @@ impl Pages {
         .unwrap_or_default()
     }
 
+    /// An element as a browser writes it, without what was put on it here.
+    pub fn markup(&mut self, page: usize, id: NodeId) -> String {
+        const EMPTY: [&str; 18] = ["area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"];
+        const RAW: [&str; 7] = ["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext"];
+        fn write(doc: &BaseDocument, node: &Node, raw: bool, own: &dyn Fn(NodeId, &str) -> Option<Option<String>>, out: &mut String) {
+            match &node.data {
+                NodeData::Text(text) if raw => out.push_str(&text.content),
+                NodeData::Text(text) => out.push_str(&escaped(&text.content, false)),
+                NodeData::Comment { contents } => { out.push_str("<!--"); out.push_str(contents); out.push_str("-->"); }
+                _ => {
+                    let Some(element) = node.element_data() else { return };
+                    let (tag, html) = (&*element.name.local, element.name.ns == ns!(html));
+                    out.push('<'); out.push_str(tag);
+                    for one in node.attrs().unwrap_or(&[]) {
+                        let name = qualified(&one.name);
+                        if name == FIT || (name == "id" && one.value.starts_with(MARK)) { continue; }
+                        let value = match own(node.id, &name) { Some(None) => continue, Some(Some(own)) => own, None => one.value.to_string() };
+                        out.push_str(&format!(" {name}=\"{}\"", escaped(&value, true)));
+                    }
+                    out.push('>');
+                    if html && EMPTY.contains(&tag) { return; }
+                    for child in &node.children { if let Some(child) = doc.get_node(*child) { write(doc, child, html && RAW.contains(&tag), own, out); } }
+                    out.push_str(&format!("</{tag}>"));
+                }
+            }
+        }
+        let undressed = std::mem::take(&mut self.undressed);
+        let own = |id: NodeId, name: &str| undressed.get(&(page, id)).and_then(|all| all.iter().find(|(known, _)| *known == name)).map(|(_, own)| own.clone());
+        let out = self.with(page, |doc| { let mut out = String::new(); if let Some(node) = doc.get_node(id) { write(doc, node, false, &own, &mut out); } out }).unwrap_or_default();
+        self.undressed = undressed;
+        out
+    }
+
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {
         self.settle();
         if !self.placed(page, id) { return String::new(); }
@@ -1117,21 +1150,32 @@ pub fn set_attribute(doc: &mut BaseDocument, id: NodeId, name: &str, value: Opti
     }
 }
 
-/// Markup without what was put on it here.
-pub fn bare(mut html: String) -> String {
-    let start = format!(" {FIT}=\"");
-    while let Some(at) = html.find(&start) {
-        let end = html[at + start.len()..].find('"').map_or(html.len(), |end| at + start.len() + end + 1);
-        html.replace_range(at..end, "");
+/// Words as a browser writes them in markup.
+fn escaped(words: &str, quoted: bool) -> String {
+    let out = words.replace('&', "&amp;").replace('\u{a0}', "&nbsp;").replace('<', "&lt;").replace('>', "&gt;");
+    if quoted { out.replace('"', "&quot;") } else { out }
+}
+
+/// A selector for one node, by its place among its neighbours all the way up.
+fn way_to(doc: &BaseDocument, id: NodeId) -> String {
+    let mut out = String::new();
+    let mut at = doc.get_node(id);
+    while let Some(node) = at.filter(|n| n.is_element()) {
+        let up = node.parent.and_then(|up| doc.get_node(up));
+        let place = up.filter(|up| up.is_element()).map(|up| 1 + up.children.iter().take_while(|c| **c != node.id).filter(|c| doc.get_node(**c).is_some_and(|n| n.is_element())).count());
+        out = match place { Some(place) => format!(">:nth-child({place}){out}"), None => format!(":root{out}") };
+        at = up;
     }
-    html
+    if out.is_empty() { ":root".into() } else { out }
 }
 
 /// What a selector is about inside a node, or on the page, in order: the first so many. The engine's own way there counts through
 /// a node's neighbours at every step.
 pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> {
-    let Ok(list) = doc.try_parse_selector_list(selector) else { return vec![] };
     let root = inside.unwrap_or(doc.root_node().id);
+    // The engine takes `:scope` for the top of the page, so where the node is gets written out.
+    let own = selector.contains(":scope").then(|| selector.replace(":scope", &way_to(doc, root)));
+    let Ok(list) = doc.try_parse_selector_list(own.as_deref().unwrap_or(selector)) else { return vec![] };
     let mut stack = vec![root];
     let mut out = vec![];
     while let Some(id) = stack.pop() {

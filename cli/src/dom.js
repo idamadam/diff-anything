@@ -11,11 +11,15 @@
   let now = 0, order = 0, due = [];
   const later = (act, wait, args) => { const id = ++order; due.push({ id, at: now + Math.max(0, Number(wait) || 0), act: () => act(...args) }); return id; };
   const cancel = (id) => { due = due.filter((one) => one.id !== id); };
+  // Again and again, for as long as Chrome is given for a page.
+  const repeat = (act, wait, args) => { const every = Math.max(4, Number(wait) || 0), id = ++order, from = now; let times = 0; const again = () => { times++; if (from + (times + 1) * every <= 8000) due.push({ id, at: from + (times + 1) * every, act: again }); act(...args); }; due.push({ id, at: from + every, act: again }); return id; };
+  // What goes wrong in one script or listener doesn't stop the others.
+  const safely = (act) => { try { act(); } catch (error) { if ($.run) throw error; $.fault(String(error), String((error && error.stack) || "")); } };
   G.$next = () => due.reduce((least, one) => Math.min(least, one.at), Infinity);
   G.$tick = () => {
     if (!due.length) return false;
     due.sort((a, b) => a.at - b.at || a.id - b.id);
-    const next = due.shift(); now = Math.max(now, next.at); next.act();
+    const next = due.shift(); now = Math.max(now, next.at); safely(next.act);
     return true;
   };
 
@@ -24,8 +28,8 @@
     removeEventListener(type, act) { const all = this.$on && this.$on.get(type); if (all) this.$on.set(type, all.filter((one) => one.act !== act)); }
     dispatchEvent(event) {
       event.target ||= this;
-      for (const one of [...((this.$on && this.$on.get(event.type)) || [])]) { if (one.once) this.removeEventListener(event.type, one.act); (one.act.handleEvent ? one.act.handleEvent.bind(one.act) : one.act.bind(this))(event); }
-      if (typeof this["on" + event.type] === "function") this["on" + event.type](event);
+      for (const one of [...((this.$on && this.$on.get(event.type)) || [])]) { if (one.once) this.removeEventListener(event.type, one.act); safely(() => (one.act.handleEvent ? one.act.handleEvent.bind(one.act) : one.act.bind(this))(event)); }
+      if (typeof this["on" + event.type] === "function") safely(() => this["on" + event.type](event));
       return true;
     }
   }
@@ -105,7 +109,7 @@
     get data() { return this.textContent; } set data(value) { this.textContent = value; }
     get nodeValue() { return this.textContent; } get length() { return this.textContent.length; }
   }
-  class Text extends CharacterData { get nodeType() { return 3; } get nodeName() { return "#text"; } }
+  class Text extends CharacterData { get nodeType() { return 3; } get nodeName() { return "#text"; } splitText(from) { const own = this.data, rest = this.ownerDocument.createTextNode(own.slice(from)); this.data = own.slice(0, from); this.after(rest); return rest; } }
   class Comment extends CharacterData { get nodeType() { return 8; } get nodeName() { return "#comment"; } }
   class DocumentFragment extends EventTarget {
     constructor(page) { super(); this.$page = page; this.childNodes = []; }
@@ -151,7 +155,7 @@
     forEach(act) { this.$all.forEach(act); } [Symbol.iterator]() { return this.$all[Symbol.iterator](); } toString() { return this.value; }
   }
 
-  const query = (node, selector, all) => { const found = $.query(node.$page.at, node.$id, String(selector), all); return found.map((id) => wrap(node.$page, id)); };
+  const query = (node, selector, all) => { if (!$.selector(String(selector))) throw new SyntaxError("'" + selector + "' is not a valid selector."); const found = $.query(node.$page.at, node.$id, String(selector), all); return found.map((id) => wrap(node.$page, id)); };
   class Element extends Node {
     get nodeName() { return this.tagName; }
     get localName() { return $.tag(this.$page.at, this.$id); }
@@ -248,9 +252,9 @@
     get readOnly() { return this.hasAttribute("readonly"); }
   }
   flag(Control, ["required", "multiple", "autofocus"]); reflect(Control, ["name", "placeholder"]);
-  class HTMLInputElement extends Control { get type() { return (this.getAttribute("type") || "text").toLowerCase(); } get value() { return this.getAttribute("value") ?? (/^(checkbox|radio)$/.test(this.type) ? "on" : ""); } get checked() { return this.hasAttribute("checked"); } get indeterminate() { return false; } }
+  class HTMLInputElement extends Control { get type() { return (this.getAttribute("type") || "text").toLowerCase(); } set type(value) { this.setAttribute("type", value); } get value() { return this.getAttribute("value") ?? (/^(checkbox|radio)$/.test(this.type) ? "on" : ""); } get checked() { return this.hasAttribute("checked"); } get indeterminate() { return false; } }
   class HTMLTextAreaElement extends Control { get type() { return "textarea"; } get value() { return $.words(this.$page.at, this.$id) ?? this.textContent.replace(/^\n/, ""); } }
-  class HTMLButtonElement extends Control { get type() { return this.getAttribute("type") || "submit"; } get value() { return this.getAttribute("value") || ""; } }
+  class HTMLButtonElement extends Control { get type() { return this.getAttribute("type") || "submit"; } set type(value) { this.setAttribute("type", value); } get value() { return this.getAttribute("value") || ""; } }
   class HTMLSelectElement extends Control {
     get type() { return this.multiple ? "select-multiple" : "select-one"; } get options() { return this.querySelectorAll("option"); }
     get selectedIndex() { const all = this.options, on = all.map((one) => one.hasAttribute("selected")).lastIndexOf(true); return on >= 0 ? on : all.length && !this.multiple ? 0 : -1; }
@@ -320,8 +324,15 @@
     get href() { return { baseVal: this.getAttribute("href") ?? this.getAttribute("xlink:href") ?? "" }; }
     get viewBox() { const [x, y, width, height] = (this.getAttribute("viewBox") || "0 0 0 0").trim().split(/[\s,]+/).map(Number); return { baseVal: { x, y, width, height } }; }
     get tabIndex() { return Number(this.getAttribute("tabindex") ?? -1); }
+    getTotalLength() { return $.along(outline(this), 0)[0] || 0; } getPointAtLength(far) { const [, x, y] = $.along(outline(this), Number(far) || 0); return { x: x || 0, y: y || 0 }; }
   }
-  const KINDS = { a: HTMLAnchorElement, area: HTMLAnchorElement, link: HTMLLinkElement, style: HTMLStyleElement, img: HTMLImageElement, input: HTMLInputElement, textarea: HTMLTextAreaElement, button: HTMLButtonElement, select: HTMLSelectElement, option: HTMLOptionElement,
+  // The line round a shape, as a path.
+  const outline = (node) => { const n = (name) => parseFloat(node.getAttribute(name)) || 0, points = (node.getAttribute("points") || "").trim(); switch (node.localName) {
+    case "path": return node.getAttribute("d") || "";
+    case "line": return "M" + n("x1") + " " + n("y1") + "L" + n("x2") + " " + n("y2"); case "polyline": return points && "M" + points; case "polygon": return points && "M" + points + "Z"; case "rect": return "M" + n("x") + " " + n("y") + "h" + n("width") + "v" + n("height") + "h" + -n("width") + "Z";
+    case "circle": case "ellipse": { const [x, y, a, b] = [n("cx"), n("cy"), n("r") || n("rx"), n("r") || n("ry")]; return "M" + (x + a) + " " + y + "A" + a + " " + b + " 0 1 1 " + (x - a) + " " + y + "A" + a + " " + b + " 0 1 1 " + (x + a) + " " + y + "Z"; } } return ""; };
+  class HTMLScriptElement extends HTMLElement {} reflect(HTMLScriptElement, ["type", "src"]);
+  const KINDS = { script: HTMLScriptElement, a: HTMLAnchorElement, area: HTMLAnchorElement, link: HTMLLinkElement, style: HTMLStyleElement, img: HTMLImageElement, input: HTMLInputElement, textarea: HTMLTextAreaElement, button: HTMLButtonElement, select: HTMLSelectElement, option: HTMLOptionElement,
     td: HTMLTableCellElement, th: HTMLTableCellElement, tr: HTMLTableRowElement, table: HTMLTableElement, details: HTMLDetailsElement, dialog: HTMLDetailsElement, video: HTMLMediaElement, audio: HTMLMediaElement, canvas: HTMLCanvasElement, iframe: HTMLIFrameElement, meter: HTMLMeterElement, progress: HTMLMeterElement };
 
   // ---- style sheets ----
@@ -391,6 +402,8 @@
     createTextNode(words) { return wrap(this.$page, $.makeText(this.$page.at, String(words))); }
     createComment() { return this.createTextNode(""); }
     createDocumentFragment() { return new DocumentFragment(this.$page); }
+    elementFromPoint(x, y) { let found = null; const look = (node) => { for (const one of node.children) { const box = one.getBoundingClientRect(); if (x >= box.left && x < box.right && y >= box.top && y < box.bottom && $.style(this.$page.at, one.$id, "pointer-events", "") !== "none") found = one; look(one); } }; look(this.documentElement); return found; }
+    elementsFromPoint(x, y) { const out = []; for (let up = this.elementFromPoint(x, y); up; up = up.parentElement) out.push(up); return out; }
     createRange() { return new Range(this.$page); }
     createTreeWalker(root, show = -1, filter) {
       const all = [], takes = typeof filter === "function" ? filter : filter && filter.acceptNode ? (node) => filter.acceptNode(node) : () => 1;
@@ -407,7 +420,7 @@
     NodeFilter: { SHOW_ALL: -1, SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
     CSS: { supports: (...given) => (given.length > 1 ? $.supports(given[0], String(given[1])) : true), escape: (value) => String(value).replace(/[^\w-]|^(?=\d)/g, (c) => "\\" + (c || "3")) },
     DOMMatrix: class { constructor(value) { const n = Array.isArray(value) ? value : (/matrix(3d)?\(([^)]*)\)/.exec(value || "") || ["", "", "1,0,0,1,0,0"])[2].split(",").map(Number), six = n.length === 16 ? [n[0], n[1], n[4], n[5], n[12], n[13]] : n; [this.a, this.b, this.c, this.d, this.e, this.f] = six; Object.assign(this, { m11: this.a, m12: this.b, m21: this.c, m22: this.d, m41: this.e, m42: this.f }); } get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; } },
-    setTimeout: (act, wait, ...args) => later(act, wait, args), clearTimeout: cancel, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: (act) => later(() => act(now), lively ? 1000 : 16, []), cancelAnimationFrame: cancel, queueMicrotask: (act) => Promise.resolve().then(act),
+    setTimeout: (act, wait, ...args) => later(act, wait, args), clearTimeout: cancel, setInterval: (act, wait, ...args) => repeat(act, wait, args), clearInterval: cancel, requestAnimationFrame: (act) => later(() => act(now), lively ? 1000 : 16, []), cancelAnimationFrame: cancel, queueMicrotask: (act) => Promise.resolve().then(act),
     Image: function (width, height) { const image = G.document.createElement("img"); if (width !== undefined) image.setAttribute("width", width); if (height !== undefined) image.setAttribute("height", height); return image; },
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} } };
   const fill = (page, view) => {
@@ -429,7 +442,9 @@
   if ($.run) return { $, G, SVG, HTML, open, wrap, bring, flatten, query, rects, around, reflect, flag, link, inOrder, sheetOf, computed, KINDS, shared, fill, kebab,
     Event, EventTarget, Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, Range, Control, ClassList, DOMRect, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLButtonElement, HTMLIFrameElement, HTMLImageElement, HTMLCanvasElement, HTMLDetailsElement, HTMLMediaElement };
   open(0, null, null);
+  // What has an id can be called by it.
+  const named = () => { for (const one of G.document.querySelectorAll("[id]")) if (!(one.id in G)) Object.defineProperty(G, one.id, { get: () => G.document.getElementById(one.id), set(value) { Object.defineProperty(G, one.id, { value, writable: true, configurable: true }); }, configurable: true }); };
   // The page's own scripts, in order. The two things compared are text in it: theirs are run by guest.js.
-  G.$scripts = () => G.document.querySelectorAll("script").filter((one) => /^(|text\/javascript|module|application\/javascript)$/.test(one.getAttribute("type") || "")).map((one) => $quick(one.textContent));
+  G.$scripts = () => (named(), G.document).querySelectorAll("script").filter((one) => /^(|text\/javascript|module|application\/javascript)$/.test(one.getAttribute("type") || "")).map((one) => $quick(one.textContent));
   G.$loaded = () => { for (const frame of G.document.querySelectorAll("iframe[srcdoc]")) arrived(frame); G.document.dispatchEvent(new Event("DOMContentLoaded")); G.dispatchEvent(new Event("load")); };
 })($);

@@ -35,7 +35,7 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
         // One thing wrong to a line, as the shell says it.
         Some("failed") => return Err(format!("The page could not compare: {}", result.replace("\\n", "\n"))),
         Some("empty") => return Err("The page's two slots are still empty: put the before and the after HTML in them first.".into()),
-        _ => return Err("The page did not finish comparing.".into()),
+        _ => return Err(format!("The page did not finish comparing.{}", page.fault.borrow().as_ref().map(|f| format!(" Its script stopped: {}", f.lines().next().unwrap_or_default())).unwrap_or_default())),
     }
     if let Some(missing) = read("-missing")?.filter(|m| !m.is_empty()) {
         return Err(format!("The notes file names changes that are not in this comparison: {missing}. Read the numbers from a --json run of these same two files."));

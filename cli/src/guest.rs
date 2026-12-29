@@ -513,8 +513,6 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     out.set("part", Function::new(c.clone(), |c: Ctx<'js>, name: String| -> rquickjs::Result<Value<'js>> {
         c.eval(if name == "canvas" { include_str!("canvas.js") } else { include_str!("intl.js") })
     })?)?;
-    // How long a line is, and the point that is so far along it.
-    out.set("along", Function::new(c.clone(), |line: String, far: f64| along(&line, far))?)?;
     give!("selector", |p, selector: String| { let at = p.held.as_ref().map_or(p.looking, |hold| hold.page); p.with(at, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false) });
     give!("byId", |p, at: At, name: String| p.with(at, |d| found(d.get_element_by_id(&name))).unwrap_or_default());
     give!("comment", |p, at: At, words: String| if p.may_make(at, 1) { p.with(at, |d| found(Some(d.mutate().create_comment_node(&words)))).unwrap_or_default() } else { Found::default() });
@@ -554,7 +552,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
     Ok(())
 }
 
-fn along(line: &str, far: f64) -> Vec<f64> {
+pub fn along(line: &str, far: f64) -> Vec<f64> {
     use kurbo::{ParamCurve, ParamCurveArclen};
     let Ok(line) = kurbo::BezPath::from_svg(line) else { return vec![] };
     let (mut whole, mut at) = (0.0, None);

@@ -103,7 +103,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         p.change_in(at, node(id), |d| d.mutate().set_inner_html(node(id), &html));
         p.check_deep(at, node(id));
     });
-    give!("markup", |p, at: At, id: Id| ask(&mut p, at, |d| d.get_node(node(id)).map(|n| dom::bare(n.outer_html())).unwrap_or_default()));
+    give!("markup", |p, at: At, id: Id| p.markup(at, node(id)));
     give!("attribute", |p, at: At, id: Id, name: String| p.attribute(at, node(id), &name));
     give!("attributes", |p, at: At, id: Id| p.attribute_names(at, node(id)));
     give!("setAttribute", |p, at: At, id: Id, name: String, value: Option<String>| {
@@ -152,6 +152,9 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         let dots = shared.borrow_mut().with(at, |d| opened(d, node(id), |image| picture::dots(image, ground))).flatten().unwrap_or_default();
         TypedArray::<u8>::new(c, dots)
     })?)?;
+    give!("selector", |p, selector: String| p.with(0, |d| d.matches_selector(d.root_node().id, &selector).is_ok()).unwrap_or(false));
+    // How long a line is, and the point that is so far along it.
+    out.set("along", Function::new(c.clone(), |line: String, far: f64| guest::along(&line, far))?)?;
     out.set("say", Function::new(c.clone(), |words: String| if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{words}") })?)?;
     Ok(out)
 }
@@ -183,6 +186,8 @@ pub struct Page {
     guests: Rc<Guests>,
     context: Context,
     runtime: Runtime,
+    /// What went wrong in the page's own scripts, the first of it. As in a browser, the rest goes on.
+    pub fault: Rc<RefCell<Option<String>>>,
 }
 
 fn failed(c: &Ctx, what: &str, e: rquickjs::CaughtError) -> String {
@@ -199,7 +204,7 @@ impl Page {
         // A fresh heap is collected over and over while a page is read. There is room.
         runtime.set_gc_threshold(256 << 20);
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
-        let own = Self { pages, guests: Rc::default(), context, runtime };
+        let own = Self { pages, guests: Rc::default(), context, runtime, fault: Rc::default() };
         own.context.with(|c| -> Result<(), String> {
             let offered = offer(&c, &own.pages).map_err(|e| e.to_string())?;
             // What is written in the page in a frame runs in an engine of its own: see guest.rs.
@@ -207,6 +212,11 @@ impl Page {
             let guest = Function::new(c.clone(), move |page: usize, name: String, now: f64| guests.begin(&pages, page, &name, now)).map_err(|e| e.to_string())?;
             offered.set("guest", guest).map_err(|e| e.to_string())?;
             offered.set("rank", Function::new(c.clone(), crate::rank::rank)).map_err(|e| e.to_string())?;
+            let fault = own.fault.clone();
+            offered.set("fault", Function::new(c.clone(), move |words: String, at: String| {
+                if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("script: {words}\n{at}"); }
+                fault.borrow_mut().get_or_insert(words);
+            })).map_err(|e| e.to_string())?;
             c.globals().set("$", offered).map_err(|e| e.to_string())?;
             crate::reader::offer(&c).map_err(|e| e.to_string())?;
             c.eval::<(), _>(include_str!("sort.js")).catch(&c).map_err(|e| failed(&c, "sort", e))?;
@@ -214,7 +224,7 @@ impl Page {
             c.eval::<(), _>(include_str!("dom.js")).catch(&c).map_err(|e| failed(&c, "dom", e))?;
             let scripts: Vec<String> = c.eval("$scripts()").catch(&c).map_err(|e| failed(&c, "scripts", e))?;
             for script in scripts {
-                c.eval::<(), _>(script).catch(&c).map_err(|e| failed(&c, "script", e))?;
+                if let Err(e) = c.eval::<(), _>(script).catch(&c) { let e = failed(&c, "script", e); if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{e}"); } own.fault.borrow_mut().get_or_insert(e); }
             }
             c.eval::<(), _>("$loaded()").catch(&c).map_err(|e| failed(&c, "load", e))
         })?;
