@@ -26,6 +26,7 @@ mod ruby;
 mod script;
 mod shadow;
 mod shot;
+mod steps;
 mod strips;
 mod times;
 mod tiles;

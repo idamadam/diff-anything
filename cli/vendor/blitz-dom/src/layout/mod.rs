@@ -870,8 +870,28 @@ impl taffy::LayoutBlockContainer for LayoutPassState<'_> {
         inputs: taffy::LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> taffy::LayoutOutput {
+        // diff-anything: a block kept from before neither goes round the floats that are there now,
+        // nor puts its own floats where the blocks after it can see them.
+        if let Some(ctx) = block_ctx {
+            if inputs.run_mode == taffy::RunMode::PerformLayout {
+                if ctx.has_floats() {
+                    return self.compute_child_layout_internal(node_id, inputs, Some(ctx));
+                }
+                if let Some(kept) = taffy::CacheTree::cache_get(self, node_id, &inputs) {
+                    return kept;
+                }
+                let output = self.compute_child_layout_internal(node_id, inputs, Some(&mut *ctx));
+                if !ctx.has_floats() {
+                    taffy::CacheTree::cache_store(self, node_id, &inputs, output.clone());
+                }
+                return output;
+            }
+            return compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
+                tree.compute_child_layout_internal(node_id, inputs, Some(ctx))
+            });
+        }
         compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
-            tree.compute_child_layout_internal(node_id, inputs, block_ctx)
+            tree.compute_child_layout_internal(node_id, inputs, None)
         })
     }
 }

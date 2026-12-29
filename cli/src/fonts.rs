@@ -29,11 +29,12 @@ impl HtmlParserProvider for Provider {
     }
 }
 
-/// The engine's own style sheet, and what a browser has in its own for drawings.
+/// The engine's own style sheet, and what a browser has in its own for drawings. Nothing goes over from one style to
+/// another bit by bit: a picture would catch it on its way, also where only this program changed something.
 static OURS: LazyLock<UserAgentStylesheet> = LazyLock::new(|| UserAgentStylesheet::parse(&crate::boxes::sheet()));
 
 pub fn sheets() -> Vec<UserAgentStylesheet> {
-    vec![OURS.clone(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
+    vec![OURS.clone(), UserAgentStylesheet::parse("*,::before,::after{transition-duration:0s!important;transition-delay:0s!important}svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
 }
 
 /// Whether the last look around found no font at all.

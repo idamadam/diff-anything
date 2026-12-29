@@ -951,6 +951,8 @@ todo.push((id, vec![("style", own, style)], mark));
         let _dots = crate::times::span("picture: dots");
         effects::thin_out(&mut all);
         effects::shine(&mut all, Rect::new(0.0, 0.0, w as f64, h as f64));
+        crate::steps::smooth(&mut all);
+        crate::steps::finish(&mut all, w, h);
         if changed { all = effects::finish(all, w, h); }
         crate::picture::draw(all, w, h, &mut pixels);
         (w, h, pixels)

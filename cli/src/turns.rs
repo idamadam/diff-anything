@@ -72,7 +72,7 @@ pub fn all(doc: &BaseDocument) -> Vec<(NodeId, Vec<NodeId>)> {
 }
 
 /// Puts a drawing of the page with only this element on it where the element is seen.
-pub fn draw(scene: &mut impl anyrender::PaintScene, doc: &BaseDocument, id: NodeId, flat: anyrender::Scene, (w, h): (u32, u32)) {
+pub fn draw(scene: &mut impl anyrender::PaintScene, doc: &BaseDocument, id: NodeId, mut flat: anyrender::Scene, (w, h): (u32, u32)) {
     use anyrender::ImageRenderer;
     const SCALE: f64 = DENSITY as f64;
     let (Some(at), turn) = (rect_of(doc, id), whole(doc, id)) else { return };
@@ -98,6 +98,7 @@ pub fn draw(scene: &mut impl anyrender::PaintScene, doc: &BaseDocument, id: Node
     if x1 <= x0 || y1 <= y0 { return }
     let (left, top) = ((round.x0 * SCALE).floor(), (round.y0 * SCALE).floor());
     let (wide, tall) = ((round.width() * SCALE).ceil().min(8000.0) as usize, (round.height() * SCALE).ceil().min(8000.0) as usize);
+    crate::steps::finish(&mut flat, w, h);
     let mut from = vec![];
     anyrender_vello_cpu::VelloCpuImageRenderer::new(wide as u32, tall as u32).render_to_vec(|own| anyrender::PaintScene::append_scene(own, crate::dom::effects::finish(flat, w, h), Affine::translate((-left, -top))), &mut from);
     let (cols, rows) = ((x1 - x0) as usize, (y1 - y0) as usize);

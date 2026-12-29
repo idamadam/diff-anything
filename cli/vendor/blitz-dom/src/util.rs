@@ -170,7 +170,15 @@ pub(crate) fn parse_svg(
 ) -> Result<crate::node::SvgImageData, usvg::Error> {
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
-            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+            // diff-anything: what an image is shows in its first bytes, whatever its URL calls it. That is what
+            // "text/plain" stands for here.
+            resolve_data: {
+                let by_name = usvg::ImageHrefResolver::default_data_resolver();
+                Box::new(move |name, data, options, resolvers| {
+                    let name = if name == "image/svg+xml" { name } else { "text/plain" };
+                    by_name(name, data, options, resolvers)
+                })
+            },
             resolve_string: Box::new(move |href, _, _| {
                 let (base_url, image_cache) = images?;
                 svg_image_kind(image_cache.get(base_url.resolve_relative(href)?.as_str())?)
@@ -178,7 +186,30 @@ pub(crate) fn parse_svg(
         },
         font: &crate::text::svg_fonts::SvgFontResolver::new(font_ctx),
     };
+    let source = &*without_lost_filters(source);
     crate::node::SvgImageData::from_data(source, &usvg::Options::default(), &resolvers)
+}
+
+/// diff-anything: a browser leaves out a filter that isn't there. usvg leaves out what it is on. It also doesn't know
+/// one whose name is in quotes.
+#[cfg(feature = "svg")]
+fn without_lost_filters(source: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let Some(text) = std::str::from_utf8(source).ok().filter(|t| t.contains("filter")) else { return source.into() };
+    let mut out = String::new();
+    let mut from = 0;
+    for (at, _) in text.match_indices("url(") {
+        let before = text[..at].trim_end_matches([' ', '"', '\'', '=', ':', '\n', '\t', '\r']);
+        if at < from || before.len() == at || !before.ends_with("filter") { continue }
+        let Some(end) = text[at..].find(')').map(|n| at + n) else { break };
+        let name = text[at + 4..end].replace("&quot;", "");
+        let Some(name) = name.trim_matches([' ', '"', '\'']).strip_prefix('#') else { continue };
+        out.push_str(&text[from..at]);
+        if text.contains(&format!("id=\"{name}\"")) || text.contains(&format!("id='{name}'")) { out.push_str(&format!("url(#{name})")); } else { out.push_str("none"); }
+        from = end + 1;
+    }
+    if from == 0 { return source.into() }
+    out.push_str(&text[from..]);
+    out.into_bytes().into()
 }
 
 /// A loaded image as an image usvg can render

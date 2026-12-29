@@ -264,7 +264,8 @@ pub fn elements(doc: &BaseDocument, within: &Option<Vec<NodeId>>) -> Vec<NodeId>
             out.push(id);
             continue;
         }
-        if !node.is_element() || crate::dom::is_svg(node) || matches!(tag(node), "script" | "style" | "template" | "iframe") {
+        // What is in something that is not shown has no style at all.
+        if !node.is_element() || node.primary_styles().is_none() || crate::dom::is_svg(node) || matches!(tag(node), "script" | "style" | "template" | "iframe") {
             continue;
         }
         out.push(id);
@@ -569,7 +570,10 @@ fn sit(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<Nod
     let mut foot = false;
     let button = tag(node) == "button" || matches!(kind(node).as_str(), "button" | "submit" | "reset");
     let own = node.unrounded_layout();
-    let below = if matches!(kind(node).as_str(), "checkbox" | "radio" | "range") {
+    let below = if tag(node) == "textarea" {
+        foot = true;
+        0.0
+    } else if matches!(kind(node).as_str(), "checkbox" | "radio" | "range") {
         // One that the page draws is a plain box, and stands on its margin. A slider stands on its edge all the same.
         if look(doc, id, "appearance") == "none" && kind(node) != "range" { return; }
         0.0

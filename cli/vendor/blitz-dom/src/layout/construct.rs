@@ -934,6 +934,23 @@ fn collect_complex_layout_children(
     out.maybe_push_anon_block(doc);
 }
 
+impl BaseDocument {
+    /// diff-anything: how wide each text would be on one line in the element's own style, in dots.
+    pub fn text_widths(&self, id: NodeId, texts: &[&str]) -> Vec<f32> {
+        let mut style = self.nodes.get(id).and_then(|n| n.primary_styles().map(|s| stylo_to_parley::style(id, &s))).unwrap_or_default();
+        style.white_space_collapse = parley::WhiteSpaceCollapse::Preserve;
+        let mut layouts = parley::LayoutContext::<crate::text::parley::TextBrush>::new();
+        let fonts = &mut self.font_ctx.lock().unwrap();
+        texts.iter().map(|text| {
+            let mut builder = layouts.tree_builder(fonts, self.viewport.scale(), true, &style);
+            builder.push_text(text);
+            let (mut layout, _) = builder.build();
+            layout.break_all_lines(None);
+            layout.full_width()
+        }).collect()
+    }
+}
+
 fn create_text_editor(
     doc: &mut BaseDocument,
     input_element_id: NodeId,
@@ -1124,6 +1141,16 @@ pub(crate) fn find_inline_layout_embedded_boxes(
                             node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
                         } else {
                             node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
+                            // diff-anything: it may have been a box with lines of its own before.
+                            if node.flags.is_inline_root() {
+                                node.flags.reset_construction_flags();
+                                if let Some(element) = node.element_data_mut() {
+                                    element.take_inline_layout();
+                                }
+                            }
+                            // Nor does it hold anything any more, as it did as a row or a grid.
+                            *node.layout_children.borrow_mut() = None;
+                            *node.paint_children.borrow_mut() = None;
                             iter_children_and_pseudos!(nodes[node_id], |child_id| {
                                 find_inline_layout_embedded_boxes_recursive(
                                     nodes,

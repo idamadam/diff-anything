@@ -242,6 +242,41 @@ cat > more.js <<'PAGE'
 PAGE
 if [ "$("$program" probe more.html more.js 640)" = '[48,104,52,40,20,318,1,0,"",true,true]' ]; then ok; else no "more boxes as in Chrome"; fi
 
+# What a script changes and changes back is as it was: a part that was a box of its own, words beside something that
+# floats, and a page that was not shown for a while.
+cat > back.html <<'PAGE'
+<!doctype html><style>body{margin:0;font:16px/24px sans-serif;width:300px}</style>
+<table><tr><td><a>one two</a> three<td>four</table><p>a <a>words <i>here</i></a> b</p>
+<div style="width:153px"><b style="display:block">Count <small style="float:right;line-height:40px">2/28/2015</small></b><a>How have you been? I was</a></div>
+PAGE
+cat > back.js <<'PAGE'
+(()=>{let all=[...document.body.querySelectorAll('*')],b=()=>all.map(e=>[...e.getClientRects()].map(r=>[r.x,r.y,r.width,r.height].join())).join('|'),was=b(),out=[];
+for(let how of ['block','inline-block','flex','none']){for(let e of document.querySelectorAll('a,body'))e.style.display=how;out.push(b()!=was);for(let e of document.querySelectorAll('a,body'))e.style.display='';out.push(b()==was)}return String(out.every(Boolean))})()
+PAGE
+if [ "$("$program" probe back.html back.js 640)" = true ]; then ok; else no "changed and changed back"; fi
+
+# How big fields are by themselves, in a typeface that is told by its numbers: as in Chrome.
+cat > fields.html <<'PAGE'
+<!doctype html><style>body{margin:0;font:16px/24px monospace}input,textarea{font:16px/20px monospace;padding:6px 12px;border:1px solid;margin:0}p{margin:0}</style>
+<p><input type=range id=a></p><p><input type=checkbox id=b></p><p><input type=search style="width:200px" id=c></p><p><input type=date style="width:200px" id=d></p>
+<p><textarea rows=2 style="width:90px" id=e></textarea></p>
+PAGE
+printf '%s' "JSON.stringify([...'abcde'].map(n=>{let r=document.getElementById(n).getBoundingClientRect();return [r.width,r.height]}))" > fields.js
+if [ "$("$program" probe fields.html fields.js 640)" = '[[155,30],[13,13],[200,34],[226,36],[116,54]]' ]; then ok; else no "fields as in Chrome"; fi
+
+# A transition is drawn at its end, a filter in a drawing does all its steps, and one that isn't there does nothing.
+cat > ends.html <<'PAGE'
+<!doctype html><style>body{margin:0}div{width:40px;height:40px;background:red;transition:all 9s}.on{background:lime;width:80px}svg{display:block}</style><div id=a></div>
+<svg width=40 height=40><filter id=f color-interpolation-filters=sRGB x=0 y=0 width=1 height=1><feFlood flood-color=blue result=b /><feColorMatrix in=SourceGraphic values="0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0"/><feBlend in2=b mode=screen /></filter><rect width=40 height=40 fill=red filter="url(#f)"/></svg>
+<svg width=40 height=40><rect width=40 height=40 fill=lime filter="url(#none)"/></svg><script>document.body.offsetWidth;document.getElementById('a').className='on'</script>
+PAGE
+cat > plain.html <<'PAGE'
+<!doctype html><style>body{margin:0}div{height:40px;width:40px}</style><div style="background:lime;width:80px"></div><div style="background:cyan"></div><div style="background:lime"></div><script></script>
+PAGE
+echo '""' > one.js
+"$program" probe ends.html one.js 200 "$work/ends.png" 150 > /dev/null 2>&1; "$program" probe plain.html one.js 200 "$work/plainly.png" 150 > /dev/null 2>&1
+if [ -s ends.png ] && cmp -s ends.png plainly.png; then ok; else no "the end of a transition, and filters in a drawing"; fi
+
 # Script that cuts words in the middle of an emoji leaves half a letter.
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
 if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi

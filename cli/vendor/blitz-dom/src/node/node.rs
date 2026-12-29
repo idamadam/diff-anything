@@ -2188,7 +2188,9 @@ impl Node {
     /// list for boxless nodes, such as `display: none`, `display: contents`, or
     /// detached elements)
     pub fn has_boxes(&self) -> bool {
+        // diff-anything: what is in something that is not shown has no style any more.
         self.flags.is_in_document()
+            && (!self.is_element() || self.primary_styles().is_some())
             && !self.display_style().is_some_and(|display| {
                 matches!(
                     display.inside(),

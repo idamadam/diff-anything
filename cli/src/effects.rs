@@ -448,7 +448,7 @@ pub fn finish(scene: Scene, w: u32, h: u32) -> Scene {
     out
 }
 
-fn is_push(c: &RenderCommand) -> bool { matches!(c, RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_)) }
+pub fn is_push(c: &RenderCommand) -> bool { matches!(c, RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_)) }
 
 /// For each layer that is opened, where it is closed.
 fn ends(all: &[RenderCommand]) -> Vec<usize> {
@@ -512,7 +512,7 @@ fn run(all: &[RenderCommand], out: &mut Vec<RenderCommand>, room: Rect) {
 }
 
 /// What a drawing covers, at most.
-fn bounds(all: &[RenderCommand]) -> Option<Rect> {
+pub fn bounds(all: &[RenderCommand]) -> Option<Rect> {
     let mut whole: Option<Rect> = None;
     let mut cuts: Vec<Option<Rect>> = vec![];
     for c in all {
@@ -542,9 +542,9 @@ fn bounds(all: &[RenderCommand]) -> Option<Rect> {
 }
 
 /// A piece of the picture, each dot's colours times how solid it is.
-struct Dots { left: i64, top: i64, wide: usize, tall: usize, dots: Vec<[f32; 4]> }
+pub struct Dots { pub left: i64, pub top: i64, pub wide: usize, pub tall: usize, pub dots: Vec<[f32; 4]> }
 
-fn render(all: Vec<RenderCommand>, r: Rect) -> Option<Dots> {
+pub fn render(all: Vec<RenderCommand>, r: Rect) -> Option<Dots> {
     use anyrender::{ImageRenderer, PaintScene};
     let r = r.expand();
     let (wide, tall) = (r.width() as usize, r.height() as usize);
@@ -557,7 +557,7 @@ fn render(all: Vec<RenderCommand>, r: Rect) -> Option<Dots> {
     Some(Dots { left: r.x0 as i64, top: r.y0 as i64, wide, tall, dots })
 }
 
-fn image(own: Dots) -> RenderCommand {
+pub fn image(own: Dots) -> RenderCommand {
     let bytes: Vec<u8> = own.dots.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
     let data = peniko::ImageData { data: peniko::Blob::from(bytes), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::AlphaPremultiplied, width: own.wide as u32, height: own.tall as u32 };
     let brush = peniko::ImageBrush::new(data).with_quality(peniko::ImageQuality::Low);
@@ -600,7 +600,7 @@ fn under(so_far: &[RenderCommand], effects: &[FilterEffect], place: Rect, turn: 
 }
 
 /// The CSS filters work on the colours as they are, without how solid they are.
-fn shade(dot: &mut [f32; 4], m: &[f32; 20]) {
+pub fn shade(dot: &mut [f32; 4], m: &[f32; 20]) {
     let a = dot[3];
     if a <= 0.0 { return }
     let c = [dot[0] / a, dot[1] / a, dot[2] / a, a];
@@ -611,11 +611,11 @@ fn shade(dot: &mut [f32; 4], m: &[f32; 20]) {
 fn apply(own: &mut Dots, effect: &FilterEffect, turn: Affine, grow: f64, mirror: bool) {
     match effect {
         FilterEffect::ColorMatrix(m) => for dot in &mut own.dots { shade(dot, &m.0); },
-        FilterEffect::GaussianBlur(b) => blur(own, b.std_deviation_x as f64 * grow, mirror),
+        FilterEffect::GaussianBlur(b) => { let far = b.std_deviation_x as f64 * grow; blur(own, far, far, mirror) },
         FilterEffect::DropShadow(s) => {
             let [r, g, b, a] = s.color.components;
             let mut under = Dots { dots: own.dots.iter().map(|d| [r * a * d[3], g * a * d[3], b * a * d[3], a * d[3]]).collect(), ..*own };
-            blur(&mut under, s.std_deviation_x as f64 * grow, false);
+            { let far = s.std_deviation_x as f64 * grow; blur(&mut under, far, far, false); }
             let [a, b, c, d, ..] = turn.as_coeffs();
             let by = Vec2::new((a * s.dx as f64 + c * s.dy as f64) * SCALE, (b * s.dx as f64 + d * s.dy as f64) * SCALE);
             let (dx, dy) = (by.x.floor(), by.y.floor());
@@ -640,8 +640,12 @@ fn apply(own: &mut Dots, effect: &FilterEffect, turn: Affine, grow: f64, mirror:
 }
 
 /// Blurs as Chrome's own renderer does: a small one by weight, a bigger one as three means, one after the other.
-fn blur(own: &mut Dots, sigma: f64, mirror: bool) {
-    if sigma <= 0.03 { return }
+pub fn blur(own: &mut Dots, across: f64, down: f64, mirror: bool) {
+    if across > 0.03 { blur_one_way(own, across, mirror, true); }
+    if down > 0.03 { blur_one_way(own, down, mirror, false); }
+}
+
+fn blur_one_way(own: &mut Dots, sigma: f64, mirror: bool, across: bool) {
     let near = |at: i64, len: i64| if mirror { let at = at.rem_euclid(len * 2); if at < len { at } else { len * 2 - 1 - at } } else { at };
     let look = |line: &[[f32; 4]], at: i64| { let at = near(at, line.len() as i64); if at < 0 || at >= line.len() as i64 { [0.0; 4] } else { line[at as usize] } };
     let weights: Vec<f32> = {
@@ -681,12 +685,12 @@ fn blur(own: &mut Dots, sigma: f64, mirror: bool) {
         }
     };
     let (mut line, mut new) = (vec![], vec![]);
-    for row in own.dots.chunks_exact_mut(own.wide) {
+    if across { for row in own.dots.chunks_exact_mut(own.wide) {
         line.clear();
         line.extend_from_slice(row);
         soften(&mut line, &mut new);
         row.copy_from_slice(&line);
-    }
+    } return }
     for x in 0..own.wide {
         line.clear();
         line.extend((0..own.tall).map(|y| own.dots[y * own.wide + x]));

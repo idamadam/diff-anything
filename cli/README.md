@@ -13,13 +13,14 @@ On purpose:
 - On a picture that somebody has annotated, a note's line goes on to the thing it is about when there is a clear way. It never crosses the design's content. Where there is no clear way it stops at the edge of the page, as in the Chrome version, or the notes stand beside the page. `REACH` in `src/main.rs` turns this off.
 - Style sheets, fonts, images and script files on the web are loaded, such as Google Fonts, Tailwind's CDN or a module from esm.sh, when their address is written out in the page or in a file that it links to. A script gets nothing else from the web: an address that it puts together, `fetch` and the like are refused. It says what it left out.
 - Scripts in a compared page run, but get no network and no files.
+- CSS transitions are drawn at their end, while Chrome's picture can catch one halfway.
 
 Not drawn as Chrome draws it:
 
 - Vertical text is drawn horizontally.
 - Small capitals in fonts that have none of their own, and bold Arabic, have other widths.
 - The small sign for a picture that cannot be loaded is a likeness of Chrome's. Its `alt` words and its size are as in Chrome, but for pages with an old doctype that puts Chrome in quirks mode. The program says which picture is missing.
-- SVG filters of several steps, blur on text inside a line, and a mirrored blurred backdrop.
+- In SVG filters, light (`feDiffuseLighting`, `feSpecularLighting`) and `feConvolveMatrix`: they change nothing. Also blur on text inside a line, and a mirrored blurred backdrop.
 - Some lines of text stand 1 or 2 device pixels higher or lower. List numbers in Inter can be 4 to 9 off.
 
 Not laid out as Chrome lays it out:
