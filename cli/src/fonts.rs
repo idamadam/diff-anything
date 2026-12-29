@@ -275,6 +275,7 @@ fn fall_back(fonts: &mut FontContext, html: &str) {
     let order = if lang == "en" { &*ENGLISH } else { &in_order(lang) };
     let plain: Vec<FamilyId> = order.iter().filter_map(|name| fonts.collection.family_id(name)).collect();
     if plain.is_empty() { return }
+    if let (Some(first), Ok(mut all)) = (plain.first_chunk::<3>(), parley::NOT_NAMED.write()) && !all.contains(first) { all.push(*first); }
     let emoji = emoji(fonts, html);
     // The engine looks at everything fontconfig has for "serif" before it looks here, so this comes first there too.
     for generic in [GenericFamily::Serif, GenericFamily::SansSerif, GenericFamily::Monospace, GenericFamily::Cursive, GenericFamily::Fantasy, GenericFamily::SystemUi] {

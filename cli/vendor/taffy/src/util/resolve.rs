@@ -15,6 +15,14 @@ pub(crate) fn whole(length: f32) -> f32 {
     if (parts - near).abs() < 0.01 { near / 128.0 } else { parts as i32 as f32 / 128.0 }
 }
 
+/// diff-anything: half of what is left over, which a browser counts in whole parts too.
+#[inline(always)]
+pub(crate) fn half(length: f32) -> f32 {
+    let parts = length * 128.0;
+    let near = if parts < 0.0 { parts - 0.5 } else { parts + 0.5 } as i32;
+    (near / 2) as f32 / 128.0
+}
+
 /// Trait to encapsulate behaviour where we need to resolve from a
 /// potentially context-dependent size or dimension into
 /// a context-independent size or dimension.

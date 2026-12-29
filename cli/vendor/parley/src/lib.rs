@@ -163,6 +163,7 @@ pub use util::BoundingBox;
 
 pub use editing::*;
 pub use layout::*;
+pub use shape::NOT_NAMED;
 pub use style::*;
 
 #[deprecated(

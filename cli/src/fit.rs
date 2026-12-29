@@ -318,6 +318,7 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
             share(doc, node, &mut out);
         }
+        if name == "body" { windowed(doc, node, &mut out); }
         tabled(doc, node, &mut out);
         marked(doc, node, &mut out);
         clamp(doc, node, &mut out);
@@ -330,6 +331,16 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
     }
     for (id, fix) in counts { add(&mut out, id, fix); }
     out
+}
+
+/// How the body says that it scrolls is how the window does, unless the page says that of its root: the body itself is
+/// like any other box, and cuts nothing off.
+fn windowed(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let plain = |id: NodeId| ["overflow-x", "overflow-y"].iter().all(|side| look(doc, id, side) == "visible");
+    if plain(node.id) || !node.parent.is_some_and(plain) { return }
+    let mut fix = Fix { own: "overflow-x:visible;overflow-y:visible;".into(), ..Default::default() };
+    keep(doc, node.id, &mut fix, &["overflow-x", "overflow-y", "overflow"]);
+    add(out, node.id, fix);
 }
 
 /// The mark of a list item stands on a line, also where there is nothing else on it.
@@ -1004,6 +1015,35 @@ pub fn columns(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>
             let mut fix = Fix { own: format!("width:{0};min-width:{own}px;max-width:{own}px;", if *span == 1 { format!("{own}px") } else { "auto".into() }), ..Default::default() };
             keep(doc, *cell, &mut fix, &["min-width", "max-width"]);
             add(&mut out, *cell, fix);
+        }
+    }
+    out
+}
+
+/// The cells of a row that go by their words have the first line of each at the same height, and one without a line goes by
+/// the bottom of what is in it. The engine puts them all at the top.
+pub fn level(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for row in elements(doc, &work.within) {
+        if look(doc, row, "display") != "table-row" { continue }
+        let Some(node) = doc.get_node(row) else { continue };
+        let stand = |id: NodeId| {
+            let at = crate::dom::rect_of(doc, id)?;
+            let l = doc.get_node(id)?.unrounded_layout();
+            let bare = (l.border.top + l.padding.top) as f64;
+            if doc.get_node(id)?.children.iter().all(|c| crate::dom::empty(doc, *c)) { return None }
+            let line = crate::dom::stands_on(doc, id, false).map(|line| line - at.y - moved(doc, id, &work.metrics) / SCALE);
+            Some(line.unwrap_or_else(|| doc.get_node(id).map_or(bare, |n| n.layout_children.borrow().iter().flatten().filter_map(|c| doc.get_node(*c)).map(|c| { let l = c.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).fold(bare, f64::max))))
+        };
+        let cells: Vec<(NodeId, f64)> = node.children.iter().copied()
+            .filter(|c| doc.get_node(*c).is_some_and(|n| n.is_element()) && look(doc, *c, "display") == "table-cell" && !matches!(look(doc, *c, "vertical-align").as_str(), "top" | "middle" | "bottom"))
+            .filter_map(|c| Some((c, stand(c)?))).collect();
+        let low = cells.iter().map(|c| c.1).fold(0.0, f64::max);
+        for (cell, own) in cells {
+            if low - own < 0.005 { continue }
+            let mut fix = Fix { own: format!("padding-top:{}px;", plain(px(doc, cell, "padding-top") + low - own)), ..Default::default() };
+            keep(doc, cell, &mut fix, &["padding-top", "padding"]);
+            add(&mut out, cell, fix);
         }
     }
     out

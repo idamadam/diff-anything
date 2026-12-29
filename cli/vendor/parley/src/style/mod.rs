@@ -127,7 +127,8 @@ impl LineHeight {
             Self::Absolute(value) if quantize => whole(value),
             Self::Absolute(value) => value,
             Self::FontSizeRelative(value) if quantize => {
-                whole((font_size * 64.0).round() / 64.0 * value)
+                // Done in the same steps, as what is just short of a whole one is dropped too.
+                (((font_size * 64.0).round() / 64.0 * (value * 100.0) / 100.0) * 64.0).floor() / 64.0
             }
             Self::FontSizeRelative(value) => value * font_size,
             Self::MetricsRelative(value) if quantize => {

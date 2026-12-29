@@ -168,7 +168,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
                 char_end: char_end as u32,
                 options: ShapeOptions {
                     language: item_style.locale,
-                    font_size: item_style.font_size,
+                    font_size: whole(item_style.font_size),
                     // TODO: Keep the logical font size in `ResolvedStyle` instead of
                     // dividing the scale back out.
                     point_size: item_style.font_size / scale,
@@ -221,6 +221,20 @@ enum LastResortFont {
     Resolved(FontInstance),
     Unavailable,
 }
+
+/// diff-anything: on Linux, Chromium has letters drawn and measured at a size in whole 64ths, with the rest dropped.
+fn whole(size: f32) -> f32 {
+    if cfg!(target_os = "linux") {
+        (size * 64.0 + 0.001).floor() / 64.0
+    } else {
+        size
+    }
+}
+
+/// diff-anything: the first three of the fonts that stand behind every generic family for the signs that no font of the
+/// page has, for each set of fonts there is.
+pub static NOT_NAMED: std::sync::RwLock<Vec<[fontique::FamilyId; 3]>> =
+    std::sync::RwLock::new(Vec::new());
 
 struct FontSelector<'a, 'b, B: Brush> {
     query: &'b mut Query<'a>,
@@ -357,6 +371,17 @@ impl<'a, 'b, B: Brush> parley_engine::FontSelector for FontSelector<'a, 'b, B> {
             };
         }
 
+        // diff-anything: like Chromium, look for private characters, such as the symbols of an icon font, only in the
+        // fonts that the page names. Any other font would have something else there.
+        let named = self
+            .rcx
+            .stack(self.styles[style_index as usize].font_family)
+            .unwrap_or(&[]);
+        let rest = NOT_NAMED.read().map_or(None, |all| {
+            named.windows(3).position(|part| all.iter().any(|own| own == part))
+        });
+        let named = &named[..rest.unwrap_or(named.len())];
+
         let mut selected_font = None;
         let mut best_coverage = Coverage::NONE;
 
@@ -367,6 +392,7 @@ impl<'a, 'b, B: Brush> parley_engine::FontSelector for FontSelector<'a, 'b, B> {
             let mut charmap = None;
             let coverage = cluster.calculate_coverage(|ch| {
                 font.in_unicode_range(ch)
+                    && (!matches!(ch, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..) || named.contains(&font.family.0))
                     && charmap
                         .get_or_insert_with(|| font.charmap())
                         .as_ref()

@@ -1851,7 +1851,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                     _ => Some(false),
                 };
                 let offset = match align_to_end {
-                    None => free_x_space / 2.0,
+                    None => crate::util::resolve::half(free_x_space),
                     Some(end) if end != direction.is_rtl() => free_x_space,
                     Some(_) => 0.0,
                 };
@@ -1870,8 +1870,8 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                     (TextAlign::LegacyRight, Direction::Rtl) => {
                         // Do nothing. Right aligned by default.
                     }
-                    (TextAlign::LegacyCenter, Direction::Ltr) => location.x += free_x_space / 2.0,
-                    (TextAlign::LegacyCenter, Direction::Rtl) => location.x -= free_x_space / 2.0,
+                    (TextAlign::LegacyCenter, Direction::Ltr) => location.x += crate::util::resolve::half(free_x_space),
+                    (TextAlign::LegacyCenter, Direction::Rtl) => location.x -= crate::util::resolve::half(free_x_space),
                 }
             }
 

@@ -98,6 +98,8 @@ pub(crate) struct StyleMetrics {
     pub(crate) font_size: f32,
     /// diff-anything: see [`VerticalAlign::slide`], with that of the spans it is in.
     pub(crate) slide: (f32, f32),
+    /// diff-anything: see [`SpanMetrics::exact`].
+    pub(crate) exact: (f32, f32),
 }
 
 /// Resolve the [`StyleMetrics`] of every style in `styles`, in table order.
@@ -161,13 +163,9 @@ pub(crate) fn resolve_style_metrics<B: Brush>(
             } else {
                 let shift = shift_from_parent(align, metrics.over, metrics.under, parent);
                 metrics.exact_baseline_offset = parent.exact_baseline_offset + shift;
-                // Rounded once from the accumulated offset (not per level) so the total error
-                // stays within half a pixel.
-                metrics.baseline_offset = if quantize {
-                    metrics.exact_baseline_offset.round()
-                } else {
-                    metrics.exact_baseline_offset
-                };
+                // diff-anything: a browser puts words where it says too, and rounds only where it draws them.
+                metrics.exact_baseline_offset = (metrics.exact_baseline_offset * 64.).trunc() / 64.;
+                metrics.baseline_offset = metrics.exact_baseline_offset;
                 metrics.aligned_subtree_root = parent.aligned_subtree_root;
             }
         }
@@ -227,6 +225,7 @@ impl StyleMetrics {
             ascent: self.ascent,
             descent: self.descent,
             x_height: self.x_height,
+            exact: self.exact,
         }
     }
 
@@ -246,6 +245,7 @@ impl StyleMetrics {
             over: box_metrics.over,
             under: box_metrics.under,
             slide: (0., 0.),
+            exact: (font.descent, x_height),
             baseline_offset: 0.,
             exact_baseline_offset: 0.,
             aligned_subtree_root: 0,

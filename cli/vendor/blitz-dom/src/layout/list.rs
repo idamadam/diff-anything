@@ -136,13 +136,11 @@ fn node_list_item_child(
             builder.build_into(&mut line);
             line.break_all_lines(None);
             let scale = doc.viewport.scale();
+            let root = line.root_span_metrics();
             stands = line.lines().next().map(|line| {
                 let own = line.metrics();
                 let short = cfg!(target_os = "linux")
-                    && line.runs().next().is_some_and(|run| {
-                        let below = run.font_metrics().descent;
-                        below.round() < below - 0.001
-                    });
+                    && root.is_some_and(|own| own.exact.0.round() < own.exact.0 - 0.001);
                 (
                     (own.baseline - own.block_min_coord - if short { 1.0 } else { 0.0 }) / scale,
                     own.line_height / scale,

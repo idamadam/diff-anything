@@ -326,7 +326,7 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.lay();
             }
-            const LAST: usize = 9;
+            const LAST: usize = 10;
             // A container may be in another, and what is asked of it may make it bigger or smaller.
             for _ in 0..if own.containers.asked() && own.work.within.is_none() { 8 } else { 0 } {
                 let more = self.with(page, |doc| { let all = own.containers.answer(doc, &own.fixes); let any = !all.is_empty(); own.put(doc, all); any });
@@ -338,7 +338,7 @@ impl Pages {
             if all { self.strip(page, &mut own, crate::strips::lay); }
             if self.with(page, |doc| crate::missing::any(doc, &own)) == Some(true) { crate::missing::lay(&mut own, &mut |act| { self.with(page, |doc| act(doc)); self.lay(); }); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
-            for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
+            for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::level, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
                     let changed = self.with(page, |doc| {
                         let all = find(doc, &mut own.work, &own.fixes);
@@ -356,7 +356,7 @@ impl Pages {
                     let subs = self.with(page, |doc| crate::grids::subs(doc)).unwrap_or_default();
                     if !subs.is_empty() { crate::grids::line_up(subs, &mut own, &mut |act| { self.with(page, |doc| act(doc)); self.lay(); }); }
                 }
-                if step == 8 { self.with(page, fit::even); }
+                if step == 9 { self.with(page, fit::even); }
                 if step == 5 {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
@@ -761,7 +761,7 @@ todo.push((id, vec![("style", own, style)], mark));
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
                 // How far the page goes is cut to whole dots, where everything else is rounded.
-                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64)
+                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64)
                     // The layer that the page's script lays over it takes the padding that a page gives to every `div`.
                     .max(node.layout_children.borrow().iter().flatten().filter_map(|id| doc.get_node(*id)).filter(|n| n.is_element()).map(|n| { let l = n.unrounded_layout(); (l.location.y + l.size.height) as f64 }).fold(0.0, f64::max));
                 let far = (node.unrounded_layout().size.width as f64).max(node.scroll_width() as f64);
@@ -1111,7 +1111,7 @@ fn table_part(doc: &BaseDocument, fits: &Fits, id: NodeId) -> Option<Rect> {
 pub fn typeface(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     let (root, wanted) = first_words(doc, id)?;
     let text = root.element_data()?.inline_layout_data.as_ref()?;
-    let font = text.layout.lines().flat_map(|line| line.runs()).find(|run| run.text_range().start < wanted.end && run.text_range().end > wanted.start).map(|run| *run.font_metrics())?;
+    let font = spans(text).find(|run| run.0.start < wanted.end && run.0.end > wanted.start)?.1;
     Some((font.ascent.round() as f64, font.descent.round() as f64))
 }
 
@@ -1187,6 +1187,11 @@ pub fn baseline(doc: &BaseDocument, id: NodeId) -> Option<f64> {
     Some(doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?.layout.lines().last()?.metrics().baseline as f64 / DENSITY as f64)
 }
 
+/// Each stretch of words, with what its element's own typeface is like, whichever font its letters came from, and its size.
+fn spans(text: &blitz_dom::node::TextLayout) -> impl Iterator<Item = (std::ops::Range<usize>, parley::SpanMetrics, f64)> + '_ {
+    text.layout.lines().flat_map(|line| line.items()).filter_map(|item| match item { parley::PositionedLayoutItem::GlyphRun(run) => Some((run.run().text_range(), run.span_metrics(), run.run().font_size() as f64)), _ => None })
+}
+
 /// How far the typeface an element asks for goes below the line, and how high its small letters are, for each dot of its size.
 pub fn primary(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     // One that flows with the words, such as a <code>, has none of its own.
@@ -1194,17 +1199,14 @@ pub fn primary(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
         let own = doc.get_node(id)?.children.iter().copied().find(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node()) && first_words(doc, *c).is_some())?;
         let (root, wanted) = first_words(doc, own)?;
         let text = root.element_data()?.inline_layout_data.as_ref()?;
-        let run = text.layout.lines().flat_map(|line| line.runs()).find(|run| run.text_range().start < wanted.end && run.text_range().end > wanted.start)?;
-        let (own, size) = (run.font_metrics(), run.font_size() as f64);
-        return Some((own.descent as f64 / size, own.x_height.unwrap_or(0.0) as f64 / size));
+        let (own, size) = spans(text).find(|run| run.0.start < wanted.end && run.0.end > wanted.start).map(|run| (run.1, run.2))?;
+        return Some((own.exact.0 as f64 / size, own.exact.1 as f64 / size));
     }
     let text = doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?;
-    let runs = || text.layout.lines().flat_map(|line| line.items()).filter_map(|item| match item { parley::PositionedLayoutItem::GlyphRun(run) => Some(run), _ => None });
     // Its own words, and not those of a <code> in it, if it has any.
     let own = doc.get_node(id)?.children.iter().filter_map(|c| text.offset_map.layout_range(c.as_u64())).find(|r| !r.is_empty());
-    let run = own.and_then(|own| runs().find(|run| run.run().text_range().start < own.end && run.run().text_range().end > own.start)).or_else(|| runs().next())?;
-    let (own, size) = (run.run().font_metrics(), run.run().font_size() as f64);
-    Some((own.descent as f64 / size, own.x_height.unwrap_or(0.0) as f64 / size))
+    let (_, own, size) = own.and_then(|own| spans(text).find(|run| run.0.start < own.end && run.0.end > own.start)).or_else(|| spans(text).next())?;
+    Some((own.exact.0 as f64 / size, own.exact.1 as f64 / size))
 }
 
 pub fn lines_of(doc: &BaseDocument, id: NodeId) -> usize {
@@ -1391,8 +1393,6 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     }
     let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
     let (up, down) = (px("padding-top") + px("border-top-width"), px("padding-bottom") + px("border-bottom-width"));
-    // Where all its words are in others, such as a <small>, it is as tall as its own typeface and not theirs.
-    let lent = !doc.get_node(id)?.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node()) && !empty(doc, *c));
     // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
     let origin = text_origin(doc, first).zip(style);
     let bare = whole.iter().filter(|r| (r.width > 0.0 || whole.len() == 1) && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
@@ -1415,13 +1415,15 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
             (mine && text.text.get(range.start..range.end) == Some(" ") && text.offset_map.is_collapsible_space(range.start, ' ')).then_some(last.advance() as f64 / scale)
         }).unwrap_or(0.0);
         let (x0, x1) = line.map_or((w.x0, w.x1), |r| (w.x0.min(r.x), w.x1.max(r.x + r.width - spare)));
-        let own = origin.filter(|_| lent).and_then(|((_, top, scale), style)| {
+        let own = origin.and_then(|((_, top, scale), style)| {
             let mid = (w.y0 + w.y1) / 2.0;
             let line = text.layout.lines().find(|l| top + l.metrics().block_min_coord as f64 / scale <= mid && top + l.metrics().block_max_coord as f64 / scale > mid)?;
             let (at, over, under) = line.span_box(style)?;
             Some((top + (at - over.round()) as f64 / scale, top + (at + under.round()) as f64 / scale))
         });
+        // It is as tall as its own typeface, whatever is in it, and takes whole 64ths of a dot across.
         let (y0, y1) = own.unwrap_or((w.y0, w.y1));
+        let x1 = x0 + (((x1 - x0) * 64.0 * DENSITY as f64) - 0.01).ceil() / (64.0 * DENSITY as f64);
         Rect::new(x0, y0 - up, x1, y1 + down)
     }).chain(bare).collect())
 }

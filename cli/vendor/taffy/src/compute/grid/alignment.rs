@@ -518,7 +518,7 @@ pub(super) fn align_item_within_area(
             }
         }
         AlignItemsKeyword::Center => {
-            (grid_area_size - resolved_size + resolved_margin.start - resolved_margin.end) / 2.0
+            crate::util::resolve::half(grid_area_size - resolved_size + resolved_margin.start - resolved_margin.end)
         }
         // Normal is resolved, and SelfStart/SelfEnd are resolved to Start/End against
         // the item's own direction, in `align_and_position_item`.

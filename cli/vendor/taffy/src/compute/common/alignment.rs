@@ -111,21 +111,21 @@ pub(crate) fn compute_alignment_offset(
                     free_space
                 }
             }
-            AlignContentKeyword::Center => free_space / 2.0,
+            AlignContentKeyword::Center => crate::util::resolve::half(free_space),
             AlignContentKeyword::Normal | AlignContentKeyword::Stretch => 0.0,
             AlignContentKeyword::SpaceBetween => 0.0,
             AlignContentKeyword::SpaceAround => {
                 if free_space >= 0.0 {
-                    (free_space / num_items as f32) / 2.0
+                    crate::util::resolve::half(free_space / num_items as f32)
                 } else {
-                    free_space / 2.0
+                    crate::util::resolve::half(free_space)
                 }
             }
             AlignContentKeyword::SpaceEvenly => {
                 if free_space >= 0.0 {
                     free_space / (num_items + 1) as f32
                 } else {
-                    free_space / 2.0
+                    crate::util::resolve::half(free_space)
                 }
             }
         }

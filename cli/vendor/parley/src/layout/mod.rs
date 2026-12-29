@@ -125,6 +125,8 @@ pub struct SpanMetrics {
     pub descent: f32,
     /// Typographic x-height of the span's first available font.
     pub x_height: f32,
+    /// diff-anything: the descent and x-height before they are rounded.
+    pub exact: (f32, f32),
 }
 
 impl IndentOptions {

@@ -355,7 +355,7 @@ impl<B: Brush> LayoutData<B> {
             self.shaped_text.characters()[shaped_run.characters_range.start as usize].style_index;
 
         let line_height = self.styles[style_index as usize].line_height.resolve(
-            shaped_run.font_size,
+            run_style.font_size,
             &shaped_run.font_metrics,
             self.quantize,
         );
@@ -459,6 +459,10 @@ struct ContentWidthsMeasurer {
 
     text_wrap_mode: TextWrapMode,
 
+    /// diff-anything: whether each stretch of text, up to where another element starts or ends, is taken for whole 64ths
+    /// wide, rounded up, as in Chromium.
+    quantize: bool,
+
     /// Indents for lines following a soft/hard wrap.
     soft_indent: f32,
     hard_indent: f32,
@@ -479,6 +483,7 @@ impl ContentWidthsMeasurer {
             soft_indent: indent_options.indent_following_soft_wrap_break(indent_amount),
             hard_indent: indent_options.indent_following_forced_line_break(indent_amount),
             line_has_content: false,
+            quantize: false,
         }
     }
 
@@ -505,6 +510,14 @@ impl ContentWidthsMeasurer {
     /// ([CSS 2.2 § 9.4.2][css-inline-formatting]).
     ///
     /// [css-inline-formatting]: https://www.w3.org/TR/CSS22/visuren.html#inline-formatting
+    /// diff-anything: see [`Self::quantize`].
+    #[inline(always)]
+    fn whole(&mut self) {
+        if self.quantize {
+            self.running_max_width = (self.running_max_width * 64.0 - 0.003).ceil() / 64.0;
+        }
+    }
+
     #[inline(always)]
     fn hard_break(&mut self) {
         self.min_width = self
@@ -522,6 +535,7 @@ impl ContentWidthsMeasurer {
 
     #[inline(always)]
     fn measure<B: Brush>(mut self, layout_data: &LayoutData<B>) -> ContentWidths {
+        self.quantize = layout_data.quantize;
         for (run_idx, run) in layout_data.runs.iter().enumerate() {
             let slice = layout_data.shaped_text.run_slice(run_idx as u32);
             let run_spacing = run.spacing;
@@ -532,9 +546,7 @@ impl ContentWidthsMeasurer {
                 self.measure_text_run::<B, true>(&layout_data.styles, slice, run_spacing);
             }
             // diff-anything: Chromium takes each stretch of text for whole 64ths wide, rounded up.
-            if layout_data.quantize && self.line_has_content {
-                self.running_max_width = (self.running_max_width * 64.0 - 0.02).ceil() / 64.0;
-            }
+            self.whole();
         }
 
         // The end of a layout is considered to be a forced line break as per CSS Text 4 § 5, so
@@ -581,6 +593,9 @@ impl ContentWidthsMeasurer {
             let whitespace = cluster.whitespace();
             let style = &styles[cluster.style_index as usize];
             let is_atom_start = i == 0 || cluster.is_grapheme_start();
+            if i > 0 && clusters[i - 1].style_index != cluster.style_index {
+                self.whole();
+            }
             if is_atom_start {
                 skip_atom = false;
                 let prev_text_wrap_mode = self.text_wrap_mode;

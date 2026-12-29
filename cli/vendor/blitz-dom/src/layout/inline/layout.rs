@@ -660,7 +660,7 @@ impl LayoutPassState<'_> {
                 // we need to store both a min-content and max-content size on each box.
                 let content_sizes = inline_layout.layout.calculate_content_widths();
                 // diff-anything: a browser takes words for whole 64ths of a device pixel wide, rounded up.
-                let whole = |wide: f32| (wide * 64.0 - 0.02).ceil() / 64.0;
+                let whole = |wide: f32| (wide * 64.0 - 0.002).ceil() / 64.0;
                 let min_content_width = whole(content_sizes.min) / scale;
                 let max_content_width = whole(content_sizes.max) / scale;
 
@@ -1382,10 +1382,10 @@ impl LayoutPassState<'_> {
                 // diff-anything: on Linux, Chrome moves a dot of some typefaces from above the line to below it, where
                 // rounding has made them too short there. What is set beside the words goes by that.
                 let short = cfg!(target_os = "linux")
-                    && line.runs().next().is_some_and(|run| {
-                        let below = run.font_metrics().descent;
-                        below.round() < below - 0.001
-                    });
+                    && inline_layout
+                        .layout
+                        .root_span_metrics()
+                        .is_some_and(|own| own.exact.0.round() < own.exact.0 - 0.001);
                 (line.metrics().baseline - if short { 1.0 } else { 0.0 }) / scale + line_box_top
             };
         let exports_baseline = has_inline_content && !suppresses_baseline;
