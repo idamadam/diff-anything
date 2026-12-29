@@ -1,4 +1,5 @@
 mod dom;
+mod fonts;
 mod script;
 
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};

@@ -7,7 +7,7 @@ use blitz_dom::node::NodeData;
 use blitz_dom::{
     Attribute, BaseDocument, DocumentConfig, LocalName, Namespace, Node, NodeId, QualName, ns,
 };
-use blitz_html::{HtmlDocument, HtmlProvider};
+use blitz_html::HtmlDocument;
 use blitz_traits::net::NetProvider;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use kurbo::{Affine, Point, Rect};
@@ -56,13 +56,15 @@ fn html_name(name: &str) -> QualName {
 
 impl Pages {
     pub fn new(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32) -> Self {
+        let fonts = crate::fonts::context(html);
         let main = HtmlDocument::from_html(
             html,
             DocumentConfig {
                 viewport: Some(viewport(width, height)),
                 base_url: Some("file:///".into()),
                 net_provider: Some(net),
-                html_parser_provider: Some(Arc::new(HtmlProvider)),
+                html_parser_provider: Some(Arc::new(crate::fonts::Provider(fonts.clone()))),
+                font_ctx: Some(fonts),
                 ..Default::default()
             },
         );
