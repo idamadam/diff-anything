@@ -208,6 +208,25 @@ printf '<!doctype html><style>body{margin:10px;font:16px/1.4 Arial}img{width:120
 echo 'JSON.stringify([...document.querySelectorAll("img")].map((one) => one.getBoundingClientRect()).map((box) => [box.width < 80, Math.round(box.height)]))' > gone.js
 if [ "$("$program" probe gone.html gone.js 640)" = '[[true,22],[false,80]]' ]; then ok; else no "a picture that is not there"; fi
 
+# Boxes that shrink to fit, fields and pictures as wide as a share, and what only looks like a table, against what Chrome said of the same page.
+cat > boxes.html <<'PAGE'
+<!doctype html><style>body{margin:0;width:400px;font:16px/20px Arial}i{display:inline-block;width:40px;height:10px}.r{display:flex;width:200px}</style>
+<div style="display:table"><p style="margin:0;width:70px;height:30px" id=a></p></div>
+<div style="width:50px"><div style="display:inline-flex" id=b><i></i><i></i></div></div>
+<div style="float:left" id=c><img style="width:100%;height:9px" width=80 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='20'/%3E"></div><div style="clear:both"></div>
+<div style="display:grid;width:200px;grid-template-columns:1fr 1fr"><div id=d><img style="display:block;max-width:100%" width=180 height=9></div><div></div></div>
+<div class=r><input type=checkbox id=e style="margin:0"><i style="height:33px"></i></div>
+<div style="width:60px"><a style="padding:0 5px" id=f> <i style="width:90px"></i></a></div>
+<div style="width:100px" id=g><i style="width:50%"></i><i style="width:50%"></i></div>
+<div style="display:flex;flex-wrap:wrap;width:1200px" id=h><div style="flex:0 0 auto;width:33.33333333%"><i></i></div><div style="flex:0 0 auto;width:66.66666667%"><i></i></div></div>
+<div style="overflow:hidden"><div style="float:left;width:30px;height:30px;margin-top:4px"></div><i></i><div style="float:right;width:20px;height:5px" id=j></div></div>
+<select multiple size=3 style="line-height:60px"><option id=k>One</select>
+PAGE
+cat > boxes.js <<'PAGE'
+JSON.stringify([...'abcdefghj'].map(n=>document.getElementById(n)).map(e=>{let r=e.getBoundingClientRect();return e.id+[r.left,r.width,r.height].map(Math.round)}).concat(document.getElementById('k').offsetHeight<25))
+PAGE
+if [ "$("$program" probe boxes.html boxes.js 640)" = '["a0,70,30","b0,80,10","c0,36,20","d0,100,9","e0,13,33","f0,100,18","g0,100,20","h0,1200,20","j380,20,5",true]' ]; then ok; else no "boxes as in Chrome"; fi
+
 # Script that cuts words in the middle of an emoji leaves half a letter.
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
 if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi

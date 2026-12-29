@@ -944,7 +944,6 @@ todo.push((id, vec![("style", own, style)], mark));
         let scene = crate::times::span("picture: scene");
         crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
         if !thin.is_empty() { effects::embolden(&mut all, &thin); }
-        if std::env::var("DBG").is_ok() { for c in &all.commands { eprintln!("{}", format!("{c:?}").chars().take(330).collect::<String>()); } }
         drop(scene);
         let letters = crate::times::span("picture: letters");
         crate::picture::like_chrome(&mut all);
@@ -994,8 +993,9 @@ fn in_parts(length: &str) -> String {
     const PART: f64 = 64.0 * DENSITY as f64;
     let Some(own) = length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.fract() != 0.0) else { return length.into() };
     let near = (own * PART).round();
-    let own = if (own * PART - near).abs() < 0.01 { near } else { (own * PART).floor() } / PART;
+    // It has been cut to six figures on its way here.
     let places = 5usize.saturating_sub((own.abs().max(1.0)).log10() as usize);
+    let own = if (own * PART - near).abs() < 0.01 + 0.5 * PART / 10f64.powi(places as i32) { near } else { (own * PART).floor() } / PART;
     let text = format!("{own:.places$}");
     format!("{}px", text.trim_end_matches('0').trim_end_matches('.'))
 }

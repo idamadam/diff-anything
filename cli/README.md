@@ -25,6 +25,9 @@ Not drawn as Chrome draws it:
 Not laid out as Chrome lays it out:
 
 - Columns in columns, tables and grids split between columns, named lines in subgrids, subgrids in subgrids.
+- Lengths in `vw` and `vh` can be up to 1/60 of a pixel short. On one page of 65 that made a line of a heading a pixel taller.
+- `box-decoration-break: clone`, a `legend` that is not the first thing in its fieldset, and the last margin in a box that scrolls.
+- A field for a date or a file that is to be a share of a box that shrinks to fit it.
 - Some style rules for shadow roots, and linked style sheets in them.
 
 Not there for scripts in a compared page: WebGL, popovers, some of canvas, and most languages but English in `Intl`.
@@ -33,4 +36,4 @@ On a Mac it is tested for what it reports, but its pictures have not been compar
 
 A page with many hundreds of changes can take longer than in Chrome: 713 changes took 117 seconds, against 68.
 
-`vendor/parley` is Parley 0.14.0 with one line changed, so that lines break where Chromium breaks them.
+`vendor` has the parts of the layout engine that are changed to do as Chrome does, each with its own licence: `blitz-dom`, `blitz-paint` and `parley_web` (from Blitz 0.3.0-beta.8), `taffy` 0.17.0, `parley` 0.14.0 and `anyrender_vello_cpu` 0.20.0. The changes are marked "diff-anything".

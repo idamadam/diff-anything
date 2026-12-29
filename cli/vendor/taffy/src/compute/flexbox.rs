@@ -2428,7 +2428,9 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
         }
 
         if free_space > 0.0 && num_auto_margins > 0 {
-            let margin = free_space / num_auto_margins as f32;
+            // diff-anything: in the whole parts that a browser counts in, whatever adding up has left.
+            let parts = (free_space * 128.0 + 0.5) as i32;
+            let margin = (parts / num_auto_margins) as f32 / 128.0;
 
             for child in line.items.iter_mut() {
                 if child.margin_is_auto.main_start(constants.dir) {
