@@ -22,8 +22,10 @@ fn split(value: &str, by: char) -> Vec<&str> {
 fn tile(gradient: &str, wide: f64, tall: f64) -> Option<String> {
     use anyrender::ImageRenderer;
     let (w, h) = (((wide * DENSITY as f64).round() as u32).max(1), ((tall * DENSITY as f64).round() as u32).max(1));
-    let html = format!("<!DOCTYPE html><body style='margin:0'><div style='width:{wide}px;height:{tall}px;background-image:{}'></div>", gradient.replace('\'', "\""));
-    let mut doc = blitz_html::HtmlDocument::from_html(&html, DocumentConfig { viewport: Some(Viewport::new(w, h, DENSITY, ColorScheme::Light)), ..Default::default() });
+    let html = format!("<!DOCTYPE html><body style='margin:0'><div style='width:{wide}px;height:{tall}px;background-size:100% 100%;background-image:{}'></div>", gradient.replace('\'', if gradient.contains("url(") { "&#39;" } else { "\"" }));
+    let mut doc = blitz_html::HtmlDocument::from_html(&html, DocumentConfig { net_provider: Some(std::sync::Arc::new(crate::shot::Inside)), viewport: Some(Viewport::new(w, h, DENSITY, ColorScheme::Light)), ..Default::default() });
+    doc.resolve_at_frame_time();
+    doc.handle_messages();
     doc.resolve_at_frame_time();
     let mut pixels = vec![];
     anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h).render_to_vec(|scene| blitz_paint::paint_scene(scene, &mut doc, 1.0, w, h, 0, 0), &mut pixels);
@@ -32,22 +34,47 @@ fn tile(gradient: &str, wide: f64, tall: f64) -> Option<String> {
     Some(format!("url(\"data:image/png;base64,{}\")", crate::inline::base64(&out)))
 }
 
+/// How big a drawing in a link says it is.
+fn svg_size(image: &str) -> Option<(f64, f64)> {
+    let link = image.trim().strip_prefix("url(")?.strip_suffix(')')?.trim_matches(['"', '\'']).replace("\\\"", "\"");
+    let bytes = data_url::DataUrl::process(&link).ok()?.decode_to_vec().ok()?.0;
+    let size = usvg::Tree::from_data(&bytes, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?.size();
+    Some((size.width() as f64, size.height() as f64))
+}
+
 /// What a box's background is with a picture for each gradient that is repeated too often, if one is.
 fn drawn(doc: &BaseDocument, id: NodeId, made: &mut HashMap<String, Option<String>>) -> Option<String> {
     let images = value_of(doc, id, "background-image");
-    if !images.contains("gradient(") { return None; }
+    if !images.contains("gradient(") && !images.contains("image/svg+xml") { return None; }
     let (sizes, repeats) = (value_of(doc, id, "background-size"), value_of(doc, id, "background-repeat"));
     let (sizes, repeats) = (split(&sizes, ','), split(&repeats, ','));
     let own = doc.get_node(id)?.unrounded_layout().size;
     let mut any = false;
     let all: Vec<String> = split(&images, ',').iter().enumerate().map(|(at, image)| {
         let said = split(sizes[at % sizes.len()], ' ');
+        let svg = image.contains("image/svg+xml").then(|| svg_size(image)).flatten();
         let of = |n: usize, whole: f64| { let v = said.get(n).copied().unwrap_or("auto"); v.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).or_else(|| v.strip_suffix('%').and_then(|v| v.parse::<f64>().ok()).map(|v| v * whole / 100.0)).unwrap_or(whole) };
         let (w, h) = (of(0, own.width as f64), of(1, own.height as f64));
+        // A drawing that does not say how big it is gets its own size, and with one side the other goes along.
+        let (w, h) = match svg {
+            Some((sw, sh)) => {
+                let auto = |n: usize| said.get(n).copied().unwrap_or("auto") == "auto";
+                match (said[0], auto(0), auto(1)) {
+                    ("cover" | "contain", ..) => return image.to_string(),
+                    (_, true, true) => (sw, sh),
+                    (_, true, false) => (h * sw / sh, h),
+                    (_, false, true) => (w, w * sh / sw),
+                    _ => (w, h),
+                }
+            }
+            None => (w, h),
+        };
         let often = |repeats: bool, whole: f64, one: f64| if repeats { (whole / one).ceil() + 1.0 } else { 1.0 };
         let way = repeats[at % repeats.len()];
         let (across, down) = (!matches!(way, "no-repeat" | "repeat-y") && !way.starts_with("no-repeat "), !matches!(way, "no-repeat" | "repeat-x") && !way.ends_with(" no-repeat"));
-        if !image.contains("gradient(") || w <= 0.0 || h <= 0.0 || often(across, own.width as f64, w) * often(down, own.height as f64, h) < MANY { return image.to_string(); }
+        let many = often(across, own.width as f64, w) * often(down, own.height as f64, h);
+        // The engine draws a drawing once and does not repeat it.
+        if w <= 0.0 || h <= 0.0 || !(image.contains("gradient(") && many >= MANY || svg.is_some() && many > 1.0 && w * h < 4e6) { return image.to_string(); }
         match made.entry(format!("{image}/{w}/{h}")).or_insert_with(|| tile(image, w, h)) { Some(link) => { any = true; link.clone() } None => image.to_string() }
     }).collect();
     any.then(|| all.join(","))

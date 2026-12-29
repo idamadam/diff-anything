@@ -97,7 +97,7 @@ pub fn draw(scene: &mut impl anyrender::PaintScene, doc: &BaseDocument, id: Node
     let (left, top) = ((round.x0 * SCALE).floor(), (round.y0 * SCALE).floor());
     let (wide, tall) = ((round.width() * SCALE).ceil().min(8000.0) as usize, (round.height() * SCALE).ceil().min(8000.0) as usize);
     let mut from = vec![];
-    anyrender_vello_cpu::VelloCpuImageRenderer::new(wide as u32, tall as u32).render_to_vec(|own| anyrender::PaintScene::append_scene(own, flat, Affine::translate((-left, -top))), &mut from);
+    anyrender_vello_cpu::VelloCpuImageRenderer::new(wide as u32, tall as u32).render_to_vec(|own| anyrender::PaintScene::append_scene(own, crate::dom::effects::finish(flat, w, h), Affine::translate((-left, -top))), &mut from);
     let (cols, rows) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let mut out = vec![0u8; cols * rows * 4];
     let dot = |x: i64, y: i64, c: usize| if x < 0 || y < 0 || x >= wide as i64 || y >= tall as i64 { 0.0 } else { from[(y as usize * wide + x as usize) * 4 + c] as f64 };

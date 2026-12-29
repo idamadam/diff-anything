@@ -3,8 +3,10 @@
 // so is a node in it.
 (($) => {
   const pages = new Map(), G = globalThis, SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
-  const kebab = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, "-$1-");
-  const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  // The same few names are asked for again and again.
+  const once = (find) => { const known = new Map(); return (name) => { let own = known.get(name); if (own === undefined) known.set(name, own = find(name)); return own; }; };
+  const kebab = once((name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, "-$1-"));
+  const camel = once((name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
   const text = (value) => (value === null ? "null" : String(value));
 
   // ---- time: nothing here takes real time, so the clock jumps to whatever is due next ----
@@ -383,7 +385,7 @@
   }
   const bytes = (words, at) => { let out = 0; for (const c of words.slice(0, at)) { const code = c.codePointAt(0); out += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4; } return out; };
   const computed = (page, element, pseudo) => {
-    const own = element.$page, which = (pseudo || "").replace(/^:+/, ""), read = (name) => $.style(own.at, element.$id, name, which);
+    const own = element.$page, which = pseudo ? pseudo.replace(/^:+/, "") : "", read = (name) => $.style(own.at, element.$id, name, which);
     return new Proxy({}, { get(_, name) {
       if (typeof name !== "string") return undefined;
       if (name === "getPropertyValue") return (key) => read(key);

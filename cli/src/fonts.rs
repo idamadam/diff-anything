@@ -38,6 +38,23 @@ pub fn sheets() -> Vec<UserAgentStylesheet> {
 /// Whether the last look around found no font at all.
 static NONE: AtomicBool = AtomicBool::new(false);
 
+/// What fontconfig said about a name: it takes a millisecond to say it.
+static SAID: std::sync::Mutex<Vec<(String, Vec<String>)>> = std::sync::Mutex::new(vec![]);
+
+/// Asks about several names at once.
+fn ask(names: &[String]) {
+    let many = names.iter().filter(|name| !SAID.lock().unwrap().iter().any(|(known, _)| known == *name)).collect::<Vec<_>>();
+    if many.len() < 2 { return }
+    std::thread::scope(|s| for part in many.chunks(many.len().div_ceil(4)) { s.spawn(move || for name in part { said(name); }); });
+}
+
+fn said(name: &str) -> Vec<String> {
+    if let Some((_, own)) = SAID.lock().unwrap().iter().find(|(known, _)| known == name) { return own.clone() }
+    let own = same_as(name);
+    SAID.lock().unwrap().push((name.into(), own.clone()));
+    own
+}
+
 /// What to do about a machine without a font, as every text on the page would be missing.
 pub fn missing() -> Result<(), String> {
     let where_to = if cfg!(target_os = "linux") { "Install some, such as the package fonts-liberation (Debian, Ubuntu), liberation-fonts (Fedora) or font-liberation (Alpine), or put .ttf files in ~/.local/share/fonts." } else { "Install some first." };
@@ -71,7 +88,9 @@ pub fn context(html: &str) -> FontContext {
     }
     #[cfg(target_os = "linux")]
     fall_back(&mut fonts, html);
-    for name in names(html) {
+    let names = names(html);
+    ask(&names);
+    for name in names {
         if installed(&mut fonts, &name).is_some() {
             continue;
         }
@@ -92,6 +111,16 @@ pub fn context(html: &str) -> FontContext {
         }
     }
     fonts
+}
+
+/// Whether a typeface is one of the machine's, and not one that a page brought along.
+pub fn is_installed(fonts: &mut FontContext, font: &parley::FontData) -> bool {
+    use skrifa::{MetadataProvider, string::StringId};
+    let Ok(face) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else { return false };
+    [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME].into_iter().filter_map(|id| face.localized_strings(id).english_or_first()).any(|name| {
+        let Some(family) = fonts.collection.family_by_name(&name.to_string()) else { return false };
+        family.fonts().iter().any(|own| own.load(Some(&mut fonts.source_cache)).is_some_and(|data| data.id() == font.data.id()))
+    })
 }
 
 /// The font names a page could ask for: what follows the word "font" up to the end of a declaration, and the common ones.
@@ -123,7 +152,7 @@ fn stands_for(fonts: &mut FontContext, name: &str) -> Option<FamilyId> {
     let twin = [("Helvetica", "Arial"), ("Courier", "Courier New"), ("Times", "Times New Roman")]
         .iter()
         .find_map(|(a, b)| if name.eq_ignore_ascii_case(a) { Some(*b) } else { name.eq_ignore_ascii_case(b).then_some(*a) });
-    let mut find = |name: &str| installed(fonts, name).or_else(|| same_as(name).iter().find_map(|name| installed(fonts, name)));
+    let mut find = |name: &str| installed(fonts, name).or_else(|| said(name).iter().find_map(|name| installed(fonts, name)));
     find(name).or_else(|| find(twin?))
 }
 
