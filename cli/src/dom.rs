@@ -254,7 +254,7 @@ impl Pages {
         for page in 0..=self.frames.len() {
             let kept = self.with(page, |doc| {
                 let mut todo = vec![];
-                let roots: Vec<NodeId> = doc.query_selector_all("svg").map(|all| all.to_vec()).unwrap_or_default();
+                let roots: Vec<NodeId> = find(doc, None, "svg", usize::MAX);
                 for root in roots {
                     if doc.get_node(root).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg) {
                         continue;
@@ -1105,4 +1105,19 @@ pub fn bare(mut html: String) -> String {
         html.replace_range(at..end, "");
     }
     html
+}
+
+/// What a selector is about inside a node, or on the page, in order: the first so many. The engine's own way there counts through
+/// a node's neighbours at every step.
+pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> {
+    let Ok(list) = doc.try_parse_selector_list(selector) else { return vec![] };
+    let root = inside.unwrap_or(doc.root_node().id);
+    let mut stack = vec![root];
+    let mut out = vec![];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        if id != root && node.matches_selector_raw(&list) { out.push(id); if out.len() == most { break } }
+        stack.extend(node.children.iter().rev().copied());
+    }
+    out
 }

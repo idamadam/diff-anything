@@ -34,5 +34,8 @@ globalThis.$quick = (() => {
     ["for (const b of unmatchedCandidate) {\n            const ranked = unmatchedReference.map((a) =>",
       "for (const [$at, b] of unmatchedCandidate.entries()) {\n            const ranked = $back ? G$two($back, $at, unmatchedReference, 'record') : unmatchedReference.map((a) =>"],
   ];
-  return (script) => swaps.every(([from]) => script.includes(from)) ? swaps.reduce((text, [from, to]) => text.replace(from, () => to), script) : script;
+  // Whether something is in the way is seen from where it is before asking what it is in.
+  const near = "return !painted(frames, side).some(({ box, node }) => {\n";
+  const quick = (script) => script.replace(near, () => near + "      if (!(box.right > run.left && box.left < run.right && box.bottom > run.top && box.top < run.bottom)) return false;\n");
+  return (script) => swaps.every(([from]) => script.includes(from)) ? swaps.reduce((text, [from, to]) => text.replace(from, () => to), quick(script)) : quick(script);
 })();

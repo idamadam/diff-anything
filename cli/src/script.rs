@@ -111,14 +111,8 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         // A mark for script to find again changes nothing that is drawn, unless a style sheet asks for it: that is worked out by the engine.
         p.change_in(at, node(id), |d| dom::set_attribute(d, node(id), &name, value.as_deref()));
     });
-    give!("query", |p, at: At, id: Id, selector: String, all: bool| ask(&mut p, at, |d| {
-        let root = node(id);
-        let inside = |found: NodeId| { let mut up = d.get_node(found).and_then(|n| n.parent); while let Some(at) = up { if at == root { return true; } up = d.get_node(at).and_then(|n| n.parent); } false };
-        let found = d.query_selector_all_in(root, &selector).map(|f| f.to_vec()).unwrap_or_default();
-        let mut found: Vec<f64> = found.into_iter().filter(|f| *f != root && inside(*f)).map(number).collect();
-        if !all { found.truncate(1); }
-        found
-    }));
+    give!("query", |p, at: At, id: Id, selector: String, all: bool| ask(&mut p, at, |d|
+        dom::find(d, Some(node(id)), &selector, if all { usize::MAX } else { 1 }).into_iter().map(number).collect::<Vec<f64>>()));
     give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && d.matches_selector(node(id), &selector).unwrap_or(false)));
     give!("closest", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| Found(some(if d.get_node(node(id)).is_some_and(|n| n.is_element()) { d.closest(node(id), &selector).ok().flatten() } else { None }))));
     give!("boxes", |p, at: At, id: Id| p.boxes(at, node(id)));

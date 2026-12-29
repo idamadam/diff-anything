@@ -345,4 +345,17 @@ mod tests {
         assert!(include_str!("../../skills/diff-anything/kit.js").contains(super::pictures::MARKED.0));
         for line in ["</head>", "<script>"] { assert_eq!(super::TEMPLATE.lines().filter(|l| *l == line).count(), 1, "{line}"); }
     }
+
+    /// Where the page scores its pairs otherwise, rank.js leaves it alone, and long pages are slow again.
+    #[test]
+    fn the_lines_that_are_scored_here_are_in_the_page() {
+        let runtime = rquickjs::Runtime::new().unwrap();
+        rquickjs::Context::full(&runtime).unwrap().with(|c| {
+            c.globals().set("page", super::TEMPLATE).unwrap();
+            c.eval::<(), _>("globalThis.$ = {}").unwrap();
+            c.eval::<(), _>(include_str!("rank.js")).unwrap();
+            let put = "((text) => ['$all = G$rank(left', '$all ? G$two($all, $at, unmatchedC', '$back ? G$two', 'if (!(box.right > run.left'].every((one) => text.includes(one)))($quick(page))";
+            assert!(c.eval::<bool, _>(put).unwrap());
+        });
+    }
 }

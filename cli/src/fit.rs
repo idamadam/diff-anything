@@ -36,6 +36,10 @@ pub fn allow() {
 /// What one search leaves for the next: the tables whose columns are not shared out yet, and where to look.
 #[derive(Default)]
 pub struct Work {
+    /// What stays as it is while only what script laid over the page changes.
+    metrics: Metrics,
+    #[cfg(target_os = "linux")]
+    faces: Vec<String>,
     tables: HashMap<NodeId, Table>,
     /// Where to look, when it isn't the whole page.
     within: Option<Vec<NodeId>>,
@@ -224,19 +228,27 @@ fn add(out: &mut HashMap<NodeId, Fix>, id: NodeId, fix: Fix) {
 pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     #[cfg(target_os = "linux")]
-    let faces = faces(doc);
-    let metrics = metrics(doc);
-    for id in elements(doc, &work.within) {
+    if work.within.is_none() { work.faces = faces(doc); }
+    let all = elements(doc, &work.within);
+    if work.within.is_none() { work.metrics.clear(); }
+    for id in all.iter().copied() {
+        let name = look(doc, id, "font-family");
+        if !work.metrics.contains_key(&name) && let Some(own) = crate::dom::primary(doc, id) { work.metrics.insert(name, own); }
+    }
+    #[cfg(target_os = "linux")]
+    let faces = &work.faces;
+    let metrics = &work.metrics;
+    for id in all.iter().copied() {
         let Some(node) = doc.get_node(id) else { continue };
         let name = tag(node);
         #[cfg(target_os = "linux")]
-        weigh(doc, id, &faces, &mut out);
-        lift(doc, node, &metrics, &mut out);
+        weigh(doc, id, faces, &mut out);
+        lift(doc, node, metrics, &mut out);
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
-            sit(doc, node, &metrics, &mut out);
+            sit(doc, node, metrics, &mut out);
         } else if name == "input" || look(doc, id, "display").starts_with("inline-") {
-            sit(doc, node, &metrics, &mut out);
+            sit(doc, node, metrics, &mut out);
         } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table" | "svg") && look(doc, id, "display") == "inline" {
             pad(doc, node, &mut out);
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
@@ -244,7 +256,13 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
         }
         clamp(doc, node, &mut out);
     }
-    crate::counting::count(doc, &mut out);
+    let mut counts = HashMap::new();
+    crate::counting::count(doc, &mut counts);
+    if work.within.is_some() {
+        let inside: HashSet<_> = all.into_iter().collect();
+        counts.retain(|id, _| inside.contains(id));
+    }
+    for (id, fix) in counts { add(&mut out, id, fix); }
     out
 }
 
@@ -279,7 +297,7 @@ fn clamp(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
 /// The names of the fonts that a page brings along.
 #[cfg(target_os = "linux")]
 fn faces(doc: &BaseDocument) -> Vec<String> {
-    let sheets = doc.query_selector_all("style").map(|all| all.to_vec()).unwrap_or_default();
+    let sheets = crate::dom::find(doc, None, "style", usize::MAX);
     let mut out = vec![];
     for sheet in sheets {
         let text = crate::dom::text_of(doc, sheet);
@@ -313,14 +331,6 @@ fn weigh(doc: &BaseDocument, id: NodeId, faces: &[String], out: &mut HashMap<Nod
 
 /// How far each typeface goes below the line, and how high its small letters are, for each dot of its size.
 type Metrics = HashMap<String, (f64, f64)>;
-
-fn metrics(doc: &BaseDocument) -> Metrics {
-    let mut out = HashMap::new();
-    for id in elements(doc, &None) {
-        if let Some(own) = crate::dom::primary(doc, id) { out.entry(look(doc, id, "font-family")).or_insert(own); }
-    }
-    out
-}
 
 /// On Linux, Chrome moves a dot of some typefaces from above the line to below it, where rounding has made them too
 /// short there. The words themselves come out the same, but what stands on the line with them does not.
