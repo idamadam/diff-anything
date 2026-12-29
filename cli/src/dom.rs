@@ -21,6 +21,8 @@ const PAINT: &[&str] = &[
     "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray",
     "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "opacity", "display", "visibility", "font-family", "font-size",
     "font-weight", "font-style", "letter-spacing", "text-anchor", "dominant-baseline", "clip-path", "mix-blend-mode",
+    "clip-rule", "mask-type", "stop-color", "stop-opacity", "flood-color", "flood-opacity", "stroke-miterlimit", "paint-order",
+    "word-spacing", "font-variant-caps", "font-stretch", "text-decoration-line",
 ];
 
 /// What an iframe held, as a drawing.
@@ -42,8 +44,8 @@ pub struct Pages {
     frames: Vec<Place>,
     dirty: bool,
     dressed: bool,
-    /// The style a part of a drawing had before the page's own was written on it.
-    undressed: HashMap<(usize, NodeId), Option<String>>,
+    /// What was written on a drawing and its parts had there before.
+    undressed: HashMap<(usize, NodeId), Vec<(&'static str, Option<String>)>>,
     pub width: u32,
     pub height: u32,
 }
@@ -124,13 +126,15 @@ impl Pages {
             return;
         }
         self.dressed = false;
-        for ((page, node), style) in std::mem::take(&mut self.undressed) {
+        for ((page, node), all) in std::mem::take(&mut self.undressed) {
             self.with(page, |doc| {
                 if doc.get_node(node).is_some() {
                     let mut change = doc.mutate();
-                    match style {
-                        Some(style) => change.set_attribute(node, html_name("style"), &style),
-                        None => change.clear_attribute(node, html_name("style")),
+                    for (name, own) in all {
+                        match own {
+                            Some(own) => change.set_attribute(node, html_name(name), &own),
+                            None => change.clear_attribute(node, html_name(name)),
+                        }
                     }
                 }
             });
@@ -153,6 +157,18 @@ impl Pages {
                     if doc.get_node(root).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg) {
                         continue;
                     }
+                    // A drawing is laid out in the box the page gave it, whatever size it asks for itself.
+                    if let Some(node) = doc.get_node(root).filter(|n| n.has_boxes()) {
+                        let layout = node.unrounded_layout();
+                        let whole = doc.resolved_style_value(root, "box-sizing") == "border-box";
+                        let edge = |a: f32, b: f32, c: f32, d: f32| if whole { 0.0 } else { a + b + c + d };
+                        let wide = layout.size.width - edge(layout.border.left, layout.border.right, layout.padding.left, layout.padding.right);
+                        let tall = layout.size.height - edge(layout.border.top, layout.border.bottom, layout.padding.top, layout.padding.bottom);
+                        if wide > 0.0 && tall > 0.0 {
+                            let own = |name: &str| node.attr(LocalName::from(name)).map(str::to_string);
+                            todo.push((root, vec![("width", own("width"), wide.to_string()), ("height", own("height"), tall.to_string())], None));
+                        }
+                    }
                     let mut stack = doc.get_node(root).map(|n| n.children.to_vec()).unwrap_or_default();
                     while let Some(id) = stack.pop() {
                         let Some(node) = doc.get_node(id) else { continue };
@@ -168,21 +184,23 @@ impl Pages {
                         for name in PAINT {
                             let value = doc.resolved_style_value(id, name);
                             if !value.is_empty() {
-                                style.push_str(&format!("{name}:{value};"));
+                                style.push_str(&format!("{name}:{};", nearby(&value)));
                             }
                         }
                         let mark = node.attr(LocalName::from("id")).is_none().then(|| format!("{MARK}{}", id.as_u64()));
-                        todo.push((id, own, style, mark));
+                        todo.push((id, vec![("style", own, style)], mark));
                     }
                 }
                 let mut change = doc.mutate();
                 let mut kept = vec![];
-                for (id, own, style, mark) in todo {
-                    change.set_attribute(id, html_name("style"), &style);
+                for (id, all, mark) in todo {
+                    for (name, _, value) in &all {
+                        change.set_attribute(id, html_name(name), value);
+                    }
                     if let Some(mark) = mark {
                         change.set_attribute(id, html_name("id"), &mark);
                     }
-                    kept.push((id, own));
+                    kept.push((id, all.into_iter().map(|(name, own, _)| (name, own)).collect::<Vec<_>>()));
                 }
                 kept
             });
@@ -198,9 +216,7 @@ impl Pages {
     }
 
     pub fn attribute(&mut self, page: usize, id: NodeId, name: &str) -> Option<String> {
-        if name == "style"
-            && let Some(own) = self.undressed.get(&(page, id))
-        {
+        if let Some((_, own)) = self.undressed.get(&(page, id)).and_then(|all| all.iter().find(|(known, _)| *known == name)) {
             return own.clone();
         }
         self.with(page, |doc| {
@@ -210,10 +226,10 @@ impl Pages {
     }
 
     pub fn attribute_names(&mut self, page: usize, id: NodeId) -> Vec<String> {
-        let bare = matches!(self.undressed.get(&(page, id)), Some(None));
+        let ours: Vec<&str> = self.undressed.get(&(page, id)).into_iter().flatten().filter(|(_, own)| own.is_none()).map(|(name, _)| *name).collect();
         self.with(page, |doc| {
             let attrs = doc.get_node(id).and_then(|n| n.attrs()).unwrap_or(&[]);
-            attrs.iter().filter(|a| !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !(bare && &*a.name.local == "style")).map(|a| qualified(&a.name)).collect()
+            attrs.iter().filter(|a| !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !ours.contains(&&*a.name.local)).map(|a| qualified(&a.name)).collect()
         })
         .unwrap_or_default()
     }
@@ -303,6 +319,31 @@ impl Pages {
         self.with(page, |doc| { let (w, h) = doc.viewport().logical_size(); vec![w as f64, h as f64] }).unwrap_or_else(|| vec![0.0, 0.0])
     }
 
+    /// A see-through element's shadow is as see-through as it is. The engine draws the shadow at full strength.
+    fn fade_shadows(&mut self) {
+        for page in 0..=self.frames.len() {
+            self.with(page, |doc| {
+                let all: Vec<NodeId> = doc.tree().iter().map(|(id, _)| id).collect();
+                for id in all {
+                    let Some(node) = doc.get_node_mut(id) else { continue };
+                    let Some(mut data) = node.try_stylo_element_data_mut().and_then(|d| d.get_mut()) else { continue };
+                    let Some(styles) = data.styles.primary.as_mut() else { continue };
+                    let (opacity, ink) = (styles.get_effects().opacity, styles.get_inherited_text().color.clone());
+                    if opacity >= 1.0 || !styles.get_effects().box_shadow.0.iter().any(|s| !s.inset) {
+                        continue;
+                    }
+                    let mut faded = styles.get_effects().box_shadow.0.to_vec();
+                    for shadow in faded.iter_mut().filter(|s| !s.inset) {
+                        let mut colour = shadow.base.color.resolve_to_absolute(&ink);
+                        colour.alpha *= opacity;
+                        shadow.base.color = style::values::computed::Color::Absolute(colour);
+                    }
+                    style::servo_arc::Arc::make_mut(styles).mutate_effects().box_shadow.0 = faded.into();
+                }
+            });
+        }
+    }
+
     /// The engine draws what an iframe holds where the frame is, but not at the size a `transform` gives it. So each is
     /// drawn on its own first, innermost first, and its drawing put in its place. The page cannot be read after this.
     fn flatten(&mut self) {
@@ -332,6 +373,7 @@ impl Pages {
         use anyrender::{ImageRenderer, PaintScene};
         self.resize(width, height);
         self.dress();
+        self.fade_shadows();
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
@@ -349,6 +391,16 @@ impl Pages {
 
 fn viewport(width: u32, height: u32) -> Viewport {
     Viewport::new((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32, DENSITY, ColorScheme::Light)
+}
+
+/// A style's `url("page#name")` as the `url(#name)` a drawing's renderer can follow.
+fn nearby(value: &str) -> String {
+    let Some((before, rest)) = value.split_once("url(") else { return value.into() };
+    let Some((inside, after)) = rest.split_once(')') else { return value.into() };
+    match inside.trim_matches(['"', '\'']).split_once('#') {
+        Some((_, name)) => format!("{before}url(#{name}){}", nearby(after)),
+        None => value.into(),
+    }
 }
 
 fn flat(r: Rect) -> Vec<f64> {
