@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-# Lays out and draws HTML. It has no script engine, so nothing in a compared page can run.
+# Lays out and draws HTML. It has no script engine: what runs in a compared page is in guest.rs.
 blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "woff", "system-fonts", "text-transform-icu", "floats", "custom-widget"] }
 blitz-html = { version = "=0.3.0-beta.8", default-features = false }
 blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "custom-widget"] }

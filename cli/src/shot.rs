@@ -11,7 +11,10 @@ impl NetProvider for Inside {
         let read = data_url::DataUrl::process(&url).ok().and_then(|d| d.decode_to_vec().ok());
         match read {
             Some((bytes, _)) => handler.bytes(url, Bytes::from(picture::plain(bytes))),
-            None => handler.error(url, "not loaded".into()),
+            None => {
+                if url.starts_with("http:") || url.starts_with("https:") { crate::guest::say(format!("Not loaded, it is on the web: {url}")); }
+                handler.error(url, "not loaded".into())
+            }
         }
     }
 }
@@ -49,6 +52,11 @@ pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String>
 
 /// The same, and what the finished page answers to a question of ours.
 pub fn look(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
+    let (html, png, asks) = (html.to_string(), png.map(str::to_string), asks.map(str::to_string));
+    crate::guest::watched(move || take(&html, width, png.as_deref(), asks.as_deref()))?
+}
+
+fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result<(String, String), String> {
     let (mut page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
     let answer = asks.map(|asks| page.ask(asks)).transpose()?.flatten().unwrap_or_default();
     if let Some(path) = png {

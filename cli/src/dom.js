@@ -11,6 +11,7 @@
   let now = 0, order = 0, due = [];
   const later = (act, wait, args) => { const id = ++order; due.push({ id, at: now + Math.max(0, Number(wait) || 0), act: () => act(...args) }); return id; };
   const cancel = (id) => { due = due.filter((one) => one.id !== id); };
+  G.$next = () => due.reduce((least, one) => Math.min(least, one.at), Infinity);
   G.$tick = () => {
     if (!due.length) return false;
     due.sort((a, b) => a.at - b.at || a.id - b.id);
@@ -248,7 +249,7 @@
   }
   flag(Control, ["required", "multiple", "autofocus"]); reflect(Control, ["name", "placeholder"]);
   class HTMLInputElement extends Control { get type() { return (this.getAttribute("type") || "text").toLowerCase(); } get value() { return this.getAttribute("value") ?? (/^(checkbox|radio)$/.test(this.type) ? "on" : ""); } get checked() { return this.hasAttribute("checked"); } get indeterminate() { return false; } }
-  class HTMLTextAreaElement extends Control { get type() { return "textarea"; } get value() { return this.textContent.replace(/^\n/, ""); } }
+  class HTMLTextAreaElement extends Control { get type() { return "textarea"; } get value() { return $.words(this.$page.at, this.$id) ?? this.textContent.replace(/^\n/, ""); } }
   class HTMLButtonElement extends Control { get type() { return this.getAttribute("type") || "submit"; } get value() { return this.getAttribute("value") || ""; } }
   class HTMLSelectElement extends Control {
     get type() { return this.multiple ? "select-multiple" : "select-one"; } get options() { return this.querySelectorAll("option"); }
@@ -266,7 +267,7 @@
   class HTMLCanvasElement extends HTMLElement {
     get width() { return Number(this.getAttribute("width") ?? 300); } set width(value) { this.setAttribute("width", value); } get height() { return Number(this.getAttribute("height") ?? 150); } set height(value) { this.setAttribute("height", value); }
     getContext(kind) { return kind === "2d" ? (this.$ink ||= new Ink(this)) : null; }
-    toDataURL() { return "data:,"; }
+    toDataURL() { return "data:," + $.canvas(this.$page.at, this.$id); }
   }
   // As much of a canvas as reading a colour takes, and reading the dots of a picture.
   class Ink {
@@ -286,8 +287,12 @@
     get contentWindow() { if (!this.isConnected) return null; const at = $.frame(this.$page.at, this.$id); let own = pages.get(at); if (!own) own = open(at, this.$page, this); return own.window; }
     get contentDocument() { const view = this.contentWindow; return view && view.document; }
   }
+  // Whether a page in a frame has scripts of its own. Chrome without a window draws next to no frames, so whoever waits
+  // for one there waits until its patience runs out, and that is when such a page is read.
+  let lively = false;
   const load = (frame) => {
-    const at = $.frame(frame.$page.at, frame.$id), page = open(at, frame.$page, frame);
+    const at = $.frame(frame.$page.at, frame.$id); if ($.guest(at, frame.title || "a close-up", now)) lively = true;
+    const page = open(at, frame.$page, frame);
     page.url = "about:srcdoc"; page.window.location.href = "about:srcdoc";
     page.document.readyState = "complete"; page.window.dispatchEvent(new Event("load")); frame.dispatchEvent(new Event("load"));
   };
@@ -304,7 +309,7 @@
   };
   const arrived = (node) => {
     if (node.nodeType !== 1 || !node.isConnected) return;
-    inOrder(node);
+    if (/^(style|link)$/.test(node.localName) || node.querySelector("style, link")) inOrder(node);
     for (const frame of [...(node.localName === "iframe" ? [node] : []), ...node.querySelectorAll("iframe")]) if (frame.$waiting || (frame.$waiting === undefined && frame.hasAttribute("srcdoc"))) { frame.$waiting = false; later(() => { if (frame.isConnected) load(frame); }, 0, []); }
   };
 
@@ -402,7 +407,7 @@
     NodeFilter: { SHOW_ALL: -1, SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
     CSS: { supports: (...given) => (given.length > 1 ? $.supports(given[0], String(given[1])) : true), escape: (value) => String(value).replace(/[^\w-]|^(?=\d)/g, (c) => "\\" + (c || "3")) },
     DOMMatrix: class { constructor(value) { const n = Array.isArray(value) ? value : (/matrix(3d)?\(([^)]*)\)/.exec(value || "") || ["", "", "1,0,0,1,0,0"])[2].split(",").map(Number), six = n.length === 16 ? [n[0], n[1], n[4], n[5], n[12], n[13]] : n; [this.a, this.b, this.c, this.d, this.e, this.f] = six; Object.assign(this, { m11: this.a, m12: this.b, m21: this.c, m22: this.d, m41: this.e, m42: this.f }); } get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; } },
-    setTimeout: (act, wait, ...args) => later(act, wait, args), clearTimeout: cancel, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: (act) => later(() => act(now), 16, []), cancelAnimationFrame: cancel, queueMicrotask: (act) => Promise.resolve().then(act),
+    setTimeout: (act, wait, ...args) => later(act, wait, args), clearTimeout: cancel, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: (act) => later(() => act(now), lively ? 1000 : 16, []), cancelAnimationFrame: cancel, queueMicrotask: (act) => Promise.resolve().then(act),
     Image: function (width, height) { const image = G.document.createElement("img"); if (width !== undefined) image.setAttribute("width", width); if (height !== undefined) image.setAttribute("height", height); return image; },
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} } };
   const fill = (page, view) => {
@@ -412,16 +417,19 @@
     view.window = view.self = view; view.parent = page.parent ? page.parent.window : view; view.top = pages.get(0) ? pages.get(0).window : view;
   };
   const open = (at, parent, element) => {
-    const page = { at, parent, element, nodes: new Map(), url: at ? "about:blank" : "file:///page.html", changed() {} };
+    const page = { at, parent, element, nodes: new Map(), url: !at ? "file:///page.html" : parent ? "about:blank" : "about:srcdoc", changed() {} };
     page.document = new Document(page); page.nodes.set(page.document.$id, page.document); pages.set(at, page);
-    page.window = at ? new EventTarget() : G;
-    if (!at) { const events = new EventTarget(); for (const name of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[name] = events[name].bind(events); }
+    page.window = parent ? new EventTarget() : G;
+    if (!parent) { const events = new EventTarget(); for (const name of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[name] = events[name].bind(events); }
     fill(page, page.window);
     return page;
   };
   G.console = { log: (...all) => $.say(all.map(String).join(" ")), warn: (...all) => $.say(all.map(String).join(" ")), error: (...all) => $.say(all.map(String).join(" ")), info() {}, debug() {} };
+  // In a compared page's own engine this is all there is: guest.js goes on from here.
+  if ($.run) return { $, G, SVG, HTML, open, wrap, bring, flatten, query, rects, around, reflect, flag, link, inOrder, sheetOf, computed, KINDS, shared, fill, kebab,
+    Event, EventTarget, Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, Range, Control, ClassList, DOMRect, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLButtonElement, HTMLIFrameElement, HTMLImageElement, HTMLCanvasElement, HTMLDetailsElement, HTMLMediaElement };
   open(0, null, null);
-  // The page's own scripts, in order. The two things compared are text in it, and theirs are never run.
+  // The page's own scripts, in order. The two things compared are text in it: theirs are run by guest.js.
   G.$scripts = () => G.document.querySelectorAll("script").filter((one) => /^(|text\/javascript|module|application\/javascript)$/.test(one.getAttribute("type") || "")).map((one) => one.textContent);
   G.$loaded = () => { for (const frame of G.document.querySelectorAll("iframe[srcdoc]")) arrived(frame); G.document.dispatchEvent(new Event("DOMContentLoaded")); G.dispatchEvent(new Event("load")); };
 })($);
