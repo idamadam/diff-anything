@@ -96,10 +96,16 @@ pub fn html_name(name: &str) -> QualName {
 }
 
 impl Pages {
-    pub fn new(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32) -> Self {
+    /// `meanwhile`: what else there is to do while others look for the fonts and what is on the web.
+    pub fn new<R>(html: &str, net: Arc<dyn NetProvider>, width: u32, height: u32, meanwhile: impl FnOnce() -> R) -> (Self, R) {
         fit::allow();
         let look = crate::times::span("fonts, and what is on the web");
-        let fonts = std::thread::scope(|s| { s.spawn(|| crate::web::prepare(html)); crate::fonts::context(html) });
+        let (fonts, done) = std::thread::scope(|s| {
+            s.spawn(|| crate::web::prepare(html));
+            let fonts = s.spawn(|| crate::fonts::context(html));
+            let done = meanwhile();
+            (fonts.join().expect("the fonts"), done)
+        });
         drop(look);
         let _span = crate::times::span("read the html");
         let main = HtmlDocument::from_html(
@@ -114,7 +120,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { fonts, main, frames: vec![], dirty: true, over: None, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes"), marks: Default::default(), shown: vec![], read: Default::default() }
+        (Self { fonts, main, frames: vec![], dirty: true, over: None, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes"), marks: Default::default(), shown: vec![], read: Default::default() }, done)
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -548,6 +554,25 @@ todo.push((id, vec![("style", own, style)], mark));
         let out = self.with(page, |doc| { let mut out = String::new(); if let Some(node) = doc.get_node(id) { write(doc, node, false, &own, &mut out); } out }).unwrap_or_default();
         self.undressed = undressed;
         out
+    }
+
+    /// Where everything on the page is, in eighths, to tell whether a window of another size moves anything. The body itself
+    /// is always as wide as the window. So is the line of words under the picture, and that is seen in nothing but where
+    /// its words are: they start at the left, and one that breaks elsewhere is taller.
+    pub fn places(&mut self) -> Vec<[i64; 4]> {
+        self.settle();
+        let all = self.with(0, |doc| find(doc, None, "body *", usize::MAX).into_iter().map(|id| {
+            let line = doc.get_node(id).is_some_and(|n| n.element_data().is_some_and(|e| &*e.name.local == "p") && !n.children.iter().any(|c| doc.get_node(*c).is_some_and(|c| c.is_element())));
+            (id, line)
+        }).collect::<Vec<_>>()).unwrap_or_default();
+        all.into_iter().map(|(id, line)| {
+            let boxes = self.boxes(0, id);
+            let seen: Vec<_> = boxes.chunks_exact(4).filter(|b| b[2] != 0.0 || b[3] != 0.0).collect();
+            let all = if seen.is_empty() { boxes.chunks_exact(4).take(1).collect() } else { seen };
+            let side = |at: usize, wide: bool, most: bool| all.iter().map(|b| b[at] + if wide { b[at + 2] } else { 0.0 }).reduce(if most { f64::max } else { f64::min }).unwrap_or(0.0);
+            let (left, top, right, bottom) = (side(0, false, false), side(1, false, false), side(0, true, true), side(1, true, true));
+            [left, top, if line { 0.0 } else { right - left }, bottom - top].map(|n| (n * 8.0).round() as i64)
+        }).collect()
     }
 
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {

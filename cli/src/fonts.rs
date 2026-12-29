@@ -74,6 +74,7 @@ pub fn begin() {
     BEGUN.call_once(|| {
     let start = |act: fn()| { let _ = std::thread::Builder::new().spawn(act); };
     start(|| { LazyLock::force(&BASE); });
+    start(|| { LazyLock::force(&OURS); });
     #[cfg(target_os = "linux")]
     start(|| { LazyLock::force(&ENGLISH); });
     #[cfg(target_os = "linux")]

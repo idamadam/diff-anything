@@ -36,7 +36,8 @@ pub fn save(path: &str, (width, height, pixels): (u32, u32, Vec<u8>)) -> Result<
 
 /// The page once its script is done, and what it found.
 fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u32, u32)), String> {
-    let page = script::Page::open(dom::Pages::new(html, std::sync::Arc::new(Inside), width, height))?;
+    let (pages, engine) = dom::Pages::new(html, std::sync::Arc::new(Inside), width, height, script::Engine::new);
+    let page = script::Page::open(pages, engine?)?;
     fonts::missing()?;
     let read = |name: &str| page.ask(&format!("document.documentElement.getAttribute('data-diff-anything{name}')"));
     let result = page.ask("(document.getElementById('diff-anything-result') || {}).textContent || null")?.unwrap_or_default();
@@ -54,11 +55,6 @@ fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u
     let size = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or("The page did not say how big it is.")?;
     Ok((page, result, size))
 }
-
-/// Where everything on the page is, to tell whether a window of another size moves anything. The body itself is always as
-/// wide as the window. So is the line of words under the picture, and that is seen in nothing but where its words are:
-/// they start at the left, and one that breaks elsewhere is taller.
-const PLACES: &str = "[...document.querySelectorAll('body *')].map((node) => { const box = node.getBoundingClientRect(), line = node.localName === 'p' && !node.children.length; return [box.left, box.top, line ? 0 : box.width, box.height].map((n) => Math.round(n * 8)).join(); }).join(';')";
 
 /// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
 pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> { look(html, width, png, None).map(|found| found.0) }
@@ -81,11 +77,9 @@ fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result
     if let Some(path) = png {
         let places = crate::times::span("places");
         // The picture is taken in a window as big as the page. Where that changes the layout, the page is drawn again in it.
-        let before = page.ask(PLACES)?;
+        let before = page.pages.borrow_mut().places();
         page.pages.borrow_mut().resize(w, h);
-        let after = page.ask(PLACES)?;
-        #[cfg(feature = "times")]
-        if after != before { let (a, b) = (before.clone().unwrap_or_default(), after.clone().unwrap_or_default()); let all: Vec<_> = a.split(';').zip(b.split(';')).enumerate().filter(|(_, (a, b))| a != b).collect(); eprintln!("moved: {} of {}, {:?}, window {width} -> {w}x{h}", all.len(), a.split(';').count(), &all[..all.len().min(5)]); }
+        let after = page.pages.borrow_mut().places();
         if after != before { page = std::mem::ManuallyDrop::new(read(html, w, h)?.0); }
         drop(places);
         let picture = page.pages.borrow_mut().picture(w, h);

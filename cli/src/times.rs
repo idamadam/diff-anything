@@ -1,6 +1,7 @@
 //! Where the time goes, for whoever makes this faster: cargo build --profile fast --features times. Then every run says
-//! on stderr how long each part took, how often script asked for what, and which lines of script it was in. Without the
-//! feature nothing of this is in the program.
+//! on stderr how long each part took and how often script asked for what. With DIFF_ANYTHING_LINES=1 it also says which
+//! lines of script it was in and which asked for a layout, which takes time of its own. Without the feature nothing of
+//! this is in the program.
 #![cfg_attr(not(feature = "times"), allow(dead_code))]
 
 #[cfg(not(feature = "times"))]
@@ -64,6 +65,7 @@ mod own {
 
     /// Looks every millisecond or so at which lines of script are running. Taken when the engine asks whether to go on.
     pub fn watch(runtime: &rquickjs::Runtime, context: &rquickjs::Context) {
+        if std::env::var_os("DIFF_ANYTHING_LINES").is_none() { return }
         let raw = context.as_raw().as_ptr() as usize;
         let last = std::cell::Cell::new(Instant::now());
         let busy = std::cell::Cell::new(false);

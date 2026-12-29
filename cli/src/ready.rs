@@ -18,19 +18,45 @@ fn print(text: &str) -> u64 { text.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ 
 /// A script of a page, if it is one that this program comes with.
 pub fn of(script: &str) -> Option<&'static [u8]> { if script.len() < 1000 { return None } let own = print(script); PAGE.iter().find(|(print, _)| *print == own).map(|(_, code)| *code) }
 
-/// Runs one, and gives what its last line comes to.
-pub fn run<'js, V: FromJs<'js>>(c: &Ctx<'js>, code: &'static [u8]) -> Result<V> {
-    // SAFETY: the code was written by this very version of the engine, and is copied as it is read. Running it takes what was read.
-    let out = unsafe {
-        let own = c.as_raw().as_ptr();
-        let read = qjs::JS_ReadObject(own, code.as_ptr(), code.len() as _, qjs::JS_READ_OBJ_BYTECODE as _);
-        if qjs::JS_IsException(read) { return Err(Error::Exception) }
-        let out = qjs::JS_EvalFunction(own, read);
-        if qjs::JS_IsException(out) { return Err(Error::Exception) }
-        Value::from_raw(c.clone(), out)
-    };
-    V::from_js(c, out)
+/// Those that an engine has read, and not run yet.
+#[derive(Default)]
+pub struct Read(Vec<(*const u8, qjs::JSValue)>);
+
+impl Read {
+    /// Reads all that it takes to run a compare page, before there is a page.
+    pub fn ahead(c: &Ctx) -> Result<Self> {
+        let mut own = Self::default();
+        for code in [SORT, RANK, DOM].into_iter().chain(PAGE.iter().map(|(_, code)| *code)) { own.0.push((code.as_ptr(), read(c, code)?)); }
+        Ok(own)
+    }
+
+    pub fn run<'js>(&mut self, c: &Ctx<'js>, code: &'static [u8]) -> Result<()> {
+        match self.0.iter().position(|(own, _)| *own == code.as_ptr()) { Some(at) => go(c, self.0.swap_remove(at).1).map(|_| ()), None => run(c, code) }
+    }
+
+    /// Gives back what was not run after all.
+    pub fn clear(&mut self, c: &Ctx) {
+        // SAFETY: each was read by this engine, and nothing else has it.
+        for (_, own) in self.0.drain(..) { unsafe { qjs::JS_FreeValue(c.as_raw().as_ptr(), own) } }
+    }
 }
+
+fn read(c: &Ctx, code: &'static [u8]) -> Result<qjs::JSValue> {
+    // SAFETY: the code was written by this very version of the engine, and is copied as it is read.
+    let read = unsafe { qjs::JS_ReadObject(c.as_raw().as_ptr(), code.as_ptr(), code.len() as _, qjs::JS_READ_OBJ_BYTECODE as _) };
+    if unsafe { qjs::JS_IsException(read) } { Err(Error::Exception) } else { Ok(read) }
+}
+
+fn go<'js>(c: &Ctx<'js>, read: qjs::JSValue) -> Result<Value<'js>> {
+    // SAFETY: it was read by this engine. Running it takes it, and what comes back is ours.
+    unsafe {
+        let out = qjs::JS_EvalFunction(c.as_raw().as_ptr(), read);
+        if qjs::JS_IsException(out) { Err(Error::Exception) } else { Ok(Value::from_raw(c.clone(), out)) }
+    }
+}
+
+/// Runs one, and gives what its last line comes to.
+pub fn run<'js, V: FromJs<'js>>(c: &Ctx<'js>, code: &'static [u8]) -> Result<V> { V::from_js(c, go(c, read(c, code)?)?) }
 
 #[cfg(test)]
 mod tests {

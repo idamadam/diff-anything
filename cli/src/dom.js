@@ -12,14 +12,19 @@
   // ---- what is known already: see marks.rs. Of the pages in frames only, as the page itself is changed all the time ----
   const marks = $.run ? null : $.marks, NONE = Symbol();
   // What was asked of a node since its page was last another one.
+  const fresh = (now) => ({ now, up: NONE, kids: null, inner: null, text: null, attributes: null, found: null, box: null, boxes: null, metrics: null, styles: null, reads: null, kept: null });
   const known = (node) => {
     const at = node.$page.mark; if (!at) return null;
-    const now = marks[at]; let own = node.$known;
-    if (own === undefined || own.now !== now) own = node.$known = { now, up: NONE, kids: null, inner: null, text: null, attributes: null, found: null, box: null, boxes: null, metrics: null, styles: null, reads: null, kept: null };
-    return own;
+    const now = marks[at], own = node.$known;
+    return own !== undefined && own.now === now ? own : (node.$known = fresh(now));
   };
   // The same for what goes by the layout.
-  const laid = (node, whole = false) => { if (!node.$page.mark) return null; if (marks[0]) $.settle(node.$page.at, node.$id, whole); return known(node); };
+  const laid = (node, whole = false) => {
+    const page = node.$page, at = page.mark; if (!at) return null;
+    if (marks[0]) $.settle(page.at, node.$id, whole);
+    const now = marks[at], own = node.$known;
+    return own !== undefined && own.now === now ? own : (node.$known = fresh(now));
+  };
 
   // Works something out about a node once, for as long as its page is as it is.
   if (marks) G.G$kept = (node, name, find) => { const own = laid(node); if (!own) return find(node); const all = (own.kept ||= new Map()); let value = all.get(name); if (value === undefined) all.set(name, value = find(node)); return value; };
@@ -423,7 +428,7 @@
     getClientRects() { return this.$parts.flatMap(({ node, element, from, to }) => (element ? element.getClientRects() : rects($.textBoxes(this.$page.at, node.$id, bytes(node.data, from), bytes(node.data, to))))); }
     getBoundingClientRect() { return around(this.getClientRects()); }
   }
-  const bytes = (words, at) => { let out = 0; for (const c of words.slice(0, at)) { const code = c.codePointAt(0); out += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4; } return out; };
+  const bytes = (words, at) => { if (!/[^\x00-\x7f]/.test(words)) return Math.min(at, words.length); let out = 0; for (const c of words.slice(0, at)) { const code = c.codePointAt(0); out += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4; } return out; };
   // One property of an element, or of what stands before or after it.
   const look = (element, name, which) => {
     const own = laid(element); if (!own) return $.style(element.$page.at, element.$id, name, which);

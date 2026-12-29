@@ -221,15 +221,27 @@ fn failed(c: &Ctx, what: &str, e: rquickjs::CaughtError) -> String {
     format!("{what}: {e}")
 }
 
-impl Page {
-    /// Opens a page and runs its scripts until nothing is left to do.
-    pub fn open(pages: Pages) -> Result<Self, String> {
-        let pages = Rc::new(RefCell::new(pages));
+/// A script engine that has no page yet. It is made while the fonts are looked for.
+pub struct Engine { context: Context, runtime: Runtime, read: crate::ready::Read }
+
+impl Engine {
+    pub fn new() -> Result<Self, String> {
+        let _span = crate::times::span("script: engine");
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
         runtime.set_max_stack_size(64 << 20);
         // A fresh heap is collected over and over while a page is read. There is room.
         runtime.set_gc_threshold(256 << 20);
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
+        let read = context.with(|c| crate::ready::Read::ahead(&c)).map_err(|e| e.to_string())?;
+        Ok(Self { context, runtime, read })
+    }
+}
+
+impl Page {
+    /// Opens a page and runs its scripts until nothing is left to do.
+    pub fn open(pages: Pages, engine: Engine) -> Result<Self, String> {
+        let pages = Rc::new(RefCell::new(pages));
+        let Engine { context, runtime, mut read } = engine;
         let own = Self { pages, guests: Rc::default(), context, runtime, fault: Rc::default() };
         #[cfg(feature = "times")]
         crate::times::watch(&own.runtime, &own.context);
@@ -249,14 +261,15 @@ impl Page {
             })).map_err(|e| e.to_string())?;
             c.globals().set("$", offered).map_err(|e| e.to_string())?;
             crate::reader::offer(&c).map_err(|e| e.to_string())?;
-            crate::ready::run::<()>(&c, crate::ready::SORT).catch(&c).map_err(|e| failed(&c, "sort", e))?;
-            crate::ready::run::<()>(&c, crate::ready::RANK).catch(&c).map_err(|e| failed(&c, "rank", e))?;
-            crate::ready::run::<()>(&c, crate::ready::DOM).catch(&c).map_err(|e| failed(&c, "dom", e))?;
+            read.run(&c, crate::ready::SORT).catch(&c).map_err(|e| failed(&c, "sort", e))?;
+            read.run(&c, crate::ready::RANK).catch(&c).map_err(|e| failed(&c, "rank", e))?;
+            read.run(&c, crate::ready::DOM).catch(&c).map_err(|e| failed(&c, "dom", e))?;
             let scripts: Vec<String> = c.eval("$scripts()").catch(&c).map_err(|e| failed(&c, "scripts", e))?;
             for script in scripts {
-                let ran = match crate::ready::of(&script) { Some(code) => crate::ready::run::<()>(&c, code), None => c.globals().get::<_, Function>("$quick").and_then(|quick| quick.call::<_, String>((script,))).and_then(|quick| c.eval::<(), _>(quick)) };
+                let ran = match crate::ready::of(&script) { Some(code) => read.run(&c, code), None => c.globals().get::<_, Function>("$quick").and_then(|quick| quick.call::<_, String>((script,))).and_then(|quick| c.eval::<(), _>(quick)) };
                 if let Err(e) = ran.catch(&c) { let e = failed(&c, "script", e); if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{e}"); } own.fault.borrow_mut().get_or_insert(e); }
             }
+            read.clear(&c);
             c.eval::<(), _>("$loaded()").catch(&c).map_err(|e| failed(&c, "load", e))
         })?;
         drop(ready);
