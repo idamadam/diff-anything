@@ -531,6 +531,10 @@ impl ContentWidthsMeasurer {
             } else {
                 self.measure_text_run::<B, true>(&layout_data.styles, slice, run_spacing);
             }
+            // diff-anything: Chromium takes each stretch of text for whole 64ths wide, rounded up.
+            if layout_data.quantize && self.line_has_content {
+                self.running_max_width = (self.running_max_width * 64.0 - 0.02).ceil() / 64.0;
+            }
         }
 
         // The end of a layout is considered to be a forced line break as per CSS Text 4 § 5, so

@@ -390,6 +390,12 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_block_child_style(&self, child_node_id: NodeId) -> Self::BlockItemStyle<'_>;
 
+    /// diff-anything: for a list item whose mark stands outside it, how far the mark's baseline is from the top of its
+    /// line, and how tall that line is.
+    fn mark_of(&self, _node_id: NodeId) -> Option<(f32, f32)> {
+        None
+    }
+
     /// Compute the specified node's size or full layout given the specified constraints
     #[cfg(feature = "block_layout")]
     fn compute_block_child_layout(

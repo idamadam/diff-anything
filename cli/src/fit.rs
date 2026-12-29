@@ -332,11 +332,6 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
     out
 }
 
-/// Whether there are only plain boxes in an element, and no words or pictures or fields.
-fn hollow(doc: &BaseDocument, node: &Node) -> bool {
-    node.children.iter().all(|c| doc.get_node(*c).is_none_or(|n| if n.is_element() { (tag(n) == "hr" || (!n.children.is_empty() && look(doc, *c, "display") == "block" && hollow(doc, n))) && n.before().is_none() && n.after().is_none() } else { crate::dom::empty(doc, *c) }))
-}
-
 /// The mark of a list item stands on a line, also where there is nothing else on it.
 fn marked(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
@@ -344,13 +339,8 @@ fn marked(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     if node.before().is_some() || node.after().is_some() { return }
     let l = node.unrounded_layout();
     let none = l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom < 0.01;
-    // Something with no line in it, such as a rule, leaves the mark its line too.
-    if !none && !hollow(doc, node) { return }
-    if node.children.iter().all(|c| crate::dom::empty(doc, *c)) { return add(out, id, Fix { before: "content:\"\u{200b}\";".into(), ..Default::default() }) }
-    let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().unwrap_or((px(doc, id, "font-size") * 1.15 * SCALE).round() / SCALE);
-    let mut fix = Fix { own: format!("min-height:{}px;", line + if look(doc, id, "box-sizing") == "border-box" { (l.padding.top + l.padding.bottom + l.border.top + l.border.bottom) as f64 } else { 0.0 }), ..Default::default() };
-    keep(doc, id, &mut fix, &["min-height"]);
-    add(out, id, fix);
+    // Where it holds something with no line in it, such as a rule, the layout gives the mark its line.
+    if none && node.children.iter().all(|c| crate::dom::empty(doc, *c)) { add(out, id, Fix { before: "content:\"\u{200b}\";".into(), ..Default::default() }) }
 }
 
 /// What is shown as a table and has no rows or cells in it, but words or boxes: they are in one cell that nobody wrote.
@@ -775,11 +765,11 @@ struct Table {
 
 /// A length in the 64ths of a dot that a browser counts in, so that words that just fit still do.
 fn up(css: f64) -> f64 {
-    ((css * 64.0) - 0.01).ceil() / 64.0
+    ((css * 128.0) - 0.01).ceil() / 128.0
 }
 
 fn down(css: f64) -> f64 {
-    ((css * 64.0) + 0.001).floor() / 64.0
+    ((css * 128.0) + 0.001).floor() / 128.0
 }
 
 /// How wide the engine makes something that may be as narrow, or as wide, as it likes.

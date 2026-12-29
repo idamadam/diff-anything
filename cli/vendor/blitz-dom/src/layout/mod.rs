@@ -829,6 +829,11 @@ impl taffy::LayoutBlockContainer for LayoutPassState<'_> {
         self.child_layout_style(self.node_from_id(child_node_id))
     }
 
+    // diff-anything
+    fn mark_of(&self, node_id: NodeId) -> Option<(f32, f32)> {
+        self.node_from_id(node_id).element_data()?.mark_stands
+    }
+
     #[inline(always)]
     fn compute_block_child_layout(
         &mut self,

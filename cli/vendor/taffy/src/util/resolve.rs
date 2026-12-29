@@ -6,6 +6,15 @@ use crate::style::CalcHandle;
 use crate::style::{Dimension, LengthPercentage, LengthPercentageAuto};
 use crate::style_helpers::TaffyZero;
 
+/// diff-anything: a browser keeps lengths in whole 64ths of a device pixel, of which there are two in a CSS pixel here,
+/// and drops what is left over. A trace is added for lengths that are whole but for how the number is kept.
+#[inline(always)]
+pub(crate) fn whole(length: f32) -> f32 {
+    let parts = length * 128.0;
+    let near = (parts + 0.5) as i32 as f32;
+    if (parts - near).abs() < 0.01 { near / 128.0 } else { parts as i32 as f32 / 128.0 }
+}
+
 /// Trait to encapsulate behaviour where we need to resolve from a
 /// potentially context-dependent size or dimension into
 /// a context-independent size or dimension.
@@ -31,10 +40,10 @@ impl MaybeResolve<Option<f32>, Option<f32>> for LengthPercentage {
     /// Can return `None`
     fn maybe_resolve(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> Option<f32> {
         match self.0.tag() {
-            CompactLength::LENGTH_TAG => Some(self.0.value()),
-            CompactLength::PERCENT_TAG => context.map(|dim| dim * self.0.value()),
+            CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
+            CompactLength::PERCENT_TAG => context.map(|dim| whole(dim * self.0.value())),
             #[cfg(feature = "calc")]
-            _ if self.0.is_plain_calc() => context.map(|dim| calc(self.0.calc_value(), dim)),
+            _ if self.0.is_plain_calc() => context.map(|dim| whole(calc(self.0.calc_value(), dim))),
             _ => unreachable!(),
         }
     }
@@ -56,10 +65,10 @@ impl MaybeResolve<Option<f32>, Option<f32>> for LengthPercentageAuto {
     fn maybe_resolve(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> Option<f32> {
         match self.0.tag() {
             CompactLength::AUTO_TAG => None,
-            CompactLength::LENGTH_TAG => Some(self.0.value()),
-            CompactLength::PERCENT_TAG => context.map(|dim| dim * self.0.value()),
+            CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
+            CompactLength::PERCENT_TAG => context.map(|dim| whole(dim * self.0.value())),
             #[cfg(feature = "calc")]
-            _ if self.0.is_plain_calc() => context.map(|dim| calc(self.0.calc_value(), dim)),
+            _ if self.0.is_plain_calc() => context.map(|dim| whole(calc(self.0.calc_value(), dim))),
             _ => unreachable!(),
         }
     }
@@ -74,10 +83,10 @@ impl MaybeResolve<Option<f32>, Option<f32>> for Dimension {
             CompactLength::AUTO_TAG => None,
             // The content keyword is only valid for flex-basis. In any other context it behaves as auto.
             CompactLength::CONTENT_TAG => None,
-            CompactLength::LENGTH_TAG => Some(self.0.value()),
-            CompactLength::PERCENT_TAG => context.map(|dim| dim * self.0.value()),
+            CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
+            CompactLength::PERCENT_TAG => context.map(|dim| whole(dim * self.0.value())),
             #[cfg(feature = "calc")]
-            _ if self.0.is_plain_calc() => context.map(|dim| calc(self.0.calc_value(), dim)),
+            _ if self.0.is_plain_calc() => context.map(|dim| whole(calc(self.0.calc_value(), dim))),
             // Intrinsic sizing keywords cannot be resolved to a definite size out of context.
             // Layout algorithms that support them must handle them explicitly.
             _ if self.0.is_sizing_keyword() => None,

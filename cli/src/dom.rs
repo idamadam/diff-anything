@@ -747,7 +747,10 @@ todo.push((id, vec![("style", own, style)], mark));
             let (wide, tall) = (inside(at.width, border.left, border.right, node.client_width() as f64), inside(at.height, border.top, border.bottom, node.client_height() as f64));
             // What spills out: the engine counts boxes, and a browser the letters as well.
             let (over_x, over_y) = (node.scroll_width() as f64 - node.client_width() as f64, node.scroll_height() as f64 - node.client_height() as f64);
-            let mut spill = [if over_x >= 1.0 { wide + over_x.round() } else { wide }, if over_y >= 1.0 { tall + over_y.round() } else { tall }];
+            // Added up in full and rounded once, except where the engine starts from another side.
+            let full = node.unrounded_layout();
+            let once = |own: f64, over: f64, exact: f64, seen: f64, a: f32, b: f32| if over < 1.0 { seen } else if (over - exact).abs() < 1.1 { whole(own - a as f64 - b as f64 + exact) } else { seen + over.round() };
+            let mut spill = [once(at.width, over_x, full.scroll_width() as f64, wide, border.left, border.right), once(at.height, over_y, full.scroll_height() as f64, tall, border.top, border.bottom)];
             if inline.is_none() && let Some(own) = rect_of(doc, id) {
                 let low = lowest(doc, id, true) - own.y - border.top as f64;
                 spill[1] = spill[1].max(whole(low));
@@ -974,8 +977,9 @@ fn nearby(value: &str) -> String {
 /// A length that came out of the layout, in the 64ths of a dot that a browser counts in.
 fn in_parts(length: &str) -> String {
     const PART: f64 = 64.0 * DENSITY as f64;
-    let Some(own) = length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| (v * PART).fract().abs() > 0.01) else { return length.into() };
-    let own = (own * PART).floor() / PART;
+    let Some(own) = length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.fract() != 0.0) else { return length.into() };
+    let near = (own * PART).round();
+    let own = if (own * PART - near).abs() < 0.01 { near } else { (own * PART).floor() } / PART;
     let places = 5usize.saturating_sub((own.abs().max(1.0)).log10() as usize);
     let text = format!("{own:.places$}");
     format!("{}px", text.trim_end_matches('0').trim_end_matches('.'))

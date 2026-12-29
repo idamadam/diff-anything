@@ -1378,7 +1378,16 @@ impl LayoutPassState<'_> {
         // println!("\n");
 
         let line_baseline =
-            |line: parley::Line<'_, _>| (line.metrics().baseline / scale) + line_box_top;
+            |line: parley::Line<'_, _>| {
+                // diff-anything: on Linux, Chrome moves a dot of some typefaces from above the line to below it, where
+                // rounding has made them too short there. What is set beside the words goes by that.
+                let short = cfg!(target_os = "linux")
+                    && line.runs().next().is_some_and(|run| {
+                        let below = run.font_metrics().descent;
+                        below.round() < below - 0.001
+                    });
+                (line.metrics().baseline - if short { 1.0 } else { 0.0 }) / scale + line_box_top
+            };
         let exports_baseline = has_inline_content && !suppresses_baseline;
         let first_baseline = exports_baseline
             .then(|| inline_layout.layout.lines().next().map(line_baseline))

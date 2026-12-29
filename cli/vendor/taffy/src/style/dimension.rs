@@ -237,12 +237,13 @@ impl LengthPercentageAuto {
     ///   - None for Auto variants
     #[inline(always)]
     pub fn resolve_to_option(self, context: f32, calc_resolver: impl Fn(CalcHandle, f32) -> f32) -> Option<f32> {
+        use crate::util::resolve::whole; // diff-anything
         match self.0.tag() {
-            CompactLength::LENGTH_TAG => Some(self.0.value()),
-            CompactLength::PERCENT_TAG => Some(context * self.0.value()),
+            CompactLength::LENGTH_TAG => Some(whole(self.0.value())),
+            CompactLength::PERCENT_TAG => Some(whole(context * self.0.value())),
             CompactLength::AUTO_TAG => None,
             #[cfg(feature = "calc")]
-            _ if self.0.is_plain_calc() => Some(calc_resolver(self.0.calc_value(), context)),
+            _ if self.0.is_plain_calc() => Some(whole(calc_resolver(self.0.calc_value(), context))),
             _ => unreachable!("LengthPercentageAuto values cannot be constructed with other tags"),
         }
     }

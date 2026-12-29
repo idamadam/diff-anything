@@ -83,6 +83,12 @@ pub enum LineHeight {
     Absolute(f32),
 }
 
+/// diff-anything: a length in whole 64ths, with room for how a number is kept.
+fn whole(length: f32) -> f32 {
+    let parts = length * 64.0;
+    if (parts - parts.round()).abs() < 0.01 { parts.round() / 64.0 } else { parts.floor() / 64.0 }
+}
+
 impl Default for LineHeight {
     fn default() -> Self {
         Self::NORMAL
@@ -117,7 +123,12 @@ impl LineHeight {
     /// `line-height: normal`, so that such lines are a whole number of pixels tall.
     pub(crate) fn resolve(self, font_size: f32, metrics: &FontMetrics, quantize: bool) -> f32 {
         match self {
+            // diff-anything: Chromium counts lines in whole 64ths and drops the rest, from a font size rounded to 64ths.
+            Self::Absolute(value) if quantize => whole(value),
             Self::Absolute(value) => value,
+            Self::FontSizeRelative(value) if quantize => {
+                whole((font_size * 64.0).round() / 64.0 * value)
+            }
             Self::FontSizeRelative(value) => value * font_size,
             Self::MetricsRelative(value) if quantize => {
                 (metrics.ascent.round() + metrics.descent.round() + metrics.leading.round()) * value

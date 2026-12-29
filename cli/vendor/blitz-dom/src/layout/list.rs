@@ -27,9 +27,11 @@ pub(super) fn collect_list_item_children(
         children.reverse();
     }
     for child in children.into_iter() {
-        if let Some(layout) = node_list_item_child(doc, child, *index) {
+        if let Some((layout, stands)) = node_list_item_child(doc, child, *index) {
             let node = &mut doc.nodes[child];
-            node.element_data_mut().unwrap().list_item_data = Some(Box::new(layout));
+            let element_data = node.element_data_mut().unwrap();
+            element_data.list_item_data = Some(Box::new(layout));
+            element_data.mark_stands = stands;
             *index += 1;
             collect_list_item_children(doc, index, reversed, child);
         } else {
@@ -37,6 +39,7 @@ pub(super) fn collect_list_item_children(
             let node = &mut doc.nodes[child];
             if let Some(element_data) = node.element_data_mut() {
                 element_data.list_item_data = None;
+                element_data.mark_stands = None;
             }
         }
     }
@@ -47,7 +50,7 @@ fn node_list_item_child(
     doc: &mut BaseDocument,
     child_id: NodeId,
     index: usize,
-) -> Option<ListItemLayout> {
+) -> Option<(ListItemLayout, Option<(f32, f32)>)> {
     let node = &doc.nodes[child_id];
 
     // We only care about elements with display: list-item (li's have this automatically)
@@ -77,6 +80,7 @@ fn node_list_item_child(
     let list_style_position = styles.clone_list_style_position();
     let marker = marker_for_style(list_style_type, index)?;
 
+    let mut stands = None;
     let position = match list_style_position {
         ListStylePosition::Inside => ListItemLayoutPosition::Inside,
         ListStylePosition::Outside => {
@@ -86,6 +90,7 @@ fn node_list_item_child(
             // "1. " away and an outside marker ends flush against the item text.
             parley_style.white_space_collapse = parley::WhiteSpaceCollapse::Preserve;
 
+            let words = parley_style.clone();
             if let Some(font_family) = font_for_bullet_style(list_style_type) {
                 parley_style.font_family = font_family;
             }
@@ -115,15 +120,45 @@ fn node_list_item_child(
             let width = layout.calculate_content_widths().max;
             layout.break_all_lines(Some(width));
 
+            // diff-anything: the line that a mark stands on is one of the item's own typeface.
+            let runs = doc
+                .layout_ctx
+                .style_run_builder(&mut font_ctx, doc.viewport.scale(), true);
+            let mut builder = InlineBuilder::new(
+                runs,
+                &mut doc.inline_scratch,
+                words,
+                CaseTransform::NONE,
+                String::new(),
+            );
+            builder.push_generated_text(marker_id, "x");
+            let mut line: parley::Layout<_> = parley::Layout::new();
+            builder.build_into(&mut line);
+            line.break_all_lines(None);
+            let scale = doc.viewport.scale();
+            stands = line.lines().next().map(|line| {
+                let own = line.metrics();
+                let short = cfg!(target_os = "linux")
+                    && line.runs().next().is_some_and(|run| {
+                        let below = run.font_metrics().descent;
+                        below.round() < below - 0.001
+                    });
+                (
+                    (own.baseline - own.block_min_coord - if short { 1.0 } else { 0.0 }) / scale,
+                    own.line_height / scale,
+                )
+            });
+
             ListItemLayoutPosition::Outside(Box::new(layout))
         }
     };
 
-    Some(ListItemLayout {
+    let layout = ListItemLayout {
         marker,
         position,
         content_box_subpixel_offset: taffy::Point::ZERO,
-    })
+    };
+    Some((layout, stands))
 }
 
 // Determine the marker to render for a given list style type

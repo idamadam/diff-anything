@@ -3711,7 +3711,8 @@ impl BoundingRect {
 /// Layout values are accumulated in `f32`, so e.g. seven `55/7`-wide flex items would
 /// otherwise end at `55.0000005` and appear to overflow their 55px container.
 fn snap_to_layout_unit(value: f64) -> f64 {
-    (value * 64.0).round() / 64.0
+    // diff-anything: the grid is one of device pixels, of which there are two to a CSS pixel here.
+    (value * 128.0).round() / 128.0
 }
 
 impl Drop for BaseDocument {

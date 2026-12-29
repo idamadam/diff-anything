@@ -91,6 +91,8 @@ pub struct ElementData {
     /// Data associated with display: list-item. Note that this display mode
     /// does not exclude inline_layout_data
     pub list_item_data: Option<Box<ListItemLayout>>,
+    /// diff-anything: how far the baseline of a mark outside the item is from the top of its line, and how tall that is.
+    pub mark_stands: Option<(f32, f32)>,
 
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
@@ -329,6 +331,7 @@ impl Clone for ElementData {
             mask_images: self.mask_images.clone(),
             inline_layout_data: self.inline_layout_data.clone(),
             list_item_data: self.list_item_data.clone(),
+            mark_stands: self.mark_stands,
             template_contents: self.template_contents,
 
             // Runtime state: reset to defaults.
@@ -443,6 +446,7 @@ impl ElementData {
             presentational_hints: OnceLock::new(),
             inline_layout_data: None,
             list_item_data: None,
+            mark_stands: None,
             special_data: SpecialElementData::None,
             template_contents: None,
             background_images: ThinVec::new(),

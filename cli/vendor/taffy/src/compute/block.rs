@@ -685,6 +685,7 @@ fn compute_inner(
         mut first_baseline,
     ) = perform_final_layout_on_in_flow_children(
         tree,
+        tree.mark_of(node_id),
         run_mode,
         &mut items,
         container_outer_width,
@@ -1231,6 +1232,7 @@ fn block_item_known_dimensions(
 #[allow(clippy::too_many_arguments)]
 fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     tree: &mut Tree,
+    mark: Option<(f32, f32)>,
     run_mode: RunMode,
     items: &mut [BlockItem],
     container_outer_width: f32,
@@ -1295,6 +1297,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     let mut active_collapsible_margin_set = CollapsibleMarginSet::ZERO;
     let mut is_collapsing_with_first_margin_set = true;
     let mut first_baseline: Option<f32> = None;
+    let mut mark_stands = false;
     // Whether the active margin set contains the margins of a self-collapsing element with
     // clearance. Such margins collapse with the margins of following siblings but the resulting
     // margin does not collapse with the bottom margin of the parent block.
@@ -1874,10 +1877,16 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
 
             // A block container's first baseline is the first baseline of its first in-flow child
             // that has one. The child's relative offset does not affect it.
-            if first_baseline.is_none() {
+            if first_baseline.is_none() || (mark.is_some() && !mark_stands) {
+                // diff-anything: a mark that is taller than the first line pushes the line down.
+                if let (Some((up, _)), Some(own), false) = (mark, item_layout.baselines.first, mark_stands) {
+                    location.y += f32_max(up - own, 0.0);
+                    mark_stands = true;
+                }
                 let child_baseline =
                     child_first_baseline(item_layout.baselines.first, item_layout.size.height, item.overflow.y);
-                first_baseline = child_baseline.map(|baseline| location.y - inset_offset.y + baseline);
+                first_baseline =
+                    first_baseline.or(child_baseline.map(|baseline| location.y - inset_offset.y + baseline));
             }
 
             // Used auto margins include float-avoidance offsets, unlike the alignment margins above.
@@ -1999,6 +2008,11 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     };
 
     committed_y_offset += resolved_content_box_inset.bottom + bottom_y_margin_offset;
+    // diff-anything: with no line to stand on, the mark has one of its own.
+    if let (Some((_, tall)), false) = (mark, mark_stands) {
+        committed_y_offset =
+            f32_max(committed_y_offset, resolved_content_box_inset.top + tall + resolved_content_box_inset.bottom);
+    }
     let content_height = f32_max(0.0, committed_y_offset);
     (inflow_overflow_rect, content_height, first_child_top_margin_set, last_child_bottom_margin_set, first_baseline)
 }
