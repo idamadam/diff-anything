@@ -6,9 +6,9 @@ use crate::{Failure, inline::whole, wrong};
 pub const HELP: &str = "\
 diff-anything: draws what changed between two HTML files or two screenshots, with your words on it. Two steps:
 
-1. diff-anything before.html after.html --out diff.png     (or before.png after.png)
+1. diff-anything before.html after.html --out PICTURE.png     (or before.png after.png)
    Reads both files, draws the picture, and lists every difference as a, b, c... No need to open or diff the files first.
-2. diff-anything annotate diff.png     with your words on stdin
+2. diff-anything annotate PICTURE.png     with your words on stdin
    Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
 That is all most pictures need. Only for JSON, another layout, a theme or a page of your own: --help more

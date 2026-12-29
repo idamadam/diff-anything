@@ -202,7 +202,10 @@ globalThis.Words = (() => {
       if (rewritten) one.more.push("was: " + cut(removed.join(" ... "), 420), "now: " + cut(added.join(" ... "), 420));
       if ((copy || rewritten) && change.words) {
         const [a, b] = [facts(removed), facts(added)], low = (list) => list.map((word) => word.toLowerCase()), minus = unique(a.filter((word) => !low(b).includes(word.toLowerCase()))), plus = unique(b.filter((word) => !low(a).includes(word.toLowerCase())));
-        if (minus.length && plus.length) one.warn.push("facts changed: " + minus.join(", ") + " -> " + plus.join(", ")); else if (plus.length) one.hint.push("facts new in the words: " + plus.join(", ")); else if (minus.length) one.hint.push("facts gone from the words: " + minus.join(", "));
+        const said_in = (runs) => runs.join(" ").toLowerCase().match(/\p{L}{2,}/gu) || [], other_words = said_in(added);
+        // "Up 1 point" -> "2 more than last week" is not 1 -> 2.
+        if (minus.length && plus.length && squash(removed.join("")) === squash(change.before.text || "") && said_in(removed).length && other_words.length && !said_in(removed).some((word) => other_words.includes(word))) one.warn.push("another statement now, not the old one with a new number");
+        else if (minus.length && plus.length) one.warn.push("facts changed: " + minus.join(", ") + " -> " + plus.join(", ")); else if (plus.length) one.hint.push("facts new in the words: " + plus.join(", ")); else if (minus.length) one.hint.push("facts gone from the words: " + minus.join(", "));
         if (!rewritten || clean(change.before.text).length < 30) for (const raw of removed) {
           const run = clean(raw).replace(/^[.,:;]+|[.,:;]+$/g, ""); if (run.length < 4 || run[0].toLowerCase() === run[0] || run.split(" ").length > 2 || /\d/.test(run)) continue;
           const word = re(`(?<!${W})${escaped(run)}`, "i"), still = added.some((words) => word.test(clean(words))) ? [] : unique(words.filter((words) => words.split(" ").length < 5 && word.test(words)));
@@ -222,7 +225,7 @@ globalThis.Words = (() => {
       }
       if (note.kind === "removed") {
         if (name === "Column") one.body += ', it held "' + texts.slice(1, 4).map((words) => cut(words, 20)).join('", "') + '"' + (texts.length > 4 ? ", ..." : "");
-        if (texts.length && texts.every((words) => !re(`(?<!${W})${escaped(words)}(?!${W})`, "i").test(text))) one.warn.push(texts.length === 1 ? quoted(texts[0]) + " now appears nowhere on the page" : "nothing it said appears anywhere on the page now");
+        if (texts.length && texts.every((words) => !re(`(?<!${W})${escaped(words)}(?!${W})`, "i").test(text))) one.warn.push(texts.length === 1 ? quoted(texts[0]) + " now appears nowhere on the page: ask with a ? line if that was meant" : "nothing it said appears anywhere on the page now: ask with a ? line if that was meant");
       }
       if (many === 1) for (const row of rows) if (gone(row) && ["top", "bottom", "left", "right"].includes(row.side)) {
         const end = ["top", "left"].includes(row.side) ? 0 : -1, at_end = (node) => node && node.parentElement && kids(node.parentElement).at(end) === node, [was, now] = [element(change, "before"), element(change, "after")];
@@ -234,7 +237,7 @@ globalThis.Words = (() => {
       const look = (it, a, b) => it.rows.filter((row) => row.color && row.property).map((row) => [row.property, row[a] || "", row[b] || ""].join("|")).sort().join("\n"), mine = look(one, "before", "after");
       if (!mine || mine !== look(other, "after", "before") || one.n.length !== 1 || other.n.length !== 1) continue;
       const called = (it) => { const own = clean((by.get(it.n[0]).after || {}).text); return own ? quoted(own, 24) : it.named ? "the one " + it.named : it.id; }; other.peers = "";
-      one.hint.push(other.id + " and " + one.id + " traded colours exactly: what " + called(other) + " looked like, " + called(one) + " looks like now. One decision");
+      one.hint.push(other.id + " and " + one.id + " traded colours exactly: what " + called(other) + " looked like, " + called(one) + " looks like now. One decision" + ([one, other].every((it) => !clean((by.get(it.n[0]).after || {}).text)) ? ". If they are switches, one went on and the other off" : ""));
     }
     for (const one of groups) {
       const ground = one.rows.find((row) => row.property === "Background");
@@ -302,14 +305,14 @@ Now say what it means:
 diff-anything annotate ${shell(picture)} <<'END'
 # HEADLINE: the whole change in one line, the most important thing first
 ${(free.length ? free : ids).slice(0, 2).join(" ")}: short title | what is different for the person using it
-${warned}?: short title | what looks like a loss or a mistake, as a question
+${warned}?: short title | what looks like a loss or a mistake, as a question, and what goes wrong if it is one
 END
 - Always write the # line: it is the title on the picture.
 - One line per decision: join letters that are one decision (a b c:). Most changes are 2 to 4 lines.
 - Under 20 words each. The values are drawn for you, so leave them out.
 - ?: is a check. It stands out on the picture, so use it 0 to 3 times: something lost, harder to read, broken, or done to
   only some of a set. "Does it still fit?" about everything is noise.
-- You see what changed, never why. No reasons, no praise.
+- You see what changed, never why. No reasons, no praise. Strikes, underlines and outlines on the picture are its own marks.
 - A letter you skip keeps its values. \`hide x\` leaves x off.
 ${small ? "To check it after that, open " + small + "\nand not " + picture.split("/").at(-1) + ": it is the same picture for a quarter of the tokens.\n" : ""}`;
   }
