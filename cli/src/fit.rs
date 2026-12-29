@@ -225,26 +225,18 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
     let mut out = HashMap::new();
     #[cfg(target_os = "linux")]
     let faces = faces(doc);
+    let metrics = metrics(doc);
     for id in elements(doc, &work.within) {
         let Some(node) = doc.get_node(id) else { continue };
         let name = tag(node);
         #[cfg(target_os = "linux")]
         weigh(doc, id, &faces, &mut out);
-        // A length here is taken for so many dots.
-        if let Some(up) = look(doc, id, "vertical-align").strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v != 0.0) {
-            let fix = out.entry(id).or_default();
-            keep(doc, id, fix, &["vertical-align"]);
-            fix.own.push_str(&format!("vertical-align:{}px;", plain(up * SCALE)));
-        }
-        #[cfg(target_os = "linux")]
-        if matches!(name, "svg" | "img" | "canvas" | "video") {
-            raise(doc, node, &mut out);
-        }
+        lift(doc, node, &metrics, &mut out);
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
-            sit(doc, node, &mut out);
+            sit(doc, node, &metrics, &mut out);
         } else if name == "input" || look(doc, id, "display").starts_with("inline-") {
-            sit(doc, node, &mut out);
+            sit(doc, node, &metrics, &mut out);
         } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table" | "svg") && look(doc, id, "display") == "inline" {
             pad(doc, node, &mut out);
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
@@ -319,29 +311,50 @@ fn weigh(doc: &BaseDocument, id: NodeId, faces: &[String], out: &mut HashMap<Nod
     add(out, id, fix);
 }
 
-/// On Linux, Chrome moves a dot of some typefaces from above the line to below it. That shows where a picture stands
-/// on a line by itself: the line is that much taller.
-#[cfg(target_os = "linux")]
-fn raise(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+/// How far each typeface goes below the line, and how high its small letters are, for each dot of its size.
+type Metrics = HashMap<String, (f64, f64)>;
+
+fn metrics(doc: &BaseDocument) -> Metrics {
+    let mut out = HashMap::new();
+    for id in elements(doc, &None) {
+        if let Some(own) = crate::dom::primary(doc, id) { out.entry(look(doc, id, "font-family")).or_insert(own); }
+    }
+    out
+}
+
+/// On Linux, Chrome moves a dot of some typefaces from above the line to below it, where rounding has made them too
+/// short there. The words themselves come out the same, but what stands on the line with them does not.
+fn moved(doc: &BaseDocument, id: NodeId, metrics: &Metrics) -> f64 {
+    let Some((below, _)) = metrics.get(&look(doc, id, "font-family")).filter(|_| cfg!(target_os = "linux")) else { return 0.0 };
+    let below = below * px(doc, id, "font-size") * SCALE;
+    if below.round() < below - 0.001 { 1.0 } else { 0.0 }
+}
+
+/// Where something in a line of words stands, for what the engine sees otherwise: it takes a length for so many dots, has
+/// its own idea of how far a <sub> goes down, and knows nothing of `moved`.
+fn lift(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
-    if look(doc, id, "display") != "inline" || look(doc, id, "vertical-align") != "baseline" {
-        return;
-    }
-    let Some(up) = node.parent else { return };
-    // Words on the same line have the last say.
-    if doc.get_node(up).is_some_and(|n| n.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node() && !crate::dom::text_of(doc, n.id).trim().is_empty()))) {
-        return;
-    }
-    let face = |id: NodeId| (look(doc, id, "font-family"), look(doc, id, "font-weight"));
-    let wanted = face(up);
+    let Some(up) = node.parent.filter(|_| look(doc, id, "display").starts_with("inline")) else { return };
+    let said = look(doc, id, "vertical-align");
+    let whole = matches!(tag(node), "svg" | "img" | "canvas" | "video") || look(doc, id, "display") != "inline";
     let size = px(doc, up, "font-size") * SCALE;
-    let found = elements(doc, &None).into_iter().filter(|e| doc.get_node(*e).is_some_and(|n| n.element_data().is_some_and(|d| d.inline_layout_data.is_some()))).filter(|e| look(doc, *e, "font-family") == wanted.0).find_map(|e| crate::dom::below(doc, e));
-    let Some(below) = found.map(|ratio| ratio * size) else { return };
-    if below.round() < below {
-        let mut fix = Fix { own: "vertical-align:1px;".into(), ..Default::default() };
-        keep(doc, id, &mut fix, &["vertical-align"]);
-        add(out, id, fix);
-    }
+    let own = match said.as_str() {
+        "baseline" => 0.0,
+        "sub" => -(size / 5.0 + 1.0),
+        "super" => size / 3.0 + 1.0,
+        // Its middle is as high as half a small letter.
+        "middle" if whole => match metrics.get(&look(doc, up, "font-family")) {
+            Some((_, tall)) => size * tall / 2.0 - (node.unrounded_layout().size.height as f64 + px(doc, id, "margin-top") + px(doc, id, "margin-bottom")) * SCALE / 2.0,
+            None => return,
+        },
+        length => match length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) { Some(v) => v * SCALE, None => return },
+    };
+    // One that stands by its own words has them moved too, and `sit` sees to it.
+    let own = own + moved(doc, up, metrics) - if whole { 0.0 } else { moved(doc, id, metrics) };
+    if own == 0.0 && said == "baseline" { return }
+    let mut fix = Fix { own: format!("vertical-align:{}px;", plain(own)), ..Default::default() };
+    keep(doc, id, &mut fix, &["vertical-align"]);
+    add(out, id, fix);
 }
 
 fn keep(doc: &BaseDocument, id: NodeId, fix: &mut Fix, names: &[&str]) {
@@ -406,7 +419,7 @@ fn hug(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
 
 /// A box in a line of words sits on it by the words in the box. The engine leaves that out for text fields, and for
 /// some others when it only measures them, so it is told how far down each reaches.
-fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+fn sit(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
     let display = look(doc, id, "display");
     if !matches!(display.as_str(), "inline-block" | "inline-flex" | "inline-grid") || look(doc, id, "vertical-align") != "baseline" {
@@ -430,10 +443,17 @@ fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
             return;
         }
         let Some(at) = crate::dom::rect_of(doc, id) else { return };
-        let Some(line) = crate::dom::stands_on(doc, id, display == "inline-block" && !button) else { return };
+        // One that lays out its parts in a row stands by the first of them, by its foot if it has no words.
+        let first = node.layout_children.borrow().as_ref().filter(|_| display == "inline-flex").and_then(|all| all.iter().copied().find(|c| !matches!(look(doc, *c, "position").as_str(), "absolute" | "fixed")));
+        let line = match first.filter(|_| node.element_data().is_none_or(|e| e.inline_layout_data.is_none())) {
+            Some(first) => crate::dom::stands_on(doc, first, false).or_else(|| crate::dom::rect_of(doc, first).map(|r| r.y + r.height + moved(doc, id, metrics) / SCALE)),
+            None => crate::dom::stands_on(doc, id, display == "inline-block" && !button),
+        };
+        let Some(line) = line else { return };
         at.y + own.size.height as f64 - line
     };
-    let below = below + px(doc, id, "margin-bottom");
+    let shift = node.parent.map_or(0.0, |up| moved(doc, up, metrics)) - moved(doc, id, metrics);
+    let below = below + px(doc, id, "margin-bottom") - shift / SCALE;
     let fix = out.entry(id).or_default();
     keep(doc, id, fix, &["vertical-align", "contain"]);
     fix.own.push_str(&format!("contain:layout;vertical-align:-{}px;", plain(below * SCALE)));

@@ -69,6 +69,8 @@ pub struct Pages {
     pub words: HashMap<(usize, NodeId), String>,
     pub width: u32,
     pub height: u32,
+    /// Whether anything on the page may move by itself.
+    pub moves: bool,
 }
 
 pub fn html_name(name: &str) -> QualName {
@@ -91,7 +93,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), width, height }
+        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), width, height, moves: html.contains("@keyframes") }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -885,11 +887,15 @@ pub fn stands_on(doc: &BaseDocument, id: NodeId, last: bool) -> Option<f64> {
     Some(top + line.metrics().baseline as f64 / scale)
 }
 
-/// How far a font's letters go below the line, for each dot of its size.
-#[cfg(target_os = "linux")]
-pub fn below(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+/// How far the typeface an element asks for goes below the line, and how high its small letters are, for each dot of its size.
+pub fn primary(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     let text = doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?;
-    text.layout.lines().next()?.runs().next().map(|run| run.font_metrics().descent as f64 / run.font_size() as f64)
+    let runs = || text.layout.lines().flat_map(|line| line.items()).filter_map(|item| match item { parley::PositionedLayoutItem::GlyphRun(run) => Some(run), _ => None });
+    // Its own words, and not those of a <code> in it, if it has any.
+    let own = doc.get_node(id)?.children.iter().filter_map(|c| text.offset_map.layout_range(c.as_u64())).find(|r| !r.is_empty());
+    let run = own.and_then(|own| runs().find(|run| run.run().text_range().start < own.end && run.run().text_range().end > own.start)).or_else(|| runs().next())?;
+    let (own, size) = (run.run().font_metrics(), run.run().font_size() as f64);
+    Some((own.descent as f64 / size, own.x_height.unwrap_or(0.0) as f64 / size))
 }
 
 pub fn lines_of(doc: &BaseDocument, id: NodeId) -> usize {

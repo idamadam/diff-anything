@@ -222,7 +222,7 @@ impl Page {
             }
             let more = self.context.with(|c| c.eval::<bool, _>("$tick()").catch(&c).map_err(|e| failed(&c, "script", e)))?;
             if !more && !self.runtime.is_job_pending() {
-                if self.guests.any() { self.pages.borrow_mut().pass(std::time::Duration::from_millis(guest::END as u64)); }
+                if self.guests.any() || self.pages.borrow().moves { self.pages.borrow_mut().pass(std::time::Duration::from_millis(guest::END as u64)); }
                 return Ok(());
             }
         }
