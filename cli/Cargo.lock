@@ -474,15 +474,19 @@ dependencies = [
  "blitz-paint",
  "blitz-traits",
  "data-url",
+ "euclid",
  "image",
  "kurbo",
  "moxcms",
+ "parley",
  "peniko",
  "png",
  "rquickjs",
+ "skrifa",
  "stylo",
  "svgtypes",
  "usvg",
+ "yeslogic-fontconfig-sys",
 ]
 
 [[package]]

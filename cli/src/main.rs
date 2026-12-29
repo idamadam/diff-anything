@@ -1,4 +1,6 @@
 mod dom;
+mod drawing;
+mod fonts;
 mod inline;
 mod pages;
 mod picture;
