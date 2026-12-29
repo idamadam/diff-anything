@@ -231,7 +231,7 @@ globalThis.Words = (() => {
         if (many === 1 && !rewritten && nodes[0] && left !== came && [left, came].every((words) => /\p{L}{3}/u.test(words) && words.split(" ").length < 5)) {
           const from = alone(came, old), to = alone(left, page.body), moved = from && alone(came, page.body) ? spotOf(from) : null, went = to && alone(left, old) ? spotOf(to) : null, here = spotOf(nodes[0]);
           if (moved || went) {
-            told = true; one.body = [quoted(came, 60) + " where " + quoted(left, 60) + " was", ...said.filter((words, at) => !rows[at].text)].join("; "); one.hint.push([went && quoted(left, 30) + (went === here ? " only moved along, still " : " is now ") + went, moved && quoted(came, 30) + (moved === here ? " only moved along, it was " + moved : " came from " + moved.replace(/^in /, "")), !from && quoted(came, 30) + " is new on the page"].filter(Boolean).join("; "));
+            told = true; one.body = [quoted(left, 60) + " out, " + quoted(came, 60) + " in", ...said.filter((words, at) => !rows[at].text)].join("; "); one.hint.push([went && quoted(left, 30) + (went === here ? " only moved along, still " : " is now ") + went, moved && quoted(came, 30) + (moved === here ? " only moved along, it was " + moved : " came from " + moved.replace(/^in /, "")), !from && quoted(came, 30) + " is new on the page"].filter(Boolean).join("; "));
             if (moved && !squash(text).includes(squash(left))) one.warn.push(quoted(left, 30) + " is gone: it now appears nowhere on the page. Ask with a ? line if that was meant");
           }
         }
