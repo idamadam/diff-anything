@@ -2,7 +2,7 @@
 //! Liberation Sans for Arial if the system says so, and falls back to Times, not to the system's own idea of a serif.
 use std::sync::Arc;
 
-use blitz_dom::{Document, DocumentConfig, DocumentMutator, FontContext, HtmlParserProvider, NodeId};
+use blitz_dom::{Document, DocumentConfig, DocumentMutator, FontContext, HtmlParserProvider, NodeId, UserAgentStylesheet};
 use blitz_html::HtmlProvider;
 use parley::GenericFamily;
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfoOverride, SourceCache};
@@ -21,8 +21,13 @@ impl HtmlParserProvider for Provider {
         HtmlProvider.parse_inner_html(change, node, html);
     }
     fn parse_document(&self, html: &str, config: DocumentConfig) -> Box<dyn Document> {
-        HtmlProvider.parse_document(html, DocumentConfig { font_ctx: Some(self.0.clone()), ..config })
+        HtmlProvider.parse_document(html, DocumentConfig { font_ctx: Some(self.0.clone()), ua_stylesheets: sheets(), ..config })
     }
+}
+
+/// The engine's own style sheet, and what a browser has in its own for drawings.
+pub fn sheets() -> Vec<UserAgentStylesheet> {
+    vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
 }
 
 pub fn context(html: &str) -> FontContext {

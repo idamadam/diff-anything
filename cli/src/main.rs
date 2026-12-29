@@ -1,4 +1,5 @@
 mod dom;
+mod drawing;
 mod fonts;
 mod script;
 

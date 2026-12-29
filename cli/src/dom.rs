@@ -65,6 +65,7 @@ impl Pages {
                 net_provider: Some(net),
                 html_parser_provider: Some(Arc::new(crate::fonts::Provider(fonts.clone()))),
                 font_ctx: Some(fonts),
+                ua_stylesheets: crate::fonts::sheets(),
                 ..Default::default()
             },
         );
@@ -185,7 +186,8 @@ impl Pages {
                         }
                         for name in PAINT {
                             let value = doc.resolved_style_value(id, name);
-                            if !value.is_empty() {
+                            // `auto` may only mean that the engine does not read this from an attribute.
+                            if !value.is_empty() && value != "auto" {
                                 style.push_str(&format!("{name}:{};", nearby(&value)));
                             }
                         }
@@ -212,6 +214,31 @@ impl Pages {
             }
         }
         if wrote {
+            self.dirty = true;
+            self.settle();
+            self.turn();
+        }
+    }
+
+    /// Writes what the page's styles turn, scale or move in a drawing. This may go by the size of the part, so it comes last.
+    fn turn(&mut self) {
+        let mut parts: Vec<(usize, NodeId)> = self.undressed.keys().copied().collect();
+        parts.sort_by_key(|(page, id)| (*page, id.as_u64()));
+        let mut all = vec![];
+        for (page, id) in parts {
+            if let Some(turn) = self.with(page, |doc| crate::drawing::turn_of(doc, id)).flatten() {
+                all.push((page, id, turn));
+            }
+        }
+        for (page, id, turn) in &all {
+            let own = self.with(*page, |doc| {
+                let own = doc.get_node(*id).and_then(|n| n.attr(LocalName::from("transform"))).map(str::to_string);
+                doc.mutate().set_attribute(*id, html_name("transform"), turn);
+                own
+            });
+            self.undressed.entry((*page, *id)).or_default().push(("transform", own.flatten()));
+        }
+        if !all.is_empty() {
             self.dirty = true;
             self.settle();
         }
@@ -263,7 +290,7 @@ impl Pages {
         let drawn = self.with(page, |doc| doc.get_node(id).is_some_and(|n| is_svg(n) && drawing_of(doc, id) != Some(id))).unwrap_or(false);
         if drawn {
             self.dress();
-            return self.with(page, |doc| shape_box(doc, id).map(flat).unwrap_or_default()).unwrap_or_default();
+            return self.with(page, |doc| crate::drawing::shape_box(doc, id).map(flat).unwrap_or_default()).unwrap_or_default();
         }
         self.with(page, |doc| {
             let Some(node) = doc.get_node(id) else { return vec![] };
@@ -281,9 +308,10 @@ impl Pages {
     /// The boxes of part of a text node: one a line.
     pub fn text_boxes(&mut self, page: usize, id: NodeId, from: usize, to: usize) -> Vec<f64> {
         self.settle();
-        let inside = self.with(page, |doc| doc.get_node(id).and_then(|n| n.parent).filter(|p| doc.get_node(*p).is_some_and(is_svg))).flatten();
-        if let Some(parent) = inside {
-            return self.boxes(page, parent);
+        let inside = self.with(page, |doc| doc.get_node(id).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg)).unwrap_or(false);
+        if inside {
+            self.dress();
+            return self.with(page, |doc| crate::drawing::text_boxes(doc, id, from, to).into_iter().flat_map(flat).collect()).unwrap_or_default();
         }
         self.with(page, |doc| text_boxes(doc, id, from, to).into_iter().flat_map(|r| flat(turned(doc, id, r))).collect()).unwrap_or_default()
     }
@@ -319,6 +347,40 @@ impl Pages {
     pub fn size(&mut self, page: usize) -> Vec<f64> {
         self.settle();
         self.with(page, |doc| { let (w, h) = doc.viewport().logical_size(); vec![w as f64, h as f64] }).unwrap_or_else(|| vec![0.0, 0.0])
+    }
+
+    /// The engine cuts a see-through element off at its own edge. It leaves room for a shadow, so what holds something
+    /// that sticks out is given one that cannot be seen.
+    fn make_room(&mut self) {
+        use style::values::computed::{Color, CSSPixelLength, effects::Filter};
+        for page in 0..=self.frames.len() {
+            self.with(page, |doc| {
+                let clear = |id: NodeId| doc.get_node(id).filter(|n| n.is_element() && n.has_boxes() && !n.parent.and_then(|p| doc.get_node(p)).is_some_and(is_svg)).and_then(|n| n.primary_styles()).is_some_and(|s| s.get_effects().opacity < 1.0 && s.get_effects().filter.0.is_empty());
+                let mut room = vec![];
+                for id in doc.tree().iter().map(|(id, _)| id).filter(|id| clear(*id)) {
+                    let Some(own) = doc.get_client_bounding_rect(id) else { continue };
+                    let mut most = 0.0f64;
+                    let mut stack = doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
+                    while let Some(child) = stack.pop() {
+                        let Some(node) = doc.get_node(child).filter(|n| n.is_element() && !is_svg(n)) else { continue };
+                        stack.extend(node.children.iter().copied());
+                        if let Some(r) = doc.get_client_bounding_rect(child).filter(|r| r.width > 0.0 && r.height > 0.0) {
+                            most = most.max(own.x - r.x).max(own.y - r.y).max(r.x + r.width - own.x - own.width).max(r.y + r.height - own.y - own.height);
+                        }
+                    }
+                    if most > 0.5 {
+                        room.push((id, most));
+                    }
+                }
+                for (id, most) in room {
+                    let Some(mut data) = doc.get_node_mut(id).and_then(|n| n.try_stylo_element_data_mut()).and_then(|d| d.get_mut()) else { continue };
+                    let Some(styles) = data.styles.primary.as_mut() else { continue };
+                    let none = CSSPixelLength::new(0.0);
+                    let shadow = style::values::generics::effects::SimpleShadow { color: Color::TRANSPARENT_BLACK, horizontal: none, vertical: none, blur: CSSPixelLength::new(most as f32).into() };
+                    style::servo_arc::Arc::make_mut(styles).mutate_effects().filter.0 = vec![Filter::DropShadow(shadow)].into();
+                }
+            });
+        }
     }
 
     /// A see-through element's shadow is as see-through as it is. The engine draws the shadow at full strength.
@@ -376,6 +438,7 @@ impl Pages {
         self.resize(width, height);
         self.dress();
         self.fade_shadows();
+        self.make_room();
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
@@ -421,7 +484,7 @@ pub fn is_svg(node: &Node) -> bool {
 }
 
 /// The outermost svg an element is in, itself if it is that.
-fn drawing_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+pub fn drawing_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
     let (mut at, mut found) = (Some(id), None);
     while let Some(id) = at {
         let node = doc.get_node(id)?;
@@ -437,7 +500,7 @@ fn drawing_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
 }
 
 /// A box as it comes out after everything around it has been turned, scaled or nudged with `transform`.
-fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
+pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
     let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| Point::new(x, y));
     let (mut at, mut any) = (Some(id), false);
     while let Some(id) = at {
@@ -565,37 +628,6 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
         let (x0, x1) = line.map_or((w.x0, w.x1), |r| (w.x0.min(r.x), w.x1.max(r.x + r.width)));
         Rect::new(x0, w.y0 - up, x1, w.y1 + down)
     }).collect())
-}
-
-/// The box of one part of a drawing, where it is on the page.
-fn shape_box(doc: &BaseDocument, id: NodeId) -> Option<Rect> {
-    let root = drawing_of(doc, id)?;
-    let node = doc.get_node(root)?;
-    let blitz_dom::node::ImageData::Svg(svg) = node.element_data()?.image_data()? else { return None };
-    let name = doc.get_node(id)?.attr(LocalName::from("id"))?;
-    fn find(group: &usvg::Group, name: &str) -> Option<usvg::Rect> {
-        for node in group.children() {
-            if node.id() == name {
-                return node.abs_bounding_box();
-            }
-            if let usvg::Node::Group(inner) = node
-                && let Some(found) = find(inner, name)
-            {
-                return Some(found);
-            }
-        }
-        None
-    }
-    let own = find(svg.tree.root(), name)?;
-    let (at, layout) = (doc.get_client_bounding_rect(root)?, node.unrounded_layout());
-    let (left, top) = ((layout.border.left + layout.padding.left) as f64, (layout.border.top + layout.padding.top) as f64);
-    let wide = at.width as f32 - layout.border.left - layout.border.right - layout.padding.left - layout.padding.right;
-    let tall = at.height as f32 - layout.border.top - layout.border.bottom - layout.padding.top - layout.padding.bottom;
-    let fit = svg.viewport_transform(wide, tall);
-    let mut corners = [usvg::tiny_skia_path::Point::from_xy(own.left(), own.top()), usvg::tiny_skia_path::Point::from_xy(own.right(), own.bottom())];
-    fit.map_points(&mut corners);
-    let rect = Rect::new(corners[0].x as f64 + at.x + left, corners[0].y as f64 + at.y + top, corners[1].x as f64 + at.x + left, corners[1].y as f64 + at.y + top);
-    Some(turned(doc, root, rect))
 }
 
 pub fn make(doc: &mut BaseDocument, space: &str, tag: &str) -> NodeId {
