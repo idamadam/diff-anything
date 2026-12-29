@@ -124,6 +124,7 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
         if node.primary_styles().is_some_and(|s| s.get_effects().box_shadow.0.iter().any(|s| s.base.blur.px() > 0.0)) {
             restyle(doc, id, |s| for shadow in s.mutate_effects().box_shadow.0.iter_mut() { shadow.base.blur = NonNegativeLength::new(shadow.base.blur.px() * std::f32::consts::SQRT_2); });
         }
+        frame(doc, id);
         let Some(node) = doc.get_node(id) else { continue };
         let Some(own) = node.primary_styles() else { continue };
         let effects = own.get_effects();
@@ -169,6 +170,110 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
         });
     }
     any
+}
+
+/// A border made of a gradient, which the engine leaves out: a strip along each side, of the colours the gradient has there.
+fn frame(doc: &mut BaseDocument, id: NodeId) {
+    use style::color::{AbsoluteColor, ColorSpace};
+    use style::values::computed::{Angle, Image, LineDirection, NonNegativeLengthPercentage, Percentage};
+    use style::values::generics::{background::GenericBackgroundSize as Size, image::{GenericGradient as Gradient, GradientItem as Item}, length::GenericLengthPercentageOrAuto as OrAuto};
+    use style::values::specified::{background::{BackgroundRepeat, BackgroundRepeatKeyword}, position::{HorizontalPositionKeyword as Across, VerticalPositionKeyword as Down}};
+    let Some(node) = doc.get_node(id) else { return };
+    let Some(own) = node.primary_styles() else { return };
+    let Image::Gradient(gradient) = &own.get_border().border_image_source else { return };
+    if !node.has_boxes() { return }
+    let layout = node.final_layout();
+    let (w, h, edge) = (layout.size.width as f64, layout.size.height as f64, layout.border);
+    let Gradient::Linear { direction, items, .. } = &**gradient else { return };
+    if w <= 0.0 || h <= 0.0 { return }
+    let (x, y) = match direction {
+        LineDirection::Angle(a) => (a.radians64().sin(), -a.radians64().cos()),
+        LineDirection::Horizontal(a) => (if *a == Across::Right { 1.0 } else { -1.0 }, 0.0),
+        LineDirection::Vertical(a) => (0.0, if *a == Down::Bottom { 1.0 } else { -1.0 }),
+        LineDirection::Corner(a, b) => { let far = w.hypot(h); (if *a == Across::Right { h / far } else { -h / far }, if *b == Down::Bottom { w / far } else { -w / far }) }
+    };
+    let long = (w * x).abs() + (h * y).abs();
+    let along = |px: f64, py: f64| 0.5 + ((px - w / 2.0) * x + (py - h / 2.0) * y) / long;
+    // Where each colour is, with those that do not say spread out between those that do.
+    let ink = own.get_inherited_text().color;
+    let plain = |c: &Color| { let c = c.resolve_to_absolute(&ink).to_color_space(ColorSpace::Srgb); let [r, g, b] = [c.components.0, c.components.1, c.components.2]; [r * c.alpha, g * c.alpha, b * c.alpha, c.alpha] };
+    let mut stops: Vec<([f32; 4], Option<f64>)> = vec![];
+    for item in items.iter() {
+        match item {
+            Item::SimpleColorStop(c) => stops.push((plain(c), None)),
+            Item::ComplexColorStop { color, position } => stops.push((plain(color), Some(position.resolve(CSSPixelLength::new(long as f32)).px() as f64 / long))),
+            Item::InterpolationHint(_) => return,
+        }
+    }
+    let Some(last) = stops.len().checked_sub(1) else { return };
+    stops[0].1.get_or_insert(0.0);
+    stops[last].1.get_or_insert(1.0);
+    let mut from = 0;
+    for at in 1..=last {
+        let (Some(a), Some(b)) = (stops[from].1, stops[at].1) else { continue };
+        for n in from + 1..at { stops[n].1 = Some(a + (b - a) * (n - from) as f64 / (at - from) as f64); }
+        stops[at].1 = Some(b.max(a));
+        from = at;
+    }
+    let share = |v: f64| LengthPercentage::new_percent(Percentage(v as f32));
+    let by = |a: f64, b: f64| if (b - a).abs() < 1e-6 { 1e-6 } else { b - a };
+    let strip = |a: f64, b: f64, turn: f32| {
+        let mut all: Vec<(f64, [f32; 4])> = stops.iter().map(|(c, at)| (((at.unwrap_or(0.0) - a) / by(a, b)), *c)).collect();
+        if b < a { all.reverse(); }
+        // The engine wants no colour before the start or after the end, so the ones that are right there are worked out.
+        let at = |v: f64| match all.iter().position(|s| s.0 > v) {
+            Some(0) => all[0].1,
+            None => all[last].1,
+            Some(n) => { let (p, q) = (all[n - 1], all[n]); let far = ((v - p.0) / (q.0 - p.0)) as f32; std::array::from_fn(|c| p.1[c] + (q.1[c] - p.1[c]) * far) }
+        };
+        let within = all.iter().filter(|s| s.0 > 0.0 && s.0 < 1.0).copied();
+        let all: Vec<_> = std::iter::once((0.0, at(0.0))).chain(within).chain([(1.0, at(1.0))]).map(|(at, [r, g, b, a])| {
+            let c = if a > 0.0 { [r / a, g / a, b / a] } else { [0.0; 3] };
+            Item::ComplexColorStop { color: Color::Absolute(AbsoluteColor::new(ColorSpace::Srgb, c[0], c[1], c[2], a)), position: share(at) }
+        }).collect();
+        let mut new = (**gradient).clone();
+        if let Gradient::Linear { direction, items, .. } = &mut new { *direction = LineDirection::Angle(Angle::from_degrees(turn)); *items = all.into(); }
+        Image::Gradient(Box::new(new))
+    };
+    let (a, b, c, d) = (along(0.0, 0.0), along(w, 0.0), along(0.0, h), along(w, h));
+    let long_ = |v: f64| OrAuto::LengthPercentage(NonNegativeLengthPercentage::from(style::values::generics::NonNegative(LengthPercentage::new_length(CSSPixelLength::new(v as f32)))));
+    let sides = [(strip(a, b, 90.0), w, edge.top as f64, 0.0, 0.0), (strip(c, d, 90.0), w, edge.bottom as f64, 0.0, 1.0), (strip(a, c, 180.0), edge.left as f64, h, 0.0, 0.0), (strip(b, d, 180.0), edge.right as f64, h, 1.0, 0.0)];
+    drop(own);
+    restyle(doc, id, |s| {
+        let ground = s.mutate_background();
+        let many = ground.background_image.0.len();
+        // The page's own layers stay under the strips, each with what it said about itself.
+        macro_rules! lay { ($name:ident, $side:ident => $new:expr) => {{
+            let old: Vec<_> = (0..many).map(|n| ground.$name.0[n % ground.$name.0.len()].clone()).collect();
+            ground.$name.0 = sides.iter().map(|$side| $new).chain(old).collect::<Vec<_>>().into();
+        }} }
+        lay!(background_size, s => Size::ExplicitSize { width: long_(s.1), height: long_(s.2) });
+        lay!(background_position_x, s => share(s.3));
+        lay!(background_position_y, s => share(s.4));
+        lay!(background_repeat, _s => BackgroundRepeat(BackgroundRepeatKeyword::NoRepeat, BackgroundRepeatKeyword::NoRepeat));
+        lay!(background_origin, _s => style::computed_values::background_origin::single_value::T::BorderBox);
+        lay!(background_clip, _s => style::computed_values::background_clip::single_value::T::BorderBox);
+        lay!(background_attachment, _s => style::computed_values::background_attachment::single_value::T::Scroll);
+        lay!(background_image, s => s.0.clone());
+        let border = s.mutate_border();
+        for side in [&mut border.border_top_color, &mut border.border_right_color, &mut border.border_bottom_color, &mut border.border_left_color] { *side = Color::TRANSPARENT_BLACK; }
+    });
+}
+
+/// A drawing's mask lets through what is under its light parts. The renderer looks only at how solid they are, so each
+/// mask is drawn on its own and made as solid as it is light.
+pub fn shine(scene: &mut Scene, room: Rect) {
+    while let Some(from) = scene.commands.iter().rposition(|c| matches!(c, RenderCommand::PushMaskLayer(m) if m.mode == anyrender::MaskMode::Luminance)) {
+        let mut deep = 0;
+        let Some(to) = scene.commands.iter().enumerate().skip(from).find(|(_, c)| { if is_push(c) { deep += 1; } else if matches!(c, RenderCommand::PopLayer) { deep -= 1; } deep == 0 }).map(|(at, _)| at) else { return };
+        let inside = scene.commands[from + 1..to].to_vec();
+        let new = bounds(&inside).map(|r| r.intersect(room)).filter(|r| r.width() > 0.0 && r.height() > 0.0).and_then(|r| render(inside, r)).map(|mut own| {
+            for dot in &mut own.dots { *dot = [0.0, 0.0, 0.0, 0.2126 * dot[0] + 0.7152 * dot[1] + 0.0722 * dot[2]]; }
+            image(own)
+        });
+        if let RenderCommand::PushMaskLayer(m) = &mut scene.commands[from] { m.mode = anyrender::MaskMode::Alpha; }
+        scene.commands.splice(from + 1..to, new);
+    }
 }
 
 /// The shapes that the engine measures otherwise than a browser, point by point: a circle whose radius is a share of the

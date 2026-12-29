@@ -351,13 +351,13 @@ impl Pages {
                         }
                         for name in PAINT {
                             let value = value_of(doc, id, name);
-                            // `auto` may only mean that the engine does not read this from an attribute.
-                            if !value.is_empty() && value != "auto" {
+                            // `auto`, or no filter, may only mean that the engine does not read this from an attribute.
+                            if !value.is_empty() && value != "auto" && !(*name == "filter" && value == "none") {
                                 style.push_str(&format!("{name}:{};", if *name == "filter" { hexed(&nearby(&value)) } else { web_colour(&nearby(&value)) }));
                             }
                         }
                         let mark = node.attr(LocalName::from("id")).is_none().then(|| format!("{MARK}{}", id.as_u64()));
-                        todo.push((id, vec![("style", own, style)], mark));
+todo.push((id, vec![("style", own, style)], mark));
                     }
                 }
                 let mut change = doc.mutate();
@@ -800,6 +800,7 @@ impl Pages {
         crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
         if !thin.is_empty() { effects::embolden(&mut all, &thin); }
         effects::thin_out(&mut all);
+        effects::shine(&mut all, Rect::new(0.0, 0.0, w as f64, h as f64));
         if changed { all = effects::finish(all, w, h); }
         renderer.render_to_vec(|scene| scene.append_scene(all, Affine::IDENTITY), &mut pixels);
         (w, h, pixels)
