@@ -5,7 +5,9 @@ use std::rc::Rc;
 use blitz_dom::{BaseDocument, NodeId};
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime, TypedArray};
 
+use blitz_dom::node::ImageData;
 use crate::dom::{self, Pages};
+use crate::picture;
 
 type Shared = Rc<RefCell<Pages>>;
 
@@ -94,20 +96,7 @@ fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>> {
     give!("size", |p, at: usize| p.size(at));
     give!("style", |p, at: usize, id: f64, name: String, pseudo: String| p.style(at, node(id), &name, &pseudo));
     give!("frame", |p, at: usize, id: f64| p.frame(at, node(id)));
-    give!("picture", |p, at: usize, id: f64| ask(&mut p, at, |d| {
-        // One that is not on the page has not been opened: put it there for as long as that takes.
-        let id = node(id);
-        let loose = d.get_node(id).is_some_and(|n| n.parent.is_none());
-        if loose && let Some(root) = d.try_root_element().map(|r| r.id) { d.mutate().append_children(root, &[id]); }
-        d.handle_messages();
-        let size = d.get_node(id).and_then(|n| n.element_data()).and_then(|e| match e.image_data()? {
-            blitz_dom::node::ImageData::Raster(r) => Some(vec![r.width as f64, r.height as f64]),
-            blitz_dom::node::ImageData::Svg(s) => { let (w, h) = s.intrinsic_size(); Some(vec![w as f64, h as f64]) }
-            _ => None,
-        });
-        if loose { d.mutate().remove_node(id); }
-        size.unwrap_or_else(|| vec![0.0, 0.0])
-    }));
+    give!("picture", |p, at: usize, id: f64| ask(&mut p, at, |d| opened(d, node(id), picture::size).unwrap_or_else(|| vec![0.0, 0.0])));
     give!("media", |p, at: usize, media: String| { let _ = at; p.width > 0 && !media.contains("dark") && !media.contains("reduce") && !media.contains("print") });
     give!("declarations", |p, own: String| ask(&mut p, 0, |d| d.style_attr_serialize(&own)));
     give!("declared", |p, own: String, name: String| ask(&mut p, 0, |d| d.style_attr_get_property(&own, &name)));
@@ -130,12 +119,24 @@ fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>> {
     give!("colour", |p, value: String| ask(&mut p, 0, |d| colour(d, &value)));
     give!("join", |p, base: String, link: String| { let _ = &p; blitz_traits::net::Url::parse(&base).and_then(|b| b.join(&link)).or_else(|_| blitz_traits::net::Url::parse(&link)).map(|u| u.to_string()).unwrap_or(link) });
     let shared = pages.clone();
-    out.set("dots", Function::new(c.clone(), move |c: Ctx<'js>, at: usize, id: f64| -> rquickjs::Result<TypedArray<'js, u8>> {
-        let dots = shared.borrow_mut().with(at, |d| d.get_node(node(id)).and_then(|n| n.element_data()).and_then(|e| e.raster_image_data()).map(|r| r.data.data().to_vec())).flatten().unwrap_or_default();
+    // Every dot of a picture on a ground of one colour: red, green, blue and alpha, row by row.
+    out.set("dots", Function::new(c.clone(), move |c: Ctx<'js>, at: usize, id: f64, ground: Vec<f64>| -> rquickjs::Result<TypedArray<'js, u8>> {
+        let ground = [0, 1, 2, 3].map(|n| *ground.get(n).unwrap_or(&0.0) as u8);
+        let dots = shared.borrow_mut().with(at, |d| opened(d, node(id), |image| picture::dots(image, ground))).flatten().unwrap_or_default();
         TypedArray::<u8>::new(c, dots)
     })?)?;
     out.set("say", Function::new(c.clone(), |words: String| if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("{words}") })?)?;
     Ok(out)
+}
+
+/// What a picture on the page holds. One that is not on the page has not been opened: it is put there for as long as that takes.
+fn opened<R>(d: &mut BaseDocument, id: NodeId, look: impl FnOnce(&ImageData) -> Option<R>) -> Option<R> {
+    let loose = d.get_node(id)?.parent.is_none();
+    if loose && let Some(root) = d.try_root_element().map(|r| r.id) { d.mutate().append_children(root, &[id]); }
+    d.handle_messages();
+    let found = d.get_node(id).and_then(|n| n.element_data()?.image_data()).and_then(look);
+    if loose { d.mutate().remove_node(id); }
+    found
 }
 
 /// Red, green, blue and alpha (0 to 255) of a colour written any way a style sheet can, or nothing.

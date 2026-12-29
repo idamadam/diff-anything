@@ -276,7 +276,7 @@
     fillRect() { const a = this.$fill[3] / 255; this.$dot = this.$fill.map((part, at) => Math.round(at < 3 ? (a + (this.$dot[3] / 255) * (1 - a) ? (part * a + this.$dot[at] * (this.$dot[3] / 255) * (1 - a)) / (a + (this.$dot[3] / 255) * (1 - a)) : 0) : 255 * (a + (this.$dot[3] / 255) * (1 - a)))); }
     drawImage(image) { this.$image = image; }
     getImageData(x, y, width, height) {
-      if (this.$image) return { width, height, data: $.dots(this.$image.$page.at, this.$image.$id) };
+      if (this.$image) return { width, height, data: $.dots(this.$image.$page.at, this.$image.$id, this.$dot) };
       const data = new Uint8ClampedArray(width * height * 4); for (let at = 0; at < data.length; at += 1) data[at] = this.$dot[at % 4]; return { width, height, data };
     }
   }

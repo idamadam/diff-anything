@@ -1,4 +1,6 @@
 //! Pictures in and out: what a browser does to one before anybody sees its dots, and writing one down.
+use anyrender::{ImageRenderer, PaintScene};
+use blitz_dom::node::ImageData;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
@@ -35,6 +37,43 @@ fn is_web(profile: &moxcms::ColorProfile) -> bool {
     let mut out = vec![0; some.len()];
     profile.create_transform_8bit(layout, &moxcms::ColorProfile::new_srgb(), layout, Default::default()).ok()
         .is_some_and(|t| t.transform(&some, &mut out).is_ok() && some.iter().zip(&out).all(|(a, b)| a.abs_diff(*b) <= 2))
+}
+
+/// How big a picture says it is.
+pub fn size(image: &ImageData) -> Option<Vec<f64>> {
+    match image {
+        ImageData::Raster(r) => Some(vec![r.width as f64, r.height as f64]),
+        ImageData::Svg(s) => { let (w, h) = s.intrinsic_size(); Some(vec![w.round() as f64, h.round() as f64]) }
+        ImageData::None => None,
+    }
+}
+
+/// Every dot of a picture, at its own size, on a ground of one colour.
+pub fn dots(image: &ImageData, ground: [u8; 4]) -> Option<Vec<u8>> {
+    let mut out = match image {
+        ImageData::Raster(r) => r.data.data().to_vec(),
+        ImageData::Svg(s) => {
+            let ((w, h), own) = (s.intrinsic_size(), s.tree.size());
+            let fit = kurbo::Affine::scale_non_uniform((w / own.width()) as f64, (h / own.height()) as f64);
+            let mut out = vec![];
+            anyrender_vello_cpu::VelloCpuImageRenderer::new(w.round() as u32, h.round() as u32).render_to_vec(|scene| {
+                let [r, g, b, a] = ground;
+                let all = kurbo::Rect::new(0.0, 0.0, w as f64, h as f64);
+                scene.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, blitz_dom::util::Color::from_rgba8(r, g, b, a), None, &all, anyrender::AntiAliasing::default());
+                anyrender_svg::render_svg_tree(scene, &s.tree, fit);
+            }, &mut out);
+            out
+        }
+        ImageData::None => return None,
+    };
+    if ground[3] == 255 {
+        for dot in out.chunks_exact_mut(4).filter(|dot| dot[3] < 255) {
+            let own = dot[3] as u32;
+            for at in 0..3 { dot[at] = ((dot[at] as u32 * own + ground[at] as u32 * (255 - own) + 127) / 255) as u8; }
+            dot[3] = 255;
+        }
+    }
+    Some(out)
 }
 
 pub fn write(to: impl std::io::Write, width: u32, height: u32, pixels: &[u8]) -> Result<(), png::EncodingError> {

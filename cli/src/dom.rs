@@ -184,7 +184,7 @@ impl Pages {
                         for name in PAINT {
                             let value = doc.resolved_style_value(id, name);
                             if !value.is_empty() {
-                                style.push_str(&format!("{name}:{};", nearby(&value)));
+                                style.push_str(&format!("{name}:{};", web_colour(&nearby(&value))));
                             }
                         }
                         let mark = node.attr(LocalName::from("id")).is_none().then(|| format!("{MARK}{}", id.as_u64()));
@@ -346,6 +346,38 @@ impl Pages {
 
     /// The engine draws what an iframe holds where the frame is, but not at the size a `transform` gives it. So each is
     /// drawn on its own first, innermost first, and its drawing put in its place. The page cannot be read after this.
+    /// What is shown inside something hidden. The engine leaves out everything in it, so what is hidden is made clear
+    /// instead, where it holds something that is not.
+    fn reveal(&mut self) {
+        const CLEAR: &str = ";visibility:visible!important;color:transparent!important;background:none!important;border-color:transparent!important;box-shadow:none!important;outline:none!important;text-decoration-color:transparent!important;";
+        let mut wrote = false;
+        for page in 0..=self.frames.len() {
+            wrote |= self.with(page, |doc| {
+                let hidden = |doc: &BaseDocument, id: NodeId| doc.get_node(id).and_then(|n| n.primary_styles().map(|s| s.get_inherited_box().visibility != style::computed_values::visibility::T::Visible)).unwrap_or(false);
+                let shown: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.is_element() && n.has_boxes()).map(|(id, _)| id)
+                    .filter(|id| !hidden(doc, *id) && doc.get_node(*id).and_then(|n| n.parent).is_some_and(|up| hidden(doc, up))).collect();
+                let mut write: HashMap<NodeId, String> = HashMap::new();
+                for id in &shown {
+                    write.insert(*id, format!(";color:{};", doc.resolved_style_value(*id, "color")));
+                    let mut at = doc.get_node(*id).and_then(|n| n.parent);
+                    while let Some(up) = at.filter(|up| hidden(doc, *up)) { write.insert(up, CLEAR.into()); at = doc.get_node(up).and_then(|n| n.parent); }
+                }
+                let cleared: Vec<NodeId> = write.iter().filter(|(_, s)| *s == CLEAR).map(|(id, _)| *id).collect();
+                for up in cleared {
+                    for child in doc.get_node(up).map(|n| n.children.to_vec()).unwrap_or_default() {
+                        if hidden(doc, child) { write.entry(child).or_insert(";visibility:hidden!important;".into()); }
+                    }
+                }
+                for (id, more) in &write {
+                    let own = doc.get_node(*id).and_then(|n| n.attr(LocalName::from("style"))).unwrap_or_default().to_string();
+                    doc.mutate().set_attribute(*id, html_name("style"), &(own + more));
+                }
+                !write.is_empty()
+            }).unwrap_or(false);
+        }
+        if wrote { self.dirty = true; self.settle(); }
+    }
+
     fn flatten(&mut self) {
         let mut order: Vec<usize> = (1..=self.frames.len()).collect();
         order.sort_by_key(|page| std::cmp::Reverse(self.chain(*page).len()));
@@ -373,6 +405,7 @@ impl Pages {
         use anyrender::{ImageRenderer, PaintScene};
         self.resize(width, height);
         self.dress();
+        self.reveal();
         self.fade_shadows();
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
@@ -391,6 +424,14 @@ impl Pages {
 
 fn viewport(width: u32, height: u32) -> Viewport {
     Viewport::new((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32, DENSITY, ColorScheme::Light)
+}
+
+/// A mixed colour as one a drawing's renderer can read: `color(srgb 0.1 0.2 0.3 / 0.5)` is `rgba(26, 51, 77, 0.5)`.
+fn web_colour(value: &str) -> String {
+    let Some(inside) = value.strip_prefix("color(srgb ").and_then(|v| v.strip_suffix(')')) else { return value.into() };
+    let part: Vec<f32> = inside.split([' ', '/']).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap_or(0.0)).collect();
+    let [r, g, b] = [0, 1, 2].map(|at| (part.get(at).unwrap_or(&0.0).clamp(0.0, 1.0) * 255.0).round());
+    format!("rgba({r}, {g}, {b}, {})", part.get(3).unwrap_or(&1.0))
 }
 
 /// A style's `url("page#name")` as the `url(#name)` a drawing's renderer can follow.
