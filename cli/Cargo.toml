@@ -12,6 +12,8 @@ blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["
 blitz-html = { version = "=0.3.0-beta.8", default-features = false }
 blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "custom-widget"] }
 blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+# The version blitz-dom uses, to reach the styles it worked out.
+style = { package = "stylo", version = "=0.26.0", default-features = false, features = ["servo"] }
 anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 kurbo = "0.13"
