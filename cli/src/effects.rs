@@ -36,7 +36,7 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
     use skrifa::MetadataProvider;
     // Whether a typeface is a bold one, or can be made one by itself.
     let (mut theirs, mut bold) = (std::collections::HashMap::new(), std::collections::HashMap::new());
-    let faces = bold_faces(doc);
+    let mut faces = None;
     let all: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some())).map(|(id, _)| id).collect();
     for id in all {
         let Some(node) = doc.get_node(id) else { continue };
@@ -50,7 +50,7 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
                 if nth == 0 && highest.as_ref().is_none_or(|(up, ..)| own.font_metrics().ascent > *up) { highest = Some((own.font_metrics().ascent, own.font_metrics().descent, own.font().clone())); }
                 let font = own.font();
                 let heavy = doc.get_node(run.style().brush.id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_weight.value() >= 600.0)).unwrap_or(false);
-                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && (*theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, font)) || !brings_bold(doc, run.style().brush.id, &faces)) && let Some(first) = run.positioned_glyphs().next() {
+                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && (*theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, font)) || !brings_bold(doc, run.style().brush.id, faces.get_or_insert_with(|| bold_faces(doc)))) && let Some(first) = run.positioned_glyphs().next() {
                     thin.insert((own.font().data.id(), own.font().index, own.font_size().to_bits(), first.id, run.positioned_glyphs().count()));
                 }
             }
@@ -58,6 +58,35 @@ pub fn set_right(doc: &mut BaseDocument, fonts: &mut blitz_dom::FontContext, thi
         if cfg!(target_os = "linux") && let Some((_, down, font)) = highest && !small && down.round() < down
             && *theirs.entry(font.data.id()).or_insert_with(|| crate::fonts::is_installed(fonts, &font))
             && let Some(text) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.inline_layout_data.as_mut()) { text.block_offset -= 1.0 / SCALE as f32; }
+    }
+}
+
+/// A line under or through the words of an element goes through the blocks inside it as well, where the engine draws it only
+/// for its own words. What floats, is taken out of the flow or stands in a line as one piece is left out.
+pub fn underline(doc: &mut BaseDocument) {
+    use style::values::computed::{Display, PositionProperty, TextDecorationLine as Line};
+    let drawn = |n: &blitz_dom::Node| n.primary_styles().is_some_and(|s| s.get_text().text_decoration_line.intersects(Line::UNDERLINE | Line::OVERLINE | Line::LINE_THROUGH));
+    if !doc.tree().iter().any(|(_, n)| drawn(n)) { return }
+    let all: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some()) && !drawn(n)).map(|(id, _)| id).collect();
+    for id in all {
+        let mut at = id;
+        let from = loop {
+            let Some(node) = doc.get_node(at) else { break None };
+            if at != id && drawn(node) { break Some(at) }
+            let apart = node.primary_styles().is_some_and(|s| {
+                let own = s.get_box();
+                own.float != style::computed_values::float::T::None || matches!(own.position, PositionProperty::Absolute | PositionProperty::Fixed) || own.display != Display::Inline && own.display.outside() == style::values::specified::box_::DisplayOutside::Inline
+            });
+            if apart { break None }
+            let Some(up) = node.parent.or(node.layout_parent.get()) else { break None };
+            at = up;
+        };
+        let Some(line) = from.and_then(|f| doc.get_node(f)).and_then(|n| n.primary_styles().map(|s| (*s).clone())) else { continue };
+        let colour = Color::Absolute(line.get_text().text_decoration_color.resolve_to_absolute(&line.get_inherited_text().color));
+        restyle(doc, id, |s| {
+            let (own, line) = (s.mutate_text(), line.get_text());
+            (own.text_decoration_line, own.text_decoration_style, own.text_decoration_thickness, own.text_decoration_color) = (line.text_decoration_line, line.text_decoration_style, line.text_decoration_thickness.clone(), colour);
+        });
     }
 }
 

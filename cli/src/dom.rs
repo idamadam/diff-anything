@@ -788,7 +788,7 @@ todo.push((id, vec![("style", own, style)], mark));
         let mut changed = false;
         for page in 0..=self.frames.len() { changed |= self.with(page, effects::prepare) == Some(true); }
         let mut thin = Default::default();
-        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| effects::set_right(doc, &mut fonts, &mut thin)); }
+        for page in 0..=self.frames.len() { let mut fonts = self.fonts.clone(); self.with(page, |doc| { effects::underline(doc); effects::set_right(doc, &mut fonts, &mut thin) }); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
