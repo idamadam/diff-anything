@@ -214,7 +214,7 @@
     scrollTo(x, y) { const to = typeof x === "object" && x ? x : { left: x, top: y }; if (to.left !== undefined) this.scrollLeft = to.left; if (to.top !== undefined) this.scrollTop = to.top; },
     scrollBy(x, y) { const by = typeof x === "object" && x ? x : { left: x, top: y }; this.scrollTo(this.scrollLeft + (by.left || 0), this.scrollTop + (by.top || 0)); },
     scrollIntoView() { for (let up = this.parentElement; up && up !== document.body; up = up.parentElement) if (up.scrollHeight > up.clientHeight && /auto|scroll|hidden/.test($.style(at, up.$id, "overflow-y", ""))) { const [a, b] = [this.getBoundingClientRect(), up.getBoundingClientRect()]; up.scrollTop += a.top - b.top; } },
-    animate(steps, options) { return motion(this, steps, options); }, getAnimations() { return []; }, checkVisibility() { return this.getClientRects().length > 0; },
+    animate(steps, options) { return motion(this, steps, options); }, getAnimations() { return []; }, checkVisibility() { return this.getClientRects().length > 0 && !D.away(this); },
     attachShadow(init) { return shade(this, init); }, get shadowRoot() { return shades.has(this) && shades.get(this).mode === "open" ? shades.get(this).root : null; },
     get part() { return this.getAttribute("part") || ""; }, get slot() { return this.getAttribute("slot") || ""; }, set slot(value) { this.setAttribute("slot", value); },
     setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture() { return false; }, requestFullscreen() { return Promise.reject(new TypeError("Permissions check failed")); },
@@ -242,8 +242,8 @@
   };
   const shades = new WeakMap();
   const shade = (host, init) => {
-    if (shades.has(host)) throw wrong("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError"); gap("drawing what is in a shadow root");
-    const root = document.createDocumentFragment(); root.$host = host; Object.assign(root, { host, mode: (init && init.mode) || "closed", adoptedStyleSheets: [], activeElement: null }); shades.set(host, { root, mode: root.mode }); return root;
+    if (shades.has(host)) throw wrong("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
+    const root = document.createDocumentFragment(); root.$host = host; Object.assign(root, { host, mode: (init && init.mode) || "closed", adoptedStyleSheets: [], activeElement: null }); shades.set(host, { root, mode: root.mode }); $.shade(at, host.$id, root.$id); return root;
   };
 
   // ---- elements of the web ----

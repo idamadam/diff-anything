@@ -22,13 +22,17 @@ impl HtmlParserProvider for Provider {
         HtmlProvider.parse_inner_html(change, node, html);
     }
     fn parse_document(&self, html: &str, config: DocumentConfig) -> Box<dyn Document> {
-        HtmlProvider.parse_document(html, DocumentConfig { font_ctx: Some(self.0.clone()), ua_stylesheets: sheets(), ..config })
+        let mut page = HtmlProvider.parse_document(html, DocumentConfig { font_ctx: Some(self.0.clone()), ua_stylesheets: sheets(), ..config });
+        if html.contains("shadowrootmode") { crate::shadow::adopt(&mut page.inner_mut()); }
+        page
     }
 }
 
 /// The engine's own style sheet, and what a browser has in its own for drawings.
+static OURS: std::sync::LazyLock<UserAgentStylesheet> = std::sync::LazyLock::new(|| UserAgentStylesheet::parse(&crate::boxes::sheet()));
+
 pub fn sheets() -> Vec<UserAgentStylesheet> {
-    vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
+    vec![OURS.clone(), UserAgentStylesheet::parse("svg *{transform-origin:0 0}foreignObject *{transform-origin:50% 50%}")]
 }
 
 /// Whether the last look around found no font at all.

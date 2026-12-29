@@ -12,7 +12,7 @@ pub const FIT: &str = "da-fit";
 const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
-const DEFAULTS: &str = "li{text-align:inherit}input,select,textarea{color:#000}\
+pub const DEFAULTS: &str = "li{text-align:inherit}input,select,textarea{color:#000}rt{line-height:normal}\
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
@@ -20,7 +20,7 @@ input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:1
 input[type=range]{width:129px;margin:2px}input[type=file],input[type=color]{width:auto;padding:0}";
 
 /// How the room round words that flow starts.
-const ROOM: &str = "content:\"\\a0\";";
+pub const ROOM: &str = "content:\"\\a0\";";
 
 /// The font of a page that names none.
 const PLAIN: &str = if cfg!(target_os = "macos") { "html{font-family:Times}" } else { "html{font-family:\"Times New Roman\"}" };
@@ -33,8 +33,11 @@ pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.nth-child-of.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.at-scope.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.line-clamp.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.display-webkit-box.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.text-emphasis.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.appearance.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.container-queries.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.grid-template-subgrid-value.enabled", true);
 }
 
 /// What one search leaves for the next: the tables whose columns are not shared out yet, and where to look.
@@ -49,11 +52,15 @@ pub struct Work {
     pub within: Option<Vec<NodeId>>,
     /// The properties of our own that the page's style sheets came to. See `controls::read`.
     pub names: Vec<String>,
+    /// The captions and the closed `<details>` that are not in their place yet.
+    pub boxes: crate::boxes::Boxes,
+    /// How far the small words of a `<ruby>` reach beside what they go over.
+    pub over: HashMap<NodeId, (f64, f64)>,
 }
 
 impl Work {
     /// Whether every table's columns are shared out.
-    pub fn done(&self) -> bool {
+    pub fn shared(&self) -> bool {
         self.tables.is_empty()
     }
 }
@@ -67,6 +74,8 @@ pub struct Fix {
     pub said: HashMap<String, String>,
     /// How far each side of the box is from where a browser has it: left, top, right, bottom.
     pub nudge: [f64; 4],
+    /// What its containers say. See `containers.rs`.
+    pub marks: Option<String>,
 }
 
 impl Fix {
@@ -86,6 +95,8 @@ pub struct Fits {
     pub stale: bool,
     /// The page's own rules that the engine doesn't read, said in a way that it does.
     echo: (String, Option<UserAgentStylesheet>),
+    pub containers: crate::containers::Held,
+    pub folds: crate::strips::Folds,
     /// What script put on the page itself, and which of it has changed since last time.
     pub made: HashSet<NodeId>,
     pub touched: Vec<NodeId>,
@@ -113,7 +124,9 @@ impl Fits {
             }
         }
         if moved {
-            let (sheet, names) = crate::controls::read(doc);
+            let sheets: Vec<(NodeId, String)> = crate::dom::find(doc, None, "style", usize::MAX).into_iter().map(|id| (id, crate::dom::text_of(doc, id))).collect();
+            if self.containers.read(doc, &sheets) { (self.work.within, again) = (None, true); }
+            let (sheet, names) = crate::controls::read(&sheets);
             if sheet != self.echo.0 {
                 if let Some(old) = &self.echo.1 { doc.remove_user_agent_stylesheet(old); }
                 let own = UserAgentStylesheet::parse(&sheet);
@@ -148,6 +161,7 @@ impl Fits {
             let inside: HashSet<_> = elements(doc, &self.work.within).into_iter().collect();
             self.fixes = old.extract_if(|id, _| !inside.contains(id)).collect();
         }
+        if self.work.within.is_none() { crate::letters::back(doc); }
         let mut change = doc.mutate();
         for id in old.keys() {
             if change.doc.get_node(*id).is_some() {
@@ -155,6 +169,15 @@ impl Fits {
             }
         }
         !old.is_empty()
+    }
+
+    /// Goes back to what was there before something was only tried.
+    pub fn back(&mut self, doc: &mut BaseDocument, held: HashMap<NodeId, Fix>, tried: &[NodeId]) {
+        self.fixes = held;
+        for id in tried {
+            doc.mutate().clear_attribute(*id, crate::dom::html_name(FIT));
+            if self.fixes.contains_key(id) { self.put(doc, HashMap::from([(*id, Fix::default())])); }
+        }
     }
 
     pub fn put(&mut self, doc: &mut BaseDocument, all: HashMap<NodeId, Fix>) {
@@ -171,6 +194,8 @@ impl Fits {
             if fix.nudge != [0.0; 4] {
                 held.nudge = fix.nudge;
             }
+            if fix.marks.is_some() { held.marks = fix.marks; }
+            names.extend(held.marks.clone().filter(|m| !m.is_empty()));
             for (part, css) in [("", &held.own), ("::before", &held.before), ("::after", &held.after)] {
                 if css.is_empty() {
                     continue;
@@ -300,13 +325,13 @@ fn clamp(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let Some(style) = node.primary_styles() else { return };
     let id = node.id;
     let mut fix = Fix::default();
-    if let Ok(lines) = look(doc, id, "line-clamp").parse::<usize>()
-        && let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref())
-        && let Some(last) = text.layout.lines().nth(lines.max(1) - 1)
-        && text.layout.len() > lines
+    if let Some(most) = crate::boxes::lines(doc, id)
+        && let all = crate::boxes::lines_in(doc, id)
+        && all.len() > most
+        && let Some(at) = crate::dom::rect_of(doc, id)
     {
-        let edge = if look(doc, id, "box-sizing") == "border-box" { ["top", "bottom"].iter().map(|s| px(doc, id, &format!("padding-{s}")) + px(doc, id, &format!("border-{s}-width"))).sum() } else { 0.0 };
-        fix.own = format!("max-height:{}px;", plain(last.metrics().block_max_coord as f64 / SCALE + edge));
+        let edge = if look(doc, id, "box-sizing") == "border-box" { px(doc, id, "padding-bottom") + px(doc, id, "border-bottom-width") } else { -px(doc, id, "padding-top") - px(doc, id, "border-top-width") };
+        fix.own = format!("max-height:{}px;", plain(all[most - 1].2 - at.y + edge));
         keep(doc, id, &mut fix, &["max-height"]);
     } else if style.get_position().aspect_ratio.ratio != style::values::generics::position::PreferredRatio::None && look(doc, id, "position") != "absolute" && !matches!(tag(node), "img" | "video" | "canvas" | "svg") {
         let (high, low) = (look(doc, id, "max-height"), look(doc, id, "min-height"));
@@ -698,7 +723,7 @@ fn down(css: f64) -> f64 {
 }
 
 /// How wide the engine makes something that may be as narrow, or as wide, as it likes.
-fn alone(doc: &mut BaseDocument, id: NodeId, least: bool) -> f64 {
+pub fn alone(doc: &mut BaseDocument, id: NodeId, least: bool) -> f64 {
     use taffy::{AvailableSpace, LayoutInput, LayoutPartialTree, Line, RequestedAxis, RunMode, Size, SizingMode};
     let across = if least { AvailableSpace::MinContent } else { AvailableSpace::MaxContent };
     let ask = LayoutInput {
@@ -878,7 +903,8 @@ pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, F
         for own in columns.iter().filter(|c| c.part > 0.0) { most = most.max(own.most * 100.0 / own.part); }
         let rest = columns.iter().filter(|c| c.part == 0.0).map(|c| c.most).sum::<f64>();
         if rest > 0.0 && left < 100.0 { most = most.max(if left > 0.0 { rest * 100.0 / left } else { 1e6 }); }
-        let whole = Room { least: least + gaps, most: most + gaps, set: said(doc, id, "width") != (None, None), part: 0.0 };
+        let round_it = crate::boxes::narrowest(doc, id);
+        let whole = Room { least: (least + gaps).max(round_it), most: (most + gaps).max(round_it), set: said(doc, id, "width") != (None, None), part: 0.0 };
         work.tables.insert(id, Table { deep, cells: found, columns, round, between, whole });
     }
 }

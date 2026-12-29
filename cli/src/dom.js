@@ -201,7 +201,10 @@
     get shadowRoot() { return null; }
   }
   // Text as it is read: what is not shown is left out, and what starts on a line of its own does.
+  // Whether it is put away in a <details> that is closed: anything in one but its summary.
+  const away = (element) => { for (let at = element; at; at = at.parentElement) { at = wrap(at.$page, $.closest(at.$page.at, at.$id, "details:not([open])>*")); if (!at) return false; if (at.parentElement.querySelector(":scope>summary") !== at) return true; } return false; };
   const reads = (element) => {
+    if (away(element)) return "";
     let out = ""; const page = element.$page, look = (node, name) => $.style(page.at, node.$id, name, "");
     const line = () => { out = out.replace(/ +$/, ""); if (out && !out.endsWith("\n")) out += "\n"; };
     const walk = (node) => {
@@ -211,10 +214,11 @@
         out += turn === "uppercase" ? own.toUpperCase() : turn === "lowercase" ? own.toLowerCase() : turn === "capitalize" ? own.replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : own;
         return;
       }
+      if (node.nodeType === 1 && node.parentElement.localName === "details" && away(node)) return;
       if (node.nodeType !== 1 || /^(script|style|noscript|template|textarea|input|title)$/i.test(node.localName)) return;
       if (node.localName === "br") { out += "\n"; return; }
       const shown = /^(option|optgroup)$/.test(node.localName) ? "block" : look(node, "display"); if (shown === "none") return;
-      const block = !/^(inline|contents|table-cell|table-column)/.test(shown); if (block) line();
+      const block = !/^(inline|contents|ruby|table-cell|table-column)/.test(shown); if (block) line();
       if (shown === "table-cell" && node.previousElementSibling) out += "\t";
       for (const child of node.childNodes) walk(child);
       if (block) line();
@@ -439,7 +443,7 @@
   };
   G.console = { log: (...all) => $.say(all.map(String).join(" ")), warn: (...all) => $.say(all.map(String).join(" ")), error: (...all) => $.say(all.map(String).join(" ")), info() {}, debug() {} };
   // In a compared page's own engine this is all there is: guest.js goes on from here.
-  if ($.run) return { $, G, SVG, HTML, open, wrap, bring, flatten, query, rects, around, reflect, flag, link, inOrder, sheetOf, computed, KINDS, shared, fill, kebab,
+  if ($.run) return { $, G, SVG, HTML, open, wrap, bring, flatten, query, rects, around, reflect, flag, link, inOrder, away, sheetOf, computed, KINDS, shared, fill, kebab,
     Event, EventTarget, Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, Range, Control, ClassList, DOMRect, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLButtonElement, HTMLIFrameElement, HTMLImageElement, HTMLCanvasElement, HTMLDetailsElement, HTMLMediaElement };
   open(0, null, null);
   // What has an id can be called by it.

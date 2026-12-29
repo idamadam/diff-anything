@@ -35,6 +35,14 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     fn ask<R: Default>(p: &mut Pages, at: usize, act: impl FnOnce(&mut BaseDocument) -> R) -> R {
         p.with(at, act).unwrap_or_default()
     }
+    /// The same, for what goes by where a node is on the page and not in the layout.
+    fn asked<R: Default>(p: &mut Pages, at: usize, act: impl FnOnce(&mut BaseDocument, &crate::shadow::Folds) -> R) -> R {
+        let own = p.folds.remove(&at);
+        let none = Default::default();
+        let out = p.with(at, |d| act(d, own.as_ref().unwrap_or(&none))).unwrap_or_default();
+        if let Some(own) = own { p.folds.insert(at, own); }
+        out
+    }
     give!("root", |p, at: At| ask(&mut p, at, |d| Found(number(d.root_node().id))));
     give!("kind", |p, at: At, id: Id| ask(&mut p, at, |d| match d.get_node(node(id)) {
         Some(n) if n.is_text_node() => 3,
@@ -44,19 +52,18 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     }));
     give!("tag", |p, at: At, id: Id| ask(&mut p, at, |d| d.get_node(node(id)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default()));
     give!("space", |p, at: At, id: Id| ask(&mut p, at, |d| d.get_node(node(id)).and_then(|n| n.element_data()).map(|e| e.name.ns.to_string()).unwrap_or_default()));
-    give!("parent", |p, at: At, id: Id| ask(&mut p, at, |d| Found(some(d.get_node(node(id)).and_then(|n| n.parent)))));
-    give!("children", |p, at: At, id: Id, elements: bool| ask(&mut p, at, |d| {
-        let Some(n) = d.get_node(node(id)) else { return vec![] };
-        n.children.iter().filter(|c| d.get_node(**c).is_some_and(|c| c.is_element() || (!elements && !c.is_anonymous()))).map(|c| number(*c)).collect::<Vec<f64>>()
+    give!("parent", |p, at: At, id: Id| asked(&mut p, at, |d, f| Found(some(f.parent(d, node(id))))));
+    give!("children", |p, at: At, id: Id, elements: bool| asked(&mut p, at, |d, f| {
+        f.children(d, node(id)).iter().filter(|c| d.get_node(**c).is_some_and(|c| c.is_element() || (!elements && !c.is_anonymous()))).map(|c| number(*c)).collect::<Vec<f64>>()
     }));
-    give!("within", |p, at: At, id: Id, up: Id| ask(&mut p, at, |d| {
+    give!("within", |p, at: At, id: Id, up: Id| asked(&mut p, at, |d, f| {
         let mut own = Some(node(id));
-        while let Some(at) = own { if at == node(up) { return true } own = d.get_node(at).and_then(|n| n.parent); }
+        while let Some(at) = own { if at == node(up) { return true } own = f.parent(d, at); }
         false
     }));
     // What stands right after or before it.
-    give!("beside", |p, at: At, id: Id, back: bool, elements: bool| ask(&mut p, at, |d| {
-        let all = d.get_node(node(id)).and_then(|n| n.parent).and_then(|up| d.get_node(up)).map_or(&[][..], |up| &up.children[..]);
+    give!("beside", |p, at: At, id: Id, back: bool, elements: bool| asked(&mut p, at, |d, f| {
+        let all = f.parent(d, node(id)).map(|up| f.children(d, up)).unwrap_or_default();
         let mut from = all.iter().position(|c| *c == node(id)).map_or(-1, |at| at as i32 + if back { -1 } else { 1 });
         while from >= 0 && let Some(c) = all.get(from as usize) {
             if d.get_node(*c).is_some_and(|c| c.is_element() || (!elements && !c.is_anonymous())) { return Found(number(*c)) }
@@ -64,7 +71,9 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         }
         Found(some(None))
     }));
-    give!("text", |p, at: At, id: Id| ask(&mut p, at, |d| dom::text_of(d, node(id))));
+    give!("text", |p, at: At, id: Id| asked(&mut p, at, |d, f| f.text(d, node(id))));
+    // Script gave an element a shadow root.
+    give!("shade", |p, at: At, id: Id, root: Id| { p.change(at, |d| crate::shadow::attach(d, node(id), node(root))); });
     give!("setText", |p, at: At, id: Id, value: String| {
         if !p.may_write(at, node(id), true) || !p.may_make(at, 1) { return; }
         p.change_in(at, node(id), |d| {
@@ -87,8 +96,9 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         Found(some(made))
     });
     give!("makeText", |p, at: At, value: String| if p.may_make(at, 1) { ask(&mut p, at, |d| Found(number(d.create_text_node(&value)))) } else { Found::default() });
-    give!("clone", |p, at: At, id: Id| if p.may_copy(at, node(id)) { ask(&mut p, at, |d| Found(number(dom::copy(d, node(id))))) } else { Found::default() });
+    give!("clone", |p, at: At, id: Id| if { p.unfold(at); p.may_copy(at, node(id)) } { ask(&mut p, at, |d| Found(number(dom::copy(d, node(id))))) } else { Found::default() });
     give!("insert", |p, at: At, up: Id, id: Id, before: Spot| {
+        p.unfold(at);
         if !p.may_insert(at, node(up), node(id), before) { return false; }
         if ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.parent.is_some())) { p.lift(at, node(id)); }
         p.change_in(at, node(id), |d| {
@@ -97,8 +107,9 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         });
         true
     });
-    give!("remove", |p, at: At, id: Id| if p.may_remove(at, node(id)) { p.lift(at, node(id)); });
+    give!("remove", |p, at: At, id: Id| if { p.unfold(at); p.may_remove(at, node(id)) } { p.lift(at, node(id)); });
     give!("setMarkup", |p, at: At, id: Id, html: String| {
+        p.unfold(at);
         if !p.may_write(at, node(id), false) || !p.may_make(at, html.matches('<').count() * 2) { return; }
         p.change_in(at, node(id), |d| d.mutate().set_inner_html(node(id), &html));
         p.check_deep(at, node(id));
@@ -111,10 +122,20 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         // A mark for script to find again changes nothing that is drawn, unless a style sheet asks for it: that is worked out by the engine.
         p.change_in(at, node(id), |d| dom::set_attribute(d, node(id), &name, value.as_deref()));
     });
-    give!("query", |p, at: At, id: Id, selector: String, all: bool| ask(&mut p, at, |d|
-        dom::find(d, Some(node(id)), &selector, if all { usize::MAX } else { 1 }).into_iter().map(number).collect::<Vec<f64>>()));
+    give!("query", |p, at: At, id: Id, selector: String, all: bool| asked(&mut p, at, |d, f|
+        dom::find_in(d, Some(f), Some(node(id)), &selector, if all { usize::MAX } else { 1 }).into_iter().map(number).collect::<Vec<f64>>()));
     give!("matches", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.is_element()) && d.matches_selector(node(id), &selector).unwrap_or(false)));
-    give!("closest", |p, at: At, id: Id, selector: String| ask(&mut p, at, |d| Found(some(if d.get_node(node(id)).is_some_and(|n| n.is_element()) { d.closest(node(id), &selector).ok().flatten() } else { None }))));
+    give!("closest", |p, at: At, id: Id, selector: String| asked(&mut p, at, |d, f| {
+        let mut own = Some(node(id)).filter(|id| d.get_node(*id).is_some_and(|n| n.is_element()));
+        while let Some(from) = own {
+            let found = d.closest(from, &selector).ok().flatten();
+            if !found.is_some_and(|id| f.hides(id)) { return Found(some(found)); }
+            // It came to a part of a shadow root on its way up, so it goes on above that.
+            own = found;
+            while let Some(up) = own.filter(|id| f.hides(*id)) { own = d.get_node(up).and_then(|n| n.parent); }
+        }
+        Found(some(None))
+    }));
     give!("boxes", |p, at: At, id: Id| p.boxes(at, node(id)));
     give!("textBoxes", |p, at: At, id: Id, from: usize, to: usize| p.text_boxes(at, node(id), from, to));
     give!("metrics", |p, at: At, id: Id| p.metrics(at, node(id)));
@@ -170,7 +191,7 @@ pub fn opened<R>(d: &mut BaseDocument, id: NodeId, look: impl FnOnce(&ImageData)
 }
 
 /// Red, green, blue and alpha (0 to 255) of a colour written any way a style sheet can, or nothing.
-fn colour(doc: &BaseDocument, value: &str) -> Vec<f64> {
+pub fn colour(doc: &BaseDocument, value: &str) -> Vec<f64> {
     if !doc.css_declaration_is_valid("color", value) {
         return vec![];
     }

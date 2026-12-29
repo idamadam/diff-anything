@@ -61,6 +61,8 @@ pub struct Pages {
     undressed: HashMap<(usize, NodeId), Vec<(&'static str, Option<String>)>>,
     /// What stands in for the parts of CSS that the engine leaves out, for each page.
     fits: HashMap<usize, Fits>,
+    /// What of each page is somewhere else for as long as it is laid out.
+    pub folds: HashMap<usize, crate::shadow::Folds>,
     /// Set while a compared page's own script runs: the one page it may name. And the page it named last.
     pub held: Option<crate::guest::Hold>,
     pub looking: usize,
@@ -97,7 +99,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
+        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -140,6 +142,7 @@ impl Pages {
     /// Something was changed: the layout is worked out again when next asked for.
     pub fn change<R>(&mut self, page: usize, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
+        self.unfold(page);
         self.dirty = true;
         if let Some(own) = self.fits.get_mut(&page) {
             own.stale = true;
@@ -150,6 +153,7 @@ impl Pages {
     /// The same, where all that changes is one node and what is in it.
     pub fn change_in<R>(&mut self, page: usize, id: NodeId, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
+        self.unfold(page);
         self.dirty = true;
         self.fits.entry(page).or_default().touched.push(id);
         self.with(page, act)
@@ -162,6 +166,27 @@ impl Pages {
         self.fits.insert(page, fits);
         if over { self.change_in(page, id, |doc| doc.mutate().remove_node(id)) } else { self.change(page, |doc| doc.mutate().remove_node(id)) };
     }
+
+    /// Takes what was moved for the layout back to where the page has it.
+    pub fn unfold(&mut self, page: usize) {
+        if !self.folds.get(&page).is_some_and(|own| own.any()) { return }
+        let mut own = self.folds.remove(&page).unwrap_or_default();
+        self.with(page, |doc| own.unfold(doc));
+        self.fits.entry(page).or_default().stale = true;
+        self.dirty = true;
+    }
+
+    /// Puts what is in shadow roots on the page.
+    fn fold(&mut self, page: usize) {
+        if self.folds.get(&page).is_some_and(|own| own.any()) { return }
+        let mut own = crate::shadow::Folds::default();
+        let mut first = true;
+        while self.with(page, |doc| own.fold(doc, first)) == Some(true) { self.main.resolve_at_frame_time(); first = false; }
+        if own.any() { self.fits.entry(page).or_default().stale = true; self.folds.insert(page, own); }
+    }
+
+    /// What stands for a node in the layout.
+    fn stand(&self, page: usize, id: NodeId) -> NodeId { self.folds.get(&page).map_or(id, |own| own.stand(id)) }
 
     /// Script made this node.
     pub fn made(&mut self, page: usize, id: NodeId) {
@@ -176,9 +201,11 @@ impl Pages {
 
     pub fn settle(&mut self) {
         if self.dirty {
+            for page in 0..=self.frames.len() { self.with(page, crate::shadow::quiet); }
             self.main.resolve_at_frame_time();
             // A frame takes its size from its element, and what it holds can only be laid out after that.
             for page in 0..=self.frames.len() {
+                self.fold(page);
                 self.fit(page);
             }
             self.dirty = false;
@@ -200,8 +227,18 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
+            const LAST: usize = 9;
+            // A container may be in another, and what is asked of it may make it bigger or smaller.
+            for _ in 0..if own.containers.asked() && own.work.within.is_none() { 8 } else { 0 } {
+                let more = self.with(page, |doc| { let all = own.containers.answer(doc, &own.fixes); let any = !all.is_empty(); own.put(doc, all); any });
+                if more != Some(true) { break }
+                self.main.resolve_at_frame_time();
+            }
+            let all = own.work.within.is_none();
+            if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
+            if all { self.strip(page, &mut own, crate::strips::lay); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
-            for (step, find) in [crate::controls::fill as Find, crate::controls::settle, fit::from_style, fit::columns, fit::snug, fit::from_lines].into_iter().enumerate() {
+            for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
                     let changed = self.with(page, |doc| {
                         let all = find(doc, &mut own.work, &own.fixes);
@@ -213,15 +250,32 @@ impl Pages {
                         self.main.resolve_at_frame_time();
                     }
                     // A table in a table is as wide as the room it gets there.
-                    if own.work.done() { break }
+                    if if step == LAST { own.work.boxes.done() } else { own.work.shared() } { break }
                 }
-                if step == 2 {
+                if step == 6 {
+                    let subs = self.with(page, |doc| crate::grids::subs(doc)).unwrap_or_default();
+                    if !subs.is_empty() { crate::grids::line_up(subs, &mut own, &mut |act| { self.with(page, |doc| act(doc)); self.main.resolve_at_frame_time(); }); }
+                }
+                if step == 5 {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
             }
+            // The engine takes it that lines beside a float stay as they are where only what is above them grew.
+            if all && self.with(page, |doc| { let any = crate::letters::any(doc); if any { doc.set_incremental_layout(false); } any }) == Some(true) {
+                self.main.resolve_at_frame_time();
+                self.with(page, |doc| doc.set_incremental_layout(true));
+            }
+            if all && !own.folds.is_empty() { self.strip(page, &mut own, crate::strips::cut); }
         }
         self.fits.insert(page, own);
     }
+
+    fn strip(&mut self, page: usize, own: &mut Fits, act: fn(&BaseDocument, &mut crate::strips::Folds) -> HashMap<NodeId, Fix>) {
+        if self.with(page, |doc| { let all = act(doc, &mut own.folds); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.main.resolve_at_frame_time(); }
+    }
+
+    /// The columns on a page that words are split between.
+    fn folds(&self, page: usize) -> crate::strips::Folds { self.fits.get(&page).map(|own| own.folds.clone()).unwrap_or_default() }
 
     pub fn named(&self, page: usize) -> Vec<String> { self.fits.get(&page).map(|own| own.work.names.clone()).unwrap_or_default() }
 
@@ -355,7 +409,7 @@ impl Pages {
         }
         self.with(page, |doc| {
             let found = doc.get_node(id)?.attrs()?.iter().find(|a| qualified(&a.name) == name).map(|a| a.value.to_string())?;
-            ((name != "id" || !found.starts_with(MARK)) && name != FIT).then_some(found)
+            ((name != "id" || !found.starts_with(MARK)) && name != FIT && !crate::shadow::ours(name)).then_some(found)
         })?
     }
 
@@ -363,19 +417,20 @@ impl Pages {
         let ours: Vec<&str> = self.undressed.get(&(page, id)).into_iter().flatten().filter(|(_, own)| own.is_none()).map(|(name, _)| *name).collect();
         self.with(page, |doc| {
             let attrs = doc.get_node(id).and_then(|n| n.attrs()).unwrap_or(&[]);
-            attrs.iter().filter(|a| &*a.name.local != FIT && !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !ours.contains(&&*a.name.local)).map(|a| qualified(&a.name)).collect()
+            attrs.iter().filter(|a| &*a.name.local != FIT && !crate::shadow::ours(&a.name.local) && !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !ours.contains(&&*a.name.local)).map(|a| qualified(&a.name)).collect()
         })
         .unwrap_or_default()
     }
 
     /// An element as a browser writes it, without what was put on it here.
     pub fn markup(&mut self, page: usize, id: NodeId) -> String {
+        self.unfold(page);
         const EMPTY: [&str; 18] = ["area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"];
         const RAW: [&str; 7] = ["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext"];
         fn write(doc: &BaseDocument, node: &Node, raw: bool, own: &dyn Fn(NodeId, &str) -> Option<Option<String>>, out: &mut String) {
             match &node.data {
-                NodeData::Text(text) if raw => out.push_str(&text.content),
-                NodeData::Text(text) => out.push_str(&escaped(&text.content, false)),
+                NodeData::Text(text) if raw => out.push_str(&crate::letters::said(doc, node.id, &text.content)),
+                NodeData::Text(text) => out.push_str(&escaped(&crate::letters::said(doc, node.id, &text.content), false)),
                 NodeData::Comment { contents } => { out.push_str("<!--"); out.push_str(contents); out.push_str("-->"); }
                 _ => {
                     let Some(element) = node.element_data() else { return };
@@ -403,6 +458,7 @@ impl Pages {
 
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return String::new(); }
         if let Some(fix) = self.fix(page, id) {
             // What a counter came to is not what the page says.
@@ -441,6 +497,8 @@ impl Pages {
                 "width" | "height" if nudge != [0.0; 4] && value_of(doc, id, "box-sizing") == "border-box" && let Some(own) = value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) =>
                     format!("{}px", (own + if name == "width" { nudge[2] - nudge[0] } else { nudge[3] - nudge[1] }) as f32),
                 "font-family" => quoted(&value),
+                // The engine doesn't put it together where there are more pictures than sizes for them.
+                "background" if value.is_empty() => ["color", "image", "repeat", "attachment", "position", "size", "origin", "clip"].map(|part| value_of(doc, id, &format!("background-{part}"))).join(" "),
                 "text-align" => value.replace("-moz-", "-webkit-"),
                 "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
                 "transform" if value.contains('e') => without_dust(&value),
@@ -455,6 +513,7 @@ impl Pages {
     /// x, y, width, height for each box of an element, in its own window's pixels.
     pub fn boxes(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let drawn = self.with(page, |doc| doc.get_node(id).is_some_and(|n| is_svg(n) && drawing_of(doc, id) != Some(id))).unwrap_or(false);
         if drawn {
@@ -463,7 +522,7 @@ impl Pages {
         }
         let nudge = self.nudge(page, id);
         let round = self.fix(page, id).filter(|f| f.spaced()).is_some();
-        let part = self.part(page, id);
+        let (part, folds) = (self.part(page, id), self.folds(page));
         if let Some(part) = part {
             return self.with(page, |doc| flat(turned(doc, id, part))).unwrap_or_default();
         }
@@ -472,7 +531,9 @@ impl Pages {
             if !node.is_element() || !node.has_boxes() {
                 return vec![];
             }
-            let mut rects = inline_boxes(doc, id).unwrap_or_else(|| {
+            let inline = inline_boxes(doc, id);
+            let words = inline.is_some();
+            let mut rects = inline.unwrap_or_else(|| {
                 (if doc.get_node(id).and_then(|n| n.parent).is_none_or(|up| placed(doc, up)) { doc.node_client_rects(id) } else { Default::default() }).iter().map(|r| Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)).collect()
             });
             for r in &mut rects {
@@ -483,7 +544,8 @@ impl Pages {
                 rects[0].x0 += px("margin-left");
                 rects[last].x1 -= px("margin-right");
             }
-            rects.into_iter().flat_map(|r| flat(turned(doc, id, r))).collect()
+            let rects = rects.into_iter().map(|r| turned(doc, id, r)).collect();
+            crate::strips::folded(doc, &folds, id, rects, words).into_iter().flat_map(flat).collect()
         })
         .unwrap_or_default()
     }
@@ -503,21 +565,38 @@ impl Pages {
     /// The boxes of part of a text node: one a line.
     pub fn text_boxes(&mut self, page: usize, id: NodeId, from: usize, to: usize) -> Vec<f64> {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let inside = self.with(page, |doc| doc.get_node(id).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg)).unwrap_or(false);
         if inside {
             self.dress();
             return self.with(page, |doc| crate::drawing::text_boxes(doc, id, from, to).into_iter().flat_map(flat).collect()).unwrap_or_default();
         }
-        self.with(page, |doc| text_boxes(doc, id, from, to).into_iter().flat_map(|r| flat(turned(doc, id, r))).collect()).unwrap_or_default()
+        let folds = self.folds(page);
+        self.with(page, |doc| {
+            let rects = match crate::letters::of(doc, id) {
+                Some((of, first, last, more)) => {
+                    let there = |at: usize| if at >= last { at.saturating_add_signed(more) } else { at.min(first) };
+                    let mut out = if to > last { text_boxes(doc, id, there(from.max(last)), there(to)) } else { text_boxes(doc, id, there(from), there(to.min(first))) };
+                    let own = doc.get_node(of).and_then(|n| n.before()).and_then(|b| doc.get_node(b)?.children.first().copied());
+                    if let Some(own) = own.filter(|_| from < last && to > first) { out.splice(0..0, text_boxes(doc, own, from.saturating_sub(first), to.min(last) - first)); }
+                    out
+                }
+                None => text_boxes(doc, id, from, to),
+            };
+            let rects = rects.into_iter().map(|r| turned(doc, id, r)).collect();
+            crate::strips::folded(doc, &folds, id, rects, true).into_iter().flat_map(flat).collect()
+        }).unwrap_or_default()
     }
 
     /// offset left, top, width, height; client left, top, width, height; scroll width, height.
     pub fn metrics(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let part = self.part(page, id);
         let (nudge, spaced) = (self.nudge(page, id), self.fix(page, id).is_some_and(|f| f.spaced()));
+        let folds = self.folds(page);
         self.with(page, |doc| {
             let root = doc.try_root_element().map(|n| n.id);
             let body = doc.find_body_node().map(|n| n.id);
@@ -538,6 +617,8 @@ impl Pages {
             } else {
                 blitz_dom::BoundingRect { x: at.x, y: at.y, width: at.width + nudge[2] - nudge[0], height: at.height + nudge[3] - nudge[1] }
             };
+            let mut at = at;
+            if !folds.is_empty() { let far = crate::strips::moved(doc, &folds, id); (at.x, at.y) = (at.x + far.0, at.y + far.1); }
             let border = node.unrounded_layout().border;
             let inside = |all: f64, a: f32, b: f32, own: f64| if own == 0.0 { 0.0 } else { whole(all - a as f64 - b as f64) };
             let (wide, tall) = (inside(at.width, border.left, border.right, node.client_width() as f64), inside(at.height, border.top, border.bottom, node.client_height() as f64));
@@ -549,7 +630,7 @@ impl Pages {
                 spill[1] = spill[1].max(whole(low));
             }
             // The words in a field are not the page's to scroll.
-            if node.element_data().is_some_and(|e| matches!(&*e.name.local, "input" | "select")) { spill = [wide, tall]; }
+            if node.element_data().is_some_and(|e| matches!(&*e.name.local, "input" | "select")) || crate::boxes::shut(doc, node) { spill = [wide, tall]; }
             let mut out = vec![whole(at.x), whole(at.y), whole(at.width), whole(at.height), border.left as f64, border.top as f64, wide, tall, spill[0], spill[1]];
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
@@ -669,12 +750,13 @@ impl Pages {
         let mut order: Vec<usize> = (1..=self.frames.len()).collect();
         order.sort_by_key(|page| std::cmp::Reverse(self.chain(*page).len()));
         for page in order {
+            let folds = self.folds(page);
             let drawn = self.with(page, |doc| {
                 let (w, h) = doc.viewport().logical_size();
                 let (w, h) = ((w * DENSITY).round() as u32, (h * DENSITY).round() as u32);
                 let mut scene = anyrender::Scene::new();
                 anyrender::PaintScene::push_clip_layer(&mut scene, peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, w as f64, h as f64));
-                blitz_paint::paint_scene(&mut scene, doc, 1.0, w, h, 0, 0);
+                crate::strips::paint(&mut scene, doc, &folds, (w, h));
                 anyrender::PaintScene::pop_layer(&mut scene);
                 scene
             });
@@ -719,7 +801,13 @@ impl Pages {
         self.ink();
         self.dress();
         self.reveal();
+        crate::boxes::dress(self, self.frames.len());
+        crate::tiles::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
+        self.dirty = true;
+        self.settle();
+        // A picture that a style sheet asked for just now is there once it is looked for.
+        for page in 0..=self.frames.len() { self.with(page, |doc| doc.handle_messages()); }
         self.dirty = true;
         self.settle();
         for (page, id, own) in std::mem::take(&mut self.laid) { self.with(page, |doc| doc.set_custom_widget(id, own)); }
@@ -728,7 +816,8 @@ impl Pages {
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut drawn = anyrender::Scene::new();
-        blitz_paint::paint_scene(&mut drawn, &mut self.main, 1.0, w, h, 0, 0);
+        let folds = self.folds(0);
+        crate::strips::paint(&mut drawn, &mut self.main, &folds, (w, h));
         crate::picture::like_chrome(&mut drawn);
         let mut pixels = vec![];
         anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h).render_to_vec(
@@ -821,7 +910,7 @@ pub fn drawing_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
 
 /// A box as it comes out after everything around it has been turned, scaled or nudged with `transform`.
 pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
-    let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| Point::new(x, y));
+    let mut corners = [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)].map(|(x, y)| euclid::default::Point3D::new(x, y, 0.0));
     let (mut at, mut any) = (Some(id), false);
     while let Some(id) = at {
         let Some(node) = doc.get_node(id) else { break };
@@ -834,8 +923,11 @@ pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
             let turn = Affine::new([c[0], c[1], c[2], c[3], c[4] / scale, c[5] / scale]);
             for corner in &mut corners {
                 let moved = turn * Point::new(corner.x - own.x, corner.y - own.y);
-                *corner = Point::new(moved.x + own.x, moved.y + own.y);
+                (corner.x, corner.y) = (moved.x + own.x, moved.y + own.y);
             }
+            any = true;
+        } else if let Some(turn) = crate::turns::turn(doc, id) {
+            crate::turns::move_points(doc, id, &turn, &mut corners);
             any = true;
         }
         at = node.parent;
@@ -990,7 +1082,7 @@ fn lowest(doc: &BaseDocument, id: NodeId, first: bool) -> f64 {
     made.into_iter().fold(out, |low, child| low.max(lowest(doc, child, false)))
 }
 
-fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rect> {
+pub fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rect> {
     let Some(root) = text_root(doc, id) else { return vec![] };
     let Some(text) = root.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { return vec![] };
     let map = &text.offset_map;
@@ -998,7 +1090,7 @@ fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rec
     run_boxes(doc, root, |range| range.start < b && range.end > a)
 }
 
-fn text_root(doc: &BaseDocument, id: NodeId) -> Option<&Node> {
+pub fn text_root(doc: &BaseDocument, id: NodeId) -> Option<&Node> {
     let has = |node: &Node| node.element_data().and_then(|e| e.inline_layout_data.as_ref()).is_some_and(|t| t.offset_map.layout_range(id.as_u64()).is_some());
     let mut at = doc.get_node(id)?.parent;
     while let Some(up) = at {
@@ -1064,6 +1156,8 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     let mut stack = vec![id];
     while let Some(at) = stack.pop() {
         let node = doc.get_node(at)?;
+        // What is lifted out of the line, such as the small words of a <ruby>, is no part of it.
+        if at != id && node.is_element() && matches!(value_of(doc, at, "position").as_str(), "absolute" | "fixed") { continue; }
         if node.is_text_node() {
             texts.push(at.as_u64());
         }
@@ -1126,7 +1220,7 @@ pub fn make(doc: &mut BaseDocument, space: &str, tag: &str) -> NodeId {
 pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
     match doc.get_node(id) {
         Some(node) => match &node.data {
-            NodeData::Text(text) => text.content.to_string(),
+            NodeData::Text(text) => crate::letters::said(doc, id, &text.content),
             NodeData::Comment { contents } => contents.to_string(),
             _ => { let mut out = String::new(); gather(doc, node, &mut out); out }
         },
@@ -1137,7 +1231,7 @@ pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
 fn gather(doc: &BaseDocument, node: &Node, out: &mut String) {
     for child in &node.children {
         if let Some(child) = doc.get_node(*child) {
-            if let NodeData::Text(text) = &child.data { out.push_str(&text.content) } else { gather(doc, child, out) }
+            if let NodeData::Text(text) = &child.data { out.push_str(&crate::letters::said(doc, child.id, &text.content)) } else { gather(doc, child, out) }
         }
     }
 }
@@ -1153,7 +1247,7 @@ pub fn set_attribute(doc: &mut BaseDocument, id: NodeId, name: &str, value: Opti
 }
 
 /// Words as a browser writes them in markup.
-fn escaped(words: &str, quoted: bool) -> String {
+pub fn escaped(words: &str, quoted: bool) -> String {
     let out = words.replace('&', "&amp;").replace('\u{a0}', "&nbsp;").replace('<', "&lt;").replace('>', "&gt;");
     if quoted { out.replace('"', "&quot;") } else { out }
 }
@@ -1173,7 +1267,8 @@ fn way_to(doc: &BaseDocument, id: NodeId) -> String {
 
 /// What a selector is about inside a node, or on the page, in order: the first so many. The engine's own way there counts through
 /// a node's neighbours at every step.
-pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> {
+pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> { find_in(doc, None, inside, selector, most) }
+pub fn find_in(doc: &BaseDocument, folds: Option<&crate::shadow::Folds>, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> {
     let root = inside.unwrap_or(doc.root_node().id);
     // The engine takes `:scope` for the top of the page, so where the node is gets written out.
     let own = selector.contains(":scope").then(|| selector.replace(":scope", &way_to(doc, root)));
@@ -1183,7 +1278,7 @@ pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: us
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else { continue };
         if id != root && node.matches_selector_raw(&list) { out.push(id); if out.len() == most { break } }
-        stack.extend(node.children.iter().rev().copied());
+        match folds { Some(own) => stack.extend(own.children(doc, id).into_iter().rev()), None => stack.extend(node.children.iter().rev().copied()) }
     }
     out
 }
