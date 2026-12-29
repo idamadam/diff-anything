@@ -44,6 +44,9 @@ globalThis.Words = (() => {
     return (a || "none") + " -> " + (b || "none");
   };
   const FACT = re(`[^\\s“”"'\\(\\),;]*\\p{N}(?:[^\\s“”"'\\(\\);]*[\\p{L}\\p{N}_%])?|(?<!${W})(?:not|no|never|without|cannot|can't|won't|don't|mon|tues|wednes|thurs|fri|satur|sun)(?:day)?(?!${W})`, "gi");
+  const UNIT = /^(second|minute|hour|night|day|weekday|week|month|year|working|business)s?$/i;
+  // A number with what it counts: "5 days", not "5". Null where it counts something else than it did.
+  const counted = (texts, fact) => { const all = texts.flatMap((text) => [...text.matchAll(re(`(?<![\\p{L}\\p{N}])${escaped(fact)}(?![\\p{L}\\p{N}])(?:\\s+(\\p{L}+))?`, "gi"))]); const one = all.find((m) => m[1] && UNIT.test(m[1])); return one ? one[0] : fact; };
   const facts = (texts) => texts.flatMap((text) => text.match(FACT) || []).filter((one) => !["mon", "sun", "fri"].includes(one.toLowerCase()));
 
   // ---- the groups: the page's own notes, each with a letter and the (change, property) pairs it speaks for
@@ -219,6 +222,14 @@ globalThis.Words = (() => {
       if (rewritten) one.more.push("was: " + cut(removed.join(" ... "), 420), "now: " + cut(added.join(" ... "), 420));
       if ((copy || rewritten) && change.words) {
         const [a, b] = [facts(removed), facts(added)], low = (list) => list.map((word) => word.toLowerCase()), minus = unique(a.filter((word) => !low(b).includes(word.toLowerCase()))), plus = unique(b.filter((word) => !low(a).includes(word.toLowerCase())));
+        // A sentence said another way: what it still says is told, or it reads as new.
+        const whole_was = facts([clean((change.before || {}).text)]), whole_now = low(facts([clean((change.after || {}).text)])), of_side = (side, fact) => counted([clean((change[side] || {}).text)], fact);
+        if (many === 1 && (rewritten || removed.length > 1 || clean(removed[0]).split(" ").length > 3) && change.before && change.after) {
+          one.both = unique(whole_was.filter((fact) => /\p{N}/u.test(fact) && whole_now.includes(fact.toLowerCase()) && of_side("before", fact).toLowerCase() === of_side("after", fact).toLowerCase()).map((fact) => of_side("after", fact)));
+          const other = unique(whole_was.filter((fact) => /\p{N}/u.test(fact) && whole_now.includes(fact.toLowerCase()) && of_side("before", fact) !== of_side("after", fact) && [of_side("before", fact), of_side("after", fact)].every((words) => words !== fact)).map((fact) => of_side("before", fact) + " -> " + of_side("after", fact)));
+          if (other.length) one.warn.push("facts changed: " + other.join(", "));
+          if (one.both.length) one.hint.push("in both versions, so neither new nor changed: " + one.both.join(", "));
+        }
         // Two times in one row that were in order, and are not now: it arrives before it leaves.
         const row_of = (node) => node && (node.closest("tr") || node.parentElement), clocks = (node) => { const all = node ? kids(node).map((one) => /^(\d{1,2}):(\d\d)$/.exec(clean(textOf(one)))).filter(Boolean).map((m) => [m[0], m[1] * 60 + +m[2]]) : []; return all; };
         const [first_two, now_two] = ["before", "after"].map((side) => clocks(row_of(element(change, side)))); if (many === 1 && first_two.length === now_two.length) for (let i = 1; i < now_two.length; i++) if ([now_two[i][0], now_two[i - 1][0]].includes(clean(change.after.text)) && now_two[i][1] < now_two[i - 1][1] && first_two[i][1] >= first_two[i - 1][1]) one.warn.push(now_two[i][0] + " now comes before the " + now_two[i - 1][0] + " to its left. In order until now, so it looks like a mistake");
@@ -231,7 +242,8 @@ globalThis.Words = (() => {
         if (many === 1 && !rewritten && nodes[0] && left !== came && [left, came].every((words) => /\p{L}{3}/u.test(words) && words.split(" ").length < 5)) {
           const from = alone(came, old), to = alone(left, page.body), moved = from && alone(came, page.body) ? spotOf(from) : null, went = to && alone(left, old) ? spotOf(to) : null, here = spotOf(nodes[0]);
           if (moved || went) {
-            told = true; one.body = [quoted(left, 60) + " out, " + quoted(came, 60) + " in", ...said.filter((words, at) => !rows[at].text)].join("; "); one.hint.push([went && quoted(left, 30) + (went === here ? " only moved along, still " : " is now ") + went, moved && quoted(came, 30) + (moved === here ? " only moved along, it was " + moved : " came from " + moved.replace(/^in /, "")), !from && quoted(came, 30) + " is new on the page"].filter(Boolean).join("; "));
+            const along = (spot, node) => { const row = label(node); return spot + (row ? ", " + row : ""); };
+            told = true; one.body = [quoted(left, 60) + " out, " + quoted(came, 60) + " in", ...said.filter((words, at) => !rows[at].text)].join("; "); one.hint.push([went && quoted(left, 30) + (went === here ? " only moved along, still " + along(went, to) : " is now " + went), moved && quoted(came, 30) + (moved === here ? " only moved along, it was " + along(moved, from) : " came from " + moved.replace(/^in /, "")), !went && to && quoted(left, 30) + " is out of this place only, still " + along(spotOf(to), to), !from && quoted(came, 30) + " is new on the page"].filter(Boolean).join("; "));
             if (moved && !squash(text).includes(squash(left))) one.warn.push(quoted(left, 30) + " is gone: it now appears nowhere on the page. Ask with a ? line if that was meant");
           }
         }
@@ -303,7 +315,7 @@ globalThis.Words = (() => {
     if (loose.length > MEMBERS) loose.push("and " + loose.splice(MEMBERS).length + " more like these. --json lists them all, under check and broke");
     const heads = all.filter((node) => /^h[1-3]$/.test(node.localName) && shown(node)), top = heads.find((node) => node.localName === "h1"), title = page.querySelector("head > title");
     return { lines: [...lines, ...apart.map((words) => "= " + words)], loose, page: text, was: clean(textOf(old)), top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
-      groups: groups.map(({ id, title, quote, rows, n, pairs, warn, hint }) => ({ id, title, quote, rows, n, pairs, warn, hint })) };
+      groups: groups.map(({ id, title, quote, rows, n, pairs, warn, hint, both }) => ({ id, title, quote, rows, n, pairs, warn, hint, ...(both && both.length ? { both } : {}) })) };
   }
 
   // How the annotations came out: which run into each other, and every word of them.
@@ -498,6 +510,7 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
     const { page, was = "" } = state.look, has = (text, words) => squash(text).includes(squash(words)), by = new Map(state.data.changes.map((change) => [change.n, change]));
     return one.n.flatMap((n) => { const { before, after } = by.get(n) || {}, [a, b] = [before, after].map((side) => clean((side || {}).text)), short = (text) => text && text.split(" ").length <= 4 && /\p{L}{3}/u.test(text); return a === b || (a && b && !several) ? [] : [...(short(b) && !has(was, b) ? [b] : []), ...(short(a) && !has(page, a) ? [a] : [])]; });
   };
+  const SAID = /\b(label|text|word|words|wording|name|title|sentence)\b/i;
   const stems = (text) => (text || "").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)?.map((word) => word.slice(0, 5)) || [];
 
   // What the picture says now, and what is worth another line.
@@ -522,10 +535,13 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
       const others = new Set(groups.filter((one) => !item.refs.includes(one.id)).flatMap((one) => passed(state, one, true)));
       const own = groups.filter((one) => item.refs.includes(one.id)), all = own.reduce((sum, one) => sum + one.n.length, 0), text = squash((item.title || "") + item.say), lost = all < 2 ? [] : unique(own.flatMap((one) => passed(state, one, own.length > 1))).filter((name) => !others.has(name) && !name.split(" ").some((word) => word.length > 2 && text.includes(squash(word))));
       if (lost.length) bad.push(item.refs.join(" ") + ": does not name " + lost.slice(0, 5).map((name) => quoted(name, 24)).join(", ") + ". Say what came and what went");
+      const grew = /(?<!\b(?:no|any) )\b(longer|wider|bigger|larger|taller|narrower|smaller)\b/i.exec(item.title + " " + item.say); if (grew && own.length && own.every((one) => one.rows.length && one.rows.every((row) => row.text)) && !SAID.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + grew[1] + '", but only its words changed, not its size');
+      // Said another way is not made shorter: the number is the same.
+      const less = !grew && own.length === 1 && (own[0].both || []).length && !own[0].warn.some((words) => words.startsWith("facts changed")) && /(?<!\b(?:no|not|any) )\b(shorter|longer|sooner|faster|quicker|slower|cheaper|stricter)\b/i.exec(item.title + " " + item.say);
+      if (less && !SAID.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + less[1] + '", but ' + own[0].both.join(" and ") + (own[0].both.length > 1 ? " are" : " is") + " the same in both versions. Say what else changed");
       // Letters written from memory land on the wrong thing: the words are then those of one nobody spoke about.
       const says = (one) => passed(state, one, true).find((name) => name.split(" ").every((word) => word.length < 3 || text.includes(squash(word)))), meant = own.length && !own.some(says) && left.find(says);
       if (meant) bad.push(item.refs.join(" ") + ": is about " + quoted(says(meant), 24) + ", and that is " + meant.id + ". Check your letters against the list");
-      const grew = /(?<!\b(?:no|any) )\b(longer|wider|bigger|larger|taller|narrower|smaller)\b/i.exec(item.title + " " + item.say); if (grew && own.length && own.every((one) => one.rows.length && one.rows.every((row) => row.text)) && !/\b(label|text|word|words|wording|name|title|sentence)\b/i.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + grew[1] + '", but only its words changed, not its size');
     }
     // The words of the thing asked about, not of its place: "names change on Thursday" does not say that Jonas is gone.
     const asks = said.items.filter((item) => item.check), top = stems(said.headline + " " + said.summary), of = (item) => groups.filter((one) => item.refs.includes(one.id)), lost_of = (item) => of(item).flatMap((one) => [...one.warn.join(" ").matchAll(/“([^”]+)” is gone|"([^"]+)" is gone/g)].map((m) => m[1] || m[2]));

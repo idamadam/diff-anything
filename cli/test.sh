@@ -166,6 +166,15 @@ printf '<body style="width:300px"><p>Stay</p><button>Send</button></body>' > was
 printf '<body style="width:300px"><p>Stay</p><button style="height:60px">Send</button><p>Boost</p></body>' > now.html
 check "two to mix up" 0 "a  " "b  " -- was.html now.html --out mixed.png
 say '# Boost added, taller button\na: Boost row | A new line at the end' "the wrong letter" 0 'a: is about "Boost", and that is b.' -- annotate mixed.png
+printf '<body style="width:400px"><p>Your refund arrives in 5 days. We email you when it is sent.</p></body>' > was.html
+printf '<body style="width:400px"><p>The money is on your card within 5 days, and a mail follows.</p></body>' > now.html
+printf '<body style="width:400px"><p>The money is on your card within 5 weeks, and a mail follows.</p></body>' > late.html
+check "a fact that stayed" 0 "in both versions, so neither new nor changed: 5 days" -- was.html now.html --out same.png
+say '# Refund reworded\na: Refund | The promise is shorter' "a promise that did not change" 0 'a: says "shorter", but 5 days is the same in both versions' -- annotate same.png
+check "another unit" 0 "facts changed: 5 days -> 5 weeks" -- was.html late.html --out late.png
+printf '<table><tr><th>Time<th>Tue<th>Wed<tr><td>14:00<td>Yoga<td>Rowing<tr><td>18:00<td>Boxing<td>Yoga</table>' > was.html
+printf '<table><tr><th>Time<th>Tue<th>Wed<tr><td>14:00<td>Boxing<td>Rowing<tr><td>18:00<td>Climbing<td>Yoga</table>' > now.html
+check "a slot taken over" 0 '"Yoga" is out of this place only, still in column "Wed", row "18:00"' -- was.html now.html --out slot.png
 check "nothing to annotate" 1 "was not drawn by diff-anything. First run:" -- annotate nowhere.png --notes notes.txt
 echo '<p>More</p>' >> after.html
 check "the files moved on" 1 "have changed since this was drawn" -- annotate diff.png --notes notes.txt
