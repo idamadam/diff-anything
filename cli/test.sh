@@ -50,7 +50,7 @@ check "json with a page" 0 ',"pageFile": "' -- before.html after.html --json --h
 check "the page, through page" 0 '"total": 10' ',"picture": "' -- page page.html --png again.png
 check "the page, through render" 0 '"total": 10' -- render page.html --png again2.png
 if cmp -s again.png j.png && cmp -s again.png again2.png; then ok; else no "a page gives the picture it was made for"; fi
-check "the page as --out" 0 "yet: $work/old.png" -- before.html after.html --out old.html
+check "the page as --out" 0 "diff-anything annotate $work/old.png" -- before.html after.html --out old.html
 [ -s old.html ] && ok || no "the page as --out"
 check "every option" 0 "without your words yet: " -- --side --bands --fit 1200 --close-ups none --labels "Old, New" --theme none before.html after.html --out all.png
 for part in "" more page pictures; do check "help $part" 0 "diff-anything" -- --help $part; done
@@ -156,6 +156,16 @@ say 'Rounder corners all over' "no letter" 1 'names no difference. Start it with
 say '{"notes":[{"changes":[99]}]}' "no such number" 1 'note 1: there is no "99".' -- annotate diff.png
 say '{"notes":[\n}' "broken json" 1 "The JSON does not parse: " "line 2" -- annotate diff.png
 if newer diff.png before-it; then no "drawn again after a mistake"; else ok; fi
+check "drawn for a copy" 0 "without your words yet: " -- before.html after.html --width 380 --out first.png
+cp first.png copy.png
+say '# Softer\na: T | S' "a picture that was copied" 0 "Drawn: " -- annotate copy.png
+say '# Softer\na: T | S' "its own width again" 0 "Drawn: " -- annotate first.png --width 380
+say '# Softer\na: T | S' "another width" 1 "This was measured 380 wide" -- annotate first.png --width 500
+say '# Softer\na: T | S' "named by its small copy" 0 "Drawn: $work/first.png" -- annotate first.small.png
+printf '<body style="width:300px"><p>Stay</p><button>Send</button></body>' > was.html
+printf '<body style="width:300px"><p>Stay</p><button style="height:60px">Send</button><p>Boost</p></body>' > now.html
+check "two to mix up" 0 "a  " "b  " -- was.html now.html --out mixed.png
+say '# Boost added, taller button\na: Boost row | A new line at the end' "the wrong letter" 0 'a: is about "Boost", and that is b.' -- annotate mixed.png
 check "nothing to annotate" 1 "was not drawn by diff-anything. First run:" -- annotate nowhere.png --notes notes.txt
 echo '<p>More</p>' >> after.html
 check "the files moved on" 1 "have changed since this was drawn" -- annotate diff.png --notes notes.txt
