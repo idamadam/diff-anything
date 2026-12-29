@@ -12,7 +12,7 @@ pub const FIT: &str = "da-fit";
 const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
-const DEFAULTS: &str = "input,select,textarea{color:#000}\
+const DEFAULTS: &str = "li{text-align:inherit}input,select,textarea{color:#000}\
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{width:12.8625em;border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
@@ -501,6 +501,38 @@ fn by_column(doc: &BaseDocument, table: NodeId) -> Option<Vec<NodeId>> {
         !n.attrs().unwrap_or(&[]).iter().any(|a| &*a.name.local == "colspan" && a.value != "1") && n.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) == "Auto")
     }));
     (plain && !cells.is_empty()).then_some(cells)
+}
+
+/// Words take up whole 64ths of a dot in a browser, rounded up. That is too little to see, but where one box gets all
+/// the room that is left in a row, its margin is what they all come to.
+pub fn snug(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    let auto = |id: NodeId| doc.get_node(id).and_then(|n| n.primary_styles().map(|s| [format!("{:?}", s.slow_clone_margin_left()), format!("{:?}", s.slow_clone_margin_right())].iter().any(|m| m == "Auto"))).unwrap_or(false);
+    for id in elements(doc) {
+        let Some(node) = doc.get_node(id) else { continue };
+        if !look(doc, id, "display").ends_with("flex") || !node.children.iter().any(|c| auto(*c)) {
+            continue;
+        }
+        let mut stack = node.children.to_vec();
+        while let Some(at) = stack.pop() {
+            let Some(node) = doc.get_node(at).filter(|n| n.is_element()) else { continue };
+            let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else {
+                stack.extend(node.children.iter().copied());
+                continue;
+            };
+            let row = node.parent.is_some_and(|up| look(doc, up, "display").ends_with("flex") && look(doc, up, "flex-direction").starts_with("row"));
+            if !row || text.layout.len() != 1 || look(doc, at, "flex-grow") != "0" || !node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) == "Auto") {
+                continue;
+            }
+            const PART: f64 = 64.0 * SCALE;
+            let own = node.unrounded_layout();
+            let edges = if look(doc, at, "box-sizing") == "border-box" { 0.0 } else { (own.padding.left + own.padding.right + own.border.left + own.border.right) as f64 };
+            let mut fix = Fix { own: format!("min-width:{}px;", (own.size.width as f64 * PART - 0.01).ceil() / PART - edges), ..Default::default() };
+            keep(doc, at, &mut fix, &["min-width"]);
+            add(&mut out, at, fix);
+        }
+    }
+    out
 }
 
 /// Asks each table that is wider than it needs to be how wide its columns would be if it weren't.

@@ -137,7 +137,7 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
-            for find in [fit::from_style, fit::widest, fit::columns, fit::from_lines] {
+            for find in [fit::from_style, fit::widest, fit::columns, fit::snug, fit::from_lines] {
                 let changed = self.with(page, |doc| {
                     let all = find(doc, &mut own.tables);
                     let any = !all.is_empty();
@@ -288,6 +288,7 @@ impl Pages {
             let value = doc.resolved_style_value(id, name);
             Some(match name {
                 "font-family" => quoted(&value),
+                "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
                 "transform" if value.contains('e') => without_dust(&value),
                 "display" if value == "inline" && doc.get_node(id).is_some_and(|n| is_svg(n) && n.element_data().is_some_and(|e| &*e.name.local == "text")) => "block".into(),
                 _ => value,
@@ -455,6 +456,16 @@ impl Pages {
 
 fn viewport(width: u32, height: u32) -> Viewport {
     Viewport::new((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32, DENSITY, ColorScheme::Light)
+}
+
+/// A length that came out of the layout, in the 64ths of a dot that a browser counts in.
+fn in_parts(length: &str) -> String {
+    const PART: f64 = 64.0 * DENSITY as f64;
+    let Some(own) = length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| (v * PART).fract().abs() > 0.01) else { return length.into() };
+    let own = (own * PART).floor() / PART;
+    let places = 5usize.saturating_sub((own.abs().max(1.0)).log10() as usize);
+    let text = format!("{own:.places$}");
+    format!("{}px", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
 /// A quarter turn has a cosine of nought, and not of one part in a million million.
