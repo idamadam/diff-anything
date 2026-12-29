@@ -352,7 +352,7 @@ impl Pages {
                             let value = value_of(doc, id, name);
                             // `auto` may only mean that the engine does not read this from an attribute.
                             if !value.is_empty() && value != "auto" {
-                                style.push_str(&format!("{name}:{};", web_colour(&nearby(&value))));
+                                style.push_str(&format!("{name}:{};", if *name == "filter" { hexed(&nearby(&value)) } else { web_colour(&nearby(&value)) }));
                             }
                         }
                         let mark = node.attr(LocalName::from("id")).is_none().then(|| format!("{MARK}{}", id.as_u64()));
@@ -786,16 +786,19 @@ impl Pages {
         })); }
         let mut changed = false;
         for page in 0..=self.frames.len() { changed |= self.with(page, effects::prepare) == Some(true); }
+        let mut thin = Default::default();
+        for page in 0..=self.frames.len() { self.with(page, |doc| effects::set_right(doc, &mut thin)); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
         let folds = self.folds(0);
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         let ground = Rect::new(0.0, 0.0, w as f64, h as f64);
-        if changed {
+        if changed || !thin.is_empty() {
             let mut all = anyrender::Scene::new();
             all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
             crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
+            effects::embolden(&mut all, &thin);
             let all = effects::finish(all, w, h);
             renderer.render_to_vec(|scene| scene.append_scene(all, Affine::IDENTITY), &mut pixels);
         } else {
@@ -821,6 +824,15 @@ fn web_colour(value: &str) -> String {
     let part: Vec<f32> = inside.split([' ', '/']).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap_or(0.0)).collect();
     let [r, g, b] = [0, 1, 2].map(|at| (part.get(at).unwrap_or(&0.0).clamp(0.0, 1.0) * 255.0).round());
     format!("rgba({r}, {g}, {b}, {})", part.get(3).unwrap_or(&1.0))
+}
+
+/// A drawing's renderer reads the colour of a shadow in a filter only as `#c000cc`.
+fn hexed(value: &str) -> String {
+    let Some(at) = value.find("rgb") else { return value.into() };
+    let Some((inside, after)) = value[at..].split_once('(').and_then(|(_, rest)| rest.split_once(')')) else { return value.into() };
+    let part: Vec<f32> = inside.split([',', ' ', '/']).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap_or(0.0)).collect();
+    let [r, g, b] = [0, 1, 2].map(|n| part.get(n).copied().unwrap_or(0.0).round() as u8);
+    format!("{}#{r:02x}{g:02x}{b:02x}{:02x}{}", &value[..at], (part.get(3).unwrap_or(&1.0) * 255.0).round() as u8, hexed(after))
 }
 
 /// A style's `url("page#name")` as the `url(#name)` a drawing's renderer can follow.

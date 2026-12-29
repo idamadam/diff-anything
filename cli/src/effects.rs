@@ -26,6 +26,50 @@ pub fn restyle(doc: &mut BaseDocument, id: NodeId, act: impl FnOnce(&mut Compute
     if let Some(own) = data.styles.primary.as_mut() { act(style::servo_arc::Arc::make_mut(own)); }
 }
 
+/// The runs of letters of a typeface that has no bold one and should be bold: its data, their size, the first of them and
+/// how many there are. The engine draws them as thin as they are.
+pub type Thin = std::collections::HashSet<(u64, u32, u32, u32, usize)>;
+
+/// Sets every text where a browser does, and finds what has to be made bold. A browser on Linux rounds how far the letters
+/// go up and down to whole dots, and takes one from above for below where what is below was rounded down.
+pub fn set_right(doc: &mut BaseDocument, thin: &mut Thin) {
+    use skrifa::MetadataProvider;
+    // Whether a typeface is a bold one, or can be made one by itself.
+    let mut bold = std::collections::HashMap::new();
+    let all: Vec<NodeId> = doc.tree().iter().filter(|(_, n)| n.element_data().is_some_and(|e| e.inline_layout_data.is_some())).map(|(id, _)| id).collect();
+    for id in all {
+        let Some(node) = doc.get_node(id) else { continue };
+        let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
+        let small = matches!(crate::controls::tag(node), "rt" | "rp");
+        let mut highest: Option<(f32, f32)> = None;
+        for (nth, line) in text.layout.lines().enumerate() {
+            for item in line.items() {
+                let parley::PositionedLayoutItem::GlyphRun(run) = item else { continue };
+                let own = run.run();
+                if nth == 0 && highest.is_none_or(|(up, _)| own.font_metrics().ascent > up) { highest = Some((own.font_metrics().ascent, own.font_metrics().descent)); }
+                let font = own.font();
+                let heavy = doc.get_node(run.style().brush.id).and_then(|n| n.primary_styles().map(|s| s.get_font().font_weight.value() >= 600.0)).unwrap_or(false);
+                if heavy && !*bold.entry((font.data.id(), font.index)).or_insert_with(|| skrifa::FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|f| f.attributes().weight.value() >= 600.0 || f.axes().iter().any(|a| a.tag() == skrifa::Tag::new(b"wght")))) && let Some(first) = run.positioned_glyphs().next() {
+                    thin.insert((own.font().data.id(), own.font().index, own.font_size().to_bits(), first.id, run.positioned_glyphs().count()));
+                }
+            }
+        }
+        if cfg!(target_os = "linux") && let Some((_, down)) = highest && !small && down.round() < down
+            && let Some(text) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.inline_layout_data.as_mut()) { text.block_offset -= 1.0 / SCALE as f32; }
+    }
+}
+
+/// Makes them bold as Chrome's renderer does: by a line round each letter, thinner for bigger letters.
+pub fn embolden(scene: &mut Scene, thin: &Thin) {
+    for c in &mut scene.commands {
+        let RenderCommand::GlyphRun(run) = c else { continue };
+        let Some(first) = run.glyphs.first() else { continue };
+        if !thin.contains(&(run.font_data.data.id(), run.font_data.index, run.font_size.to_bits(), first.id, run.glyphs.len())) { continue }
+        let share = 1.0 / 24.0 + (1.0 / 32.0 - 1.0 / 24.0) * ((run.font_size as f64 - 9.0) / 27.0).clamp(0.0, 1.0);
+        run.embolden = Vec2::splat(run.font_size as f64 * share / 2.0);
+    }
+}
+
 /// Marks every element that something is done to. Says whether there is any.
 pub fn prepare(doc: &mut BaseDocument) -> bool {
     use style::values::computed::basic_shape::ClipPath;
@@ -34,6 +78,11 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
     let mut any = false;
     for id in all {
         let Some(node) = doc.get_node(id).filter(|n| !n.parent.and_then(|p| doc.get_node(p)).is_some_and(crate::dom::is_svg)) else { continue };
+        // The renderer's shadows are too hard: it takes the spread of a blur for the root of twice its square.
+        if node.primary_styles().is_some_and(|s| s.get_effects().box_shadow.0.iter().any(|s| s.base.blur.px() > 0.0)) {
+            restyle(doc, id, |s| for shadow in s.mutate_effects().box_shadow.0.iter_mut() { shadow.base.blur = NonNegativeLength::new(shadow.base.blur.px() * std::f32::consts::SQRT_2); });
+        }
+        let Some(node) = doc.get_node(id) else { continue };
         let Some(own) = node.primary_styles() else { continue };
         let effects = own.get_effects();
         let (faded, filtered) = (effects.opacity < 1.0, !effects.filter.0.is_empty());
@@ -49,13 +98,17 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
         if !node.has_boxes() || effects.opacity == 0.0 { continue }
         let cut = !matches!(own.get_svg().clip_path, ClipPath::None | ClipPath::Url(_));
         let masked = own.get_svg().mask_image.0.iter().any(|i| !matches!(i, GenericImage::None));
-        if !faded && !filtered && !cut && !masked && effects.backdrop_filter.0.is_empty() { continue }
-        let size = node.final_layout().size;
+        // A picture that is a drawing: the engine leaves its corners as they are.
         let edge = own.get_border();
-        let round = [&edge.border_top_left_radius, &edge.border_top_right_radius, &edge.border_bottom_right_radius, &edge.border_bottom_left_radius]
-            .map(|r| mark(r.0.width.0.resolve(CSSPixelLength::new(size.width)).px(), r.0.height.0.resolve(CSSPixelLength::new(size.height)).px()));
+        let corners = [&edge.border_top_left_radius, &edge.border_top_right_radius, &edge.border_bottom_right_radius, &edge.border_bottom_left_radius];
+        let size = node.final_layout().size;
+        let of = |l: &LengthPercentage, whole: f32| l.resolve(CSSPixelLength::new(whole)).px();
+        let round = corners.map(|r| (of(&r.0.width.0, size.width), of(&r.0.height.0, size.height)));
+        let sharp = !cut && matches!(own.get_svg().clip_path, ClipPath::None) && round.iter().any(|r| r.0 > 0.0 && r.1 > 0.0) && node.element_data().and_then(|e| e.image_data()).is_some_and(|i| matches!(i, blitz_dom::node::ImageData::Svg(_)));
+        if !faded && !filtered && !cut && !sharp && !masked && effects.backdrop_filter.0.is_empty() { continue }
         let ink = own.get_inherited_text().color;
-        let shape = if cut { outline(&own.get_svg().clip_path, size.width as f64, size.height as f64) } else { None };
+        let shape = if cut { outline(&own.get_svg().clip_path, size.width as f64, size.height as f64) }
+            else if sharp { Some(polygon(&rounded(Rect::new(0.0, 0.0, size.width as f64, size.height as f64), round.map(|(x, y)| (x as f64, y as f64))))) } else { None };
         drop(own);
         any = true;
         restyle(doc, id, |s| {
@@ -66,8 +119,8 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
             }).collect::<Vec<_>>();
             effects.filter.0 = solid(&effects.filter.0).into();
             let mut marks = solid(&effects.backdrop_filter.0);
-            marks.extend(round);
-            marks.extend([mark(size.width, size.height), mark(cut as u8 as f32, masked as u8 as f32)]);
+            marks.extend(round.map(|(x, y)| mark(x, y)));
+            marks.extend([mark(size.width, size.height), mark(if sharp { 2.0 } else { cut as u8 as f32 }, masked as u8 as f32)]);
             effects.backdrop_filter.0 = marks.into();
             s.mutate_box().isolation = style::computed_values::isolation::T::Isolate;
             if let Some(shape) = shape { s.mutate_svg().clip_path = shape; }
@@ -80,7 +133,7 @@ pub fn prepare(doc: &mut BaseDocument) -> bool {
 /// box, and a box with round corners.
 fn outline(path: &style::values::computed::basic_shape::ClipPath, w: f64, h: f64) -> Option<style::values::computed::basic_shape::ClipPath> {
     use style::values::computed::basic_shape::ClipPath;
-    use style::values::generics::basic_shape::{GenericBasicShape as Shape_, GenericShapeRadius, Polygon, PolygonCoord, ShapeBox, ShapeGeometryBox};
+    use style::values::generics::basic_shape::{GenericBasicShape as Shape_, GenericShapeRadius, ShapeBox, ShapeGeometryBox};
     use style::values::generics::position::GenericPositionOrAuto;
     let ClipPath::Shape(shape, own) = path else { return None };
     if !matches!(own, ShapeGeometryBox::ElementDependent | ShapeGeometryBox::ShapeBox(ShapeBox::BorderBox)) { return None }
@@ -99,11 +152,17 @@ fn outline(path: &style::values::computed::basic_shape::ClipPath, w: f64, h: f64
         }
         _ => return None,
     };
+    Some(polygon(&path))
+}
+
+fn polygon(path: &BezPath) -> style::values::computed::basic_shape::ClipPath {
+    use style::values::computed::basic_shape::ClipPath;
+    use style::values::generics::basic_shape::{GenericBasicShape as Shape_, Polygon, PolygonCoord, ShapeGeometryBox};
     let mut points = vec![];
     kurbo::flatten(path.iter(), 0.02, |el| if let kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p) = el {
         points.push(PolygonCoord(LengthPercentage::new_length(CSSPixelLength::new(p.x as f32)), LengthPercentage::new_length(CSSPixelLength::new(p.y as f32))));
     });
-    Some(ClipPath::Shape(Box::new(Shape_::Polygon(Polygon { fill: Default::default(), coordinates: points.into() })), own.clone()))
+    ClipPath::Shape(Box::new(Shape_::Polygon(Polygon { fill: Default::default(), coordinates: points.into() })), ShapeGeometryBox::ElementDependent)
 }
 
 /// A box whose corners are each as round as asked for, or as there is room for.
@@ -174,6 +233,8 @@ struct Marked {
     round: [(f64, f64); 4],
     size: (f64, f64),
     cut: bool,
+    /// Whether that is only what is in the box, and not its shadow.
+    inner: bool,
     masked: bool,
     behind: Vec<FilterEffect>,
 }
@@ -187,7 +248,7 @@ fn marked(layer: &LayerCommand) -> Option<Marked> {
         if s.color.components[3] != 0.0 { return None }
         *said = (s.dx as f64, s.dy as f64);
     }
-    Some(Marked { round: [said[0], said[1], said[2], said[3]], size: said[4], cut: said[5].0 > 0.0, masked: said[5].1 > 0.0, behind: nodes[..at].iter().map(|n| n.effect.clone()).collect() })
+    Some(Marked { round: [said[0], said[1], said[2], said[3]], size: said[4], cut: said[5].0 > 0.0, inner: said[5].0 > 1.0, masked: said[5].1 > 0.0, behind: nodes[..at].iter().map(|n| n.effect.clone()).collect() })
 }
 
 /// The same drawing with everything that is marked drawn as it should be. `w` and `h` are the size of the picture.
@@ -240,13 +301,14 @@ fn run(all: &[RenderCommand], out: &mut Vec<RenderCommand>, room: Rect) {
         let mut group = group.clone();
         if layer.alpha < 1.0 { group.alpha = layer.alpha; }
         out.push(RenderCommand::PushLayer(group));
+        if own.inner { out.extend(all[at + 1..first].iter().cloned()); }
         out.extend(all[first..*inner].iter().cloned());
         if let Some((shape, image)) = behind {
             out.push(RenderCommand::PushClipLayer(ClipCommand { fill: Fill::NonZero, transform: layer.transform, clip: shape }));
             out.push(image);
             out.push(RenderCommand::PopLayer);
         }
-        let mut inside = all[at + 1..first].to_vec();
+        let mut inside = if own.inner { vec![] } else { all[at + 1..first].to_vec() };
         inside.extend(all[inner + 1..ends[*inner].min(last)].iter().cloned());
         let mut done = vec![];
         run(&inside, &mut done, room);

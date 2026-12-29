@@ -1014,13 +1014,21 @@ pub fn even(doc: &mut BaseDocument) {
         let mut wide = vec![];
         let mut from = 0;
         for to in ends { wide.push(long(from, to) + 0.1); from = to; }
+        // How much of what a line leaves free is before it.
+        let before = match (text.layout.alignment(), text.layout.is_rtl()) {
+            (Some(parley::Alignment::Justify), _) => continue,
+            (Some(parley::Alignment::Center), _) => 0.5,
+            (Some(parley::Alignment::Right), _) | (Some(parley::Alignment::End), false) | (None | Some(parley::Alignment::Start), true) => 1.0,
+            _ => 0.0,
+        };
         let mut lines = text.layout.break_lines();
         lines.state_mut().set_layout_max_advance(room);
         for wide in wide {
+            lines.state_mut().set_line_x((room - wide).max(0.0) * before);
             lines.state_mut().set_line_max_advance(wide);
             if lines.break_next().is_none() { break }
         }
-        lines.break_remaining(room);
+        if !lines.is_done() { lines.state_mut().set_line_x(0.0); lines.break_remaining(room); }
     }
 }
 
