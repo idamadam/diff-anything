@@ -33,7 +33,8 @@ button,input,select,textarea,progress,meter{appearance:auto}input[type=file],inp
 :is(input,textarea):is(:disabled,fieldset[disabled] *){color:rgb(84,84,84);background-color:rgba(239,239,239,0.3);border-color:rgba(118,118,118,0.3)}\
 input:is([type=checkbox],[type=radio],[type=range],[type=file]):is(:disabled,fieldset[disabled] *){background-color:transparent}\
 input[type=color]:disabled,:is(button,input[type=button],input[type=submit],input[type=reset]):is(:disabled,fieldset[disabled] *){color:rgba(16,16,16,0.3);background-color:rgba(239,239,239,0.3);border-color:rgba(118,118,118,0.3)}\
-select:is(:disabled,fieldset[disabled] *){color:rgb(128,128,128);border-color:rgba(118,118,118,0.3)}option[disabled]{color:rgb(128,128,128)}";
+select:is(:disabled,fieldset[disabled] *){color:rgb(128,128,128);border-color:rgba(118,118,118,0.3)}option[disabled]{color:rgb(128,128,128)}\
+select:is([multiple],[size]:not([size=\"1\"])) :is(option,optgroup){line-height:normal}";
 
 /// The parts of a control that a page can style by name, and the short names they go by here.
 const PARTS: [(&str, &str); 14] = [
@@ -348,7 +349,8 @@ pub fn fill(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> Ha
             "option" | "optgroup" if look(doc, id, "display") == "none" => { fix.said.insert("display".into(), "block".into()); fix.own = "display:none;".into(); }
             "option" if attr(node, "selected").is_some() => {
                 fix.own = "background-color:rgb(206,206,206);".into();
-                if look(doc, id, "color") == "rgb(0, 0, 0)" { fix.own.push_str("color:rgb(16,16,16);"); }
+                // Its letters are not in the colour of the list, but in one that it says itself.
+                if look(doc, id, "color") == "rgb(0, 0, 0)" || node.parent.is_some_and(|up| look(doc, up, "color") == look(doc, id, "color")) { fix.own.push_str("color:rgb(16,16,16);"); }
             }
             "optgroup" => fix.before = format!("content:{};display:block;padding:0 2px 1px;", text(attr(node, "label").unwrap_or(""))),
             own @ ("submit" | "reset") if attr(node, "value").is_none() => fix.before = format!("content:\"{}\";", if own == "submit" { "Submit" } else { "Reset" }),

@@ -206,6 +206,13 @@ pub(crate) fn stroke_text<'a>(
             // produce a single straight line rather than one stepped segment per run.
             let geometry = DecorationRunGeometry {
                 baseline: glyph_run.baseline(),
+                // diff-anything: on Linux Chrome takes one dot from the height of the letters where part of what
+                // hangs below the line was rounded away.
+                over: {
+                    let own = glyph_run.span_metrics();
+                    let short = cfg!(target_os = "linux") && own.exact.0.round() < own.exact.0 - 0.001;
+                    own.ascent.round() - if short { 1.0 } else { 0.0 }
+                },
                 ascent: metrics.ascent,
                 descent: metrics.descent,
                 underline_offset: metrics.underline_offset,

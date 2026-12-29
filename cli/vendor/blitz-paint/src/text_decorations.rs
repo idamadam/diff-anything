@@ -240,6 +240,8 @@ pub(crate) struct DecorationRunGeometry {
     /// The baseline the decoration is positioned from (the run's own, `vertical-align`
     /// shifted, baseline).
     pub(crate) baseline: f32,
+    /// diff-anything: how high the letters are, in whole dots.
+    pub(crate) over: f32,
     pub(crate) ascent: f32,
     pub(crate) descent: f32,
     pub(crate) underline_offset: f32,
@@ -283,13 +285,25 @@ fn decoration_size(
 ) -> f32 {
     (match thickness {
         GenericTextDecorationLength::LengthPercentage(lp) => {
-            lp.resolve(Length::new(css_font_size as f32)).px() as f64 * scale
+            // diff-anything: a length that is asked for is rounded, and the least is one dot of the screen.
+            (lp.resolve(Length::new(css_font_size as f32)).px() as f64 * scale).round()
         }
         GenericTextDecorationLength::FromFont => metric_size as f64,
-        GenericTextDecorationLength::Auto => (css_font_size / 10.0).max(1.0) * scale,
+        GenericTextDecorationLength::Auto => css_font_size * scale / 10.0,
     })
     .floor()
     .max(1.0) as f32
+}
+
+/// How thick a line comes out before it is cut to whole dots.
+fn auto_thickness(thickness: &TextDecorationLength, geom: &DecorationRunGeometry, scale: f64) -> f64 {
+    match thickness {
+        GenericTextDecorationLength::LengthPercentage(lp) => {
+            (lp.resolve(Length::new(geom.css_font_size as f32)).px() as f64 * scale).round()
+        }
+        GenericTextDecorationLength::FromFont => geom.underline_size as f64,
+        GenericTextDecorationLength::Auto => (geom.css_font_size * scale / 10.0).max(1.0),
+    }
 }
 
 /// Draws a single decoration line of the given `text-decoration-style` spanning
@@ -566,8 +580,11 @@ pub(crate) fn flush_line_decorations(
                 -geom.descent
             } else if deco.underline_offset.is_some() && !deco.underline_from_font {
                 0.0
-            } else {
+            } else if deco.underline_from_font {
                 geom.underline_offset
+            } else {
+                // diff-anything: as far below the baseline as Chrome draws it, whatever the font says.
+                -(auto_thickness(&deco.thickness, geom, scale) / 2.0).ceil().max(1.0) as f32
             };
             let offset = base_offset - extra_underline_offset as f32;
 
@@ -632,13 +649,11 @@ pub(crate) fn flush_line_decorations(
                 scale,
             );
 
-            // Centre the line-through a third of the ascent above the baseline, matching
-            // Chrome (which places it `2/3 * ascent` below the text-top). Parley's
-            // `strikethrough_offset` (the font's `yStrikeoutPosition`) sits lower and would
-            // draw the line too close to the baseline.
-            let ascent =
-                win_ascent(win_ascent_ratios, &geom.font, geom.font_size).unwrap_or(geom.ascent);
-            let offset = ascent / 3.0 + size / 2.0;
+            // diff-anything: where Chrome has it, two thirds of the way down the letters, whose height is in whole
+            // dots.
+            let middle = auto_thickness(&deco.thickness, geom, scale) as f32 / 2.0;
+            let offset =
+                geom.baseline - (geom.baseline - geom.over / 3.0 - middle + 0.5).floor();
 
             draw_decoration_line(
                 scene,
