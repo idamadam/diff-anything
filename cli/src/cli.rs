@@ -47,7 +47,7 @@ pub enum Ask {
     /// A compare page that is already made.
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
-    Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool },
+    Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool, /** Only the data: nothing is drawn or saved. */ bare: bool },
     /// `out`: another place for the annotated picture than over the one that was drawn.
     Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
@@ -110,7 +110,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
     }
     // A file of that name is still a file to compare.
     let named = ["annotate", "render"].into_iter().find(|c| *c == command);
-    let (mut files, mut out, mut page, mut notes, mut json, mut set) = (vec![], None, None, None, false, Vec::<Set>::new());
+    let (mut files, mut out, mut page, mut notes, mut json, mut bare, mut set) = (vec![], None, None, None, false, false, Vec::<Set>::new());
     let mut rest = args[named.is_some() as usize..].iter();
     while let Some(arg) = rest.next() {
         if !arg.starts_with("--") { files.push(arg.clone()); continue; }
@@ -122,6 +122,7 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
             "--html" if named != Some("render") => page = Some(value()?),
             "--notes" if named != Some("render") => notes = Some(value()?),
             "--json" => json = true,
+            "--no-picture" if named.is_none() => bare = true,
             _ if named != Some("render") && VALUED.contains(&name) => set.push((name.into(), value()?)),
             _ if named != Some("render") && FLAGS.contains(&name) => set.push((name.into(), String::new())),
             _ => return Err(wrong(format!("There is no option {name}. See diff-anything --help."))),
@@ -147,12 +148,14 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
     if !set.iter().any(|(name, _)| name == "--theme") { look.theme = nearest_theme(); }
     dress(&mut look, &set)?;
     let given = out.is_some() || page.is_some();
+    if bare && (!json || given || notes.is_some()) { return Err(wrong("--no-picture saves nothing and goes with --json alone: leave out --out, --html and --notes.")); }
+    if bare && [&before, &after].iter().any(|file| crate::is_picture(file)) { return Err(wrong("--no-picture is for two HTML files.")); }
     // As with the scripts, --out can name the page: then the picture goes beside it.
     let out = place(out.as_deref().unwrap_or(match &page { Some(p) => p, None => "diff.png" }), &["png", "html", "htm"])?;
     let page = match page { Some(p) => Some(place(&p, &["html", "htm"])?), None => (!out.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))).then(|| out.clone()) };
     let picture = out.with_extension("png");
     if [Some(&picture), page.as_ref()].into_iter().flatten().any(|p| *p == before || *p == after) { return Err(wrong("That would write over one of the two files. Choose another --out.")); }
-    Ok(Ask::Compare { before, after, look, wide: set.iter().any(|(name, _)| name == "--width"), picture, named: given, page, notes, json })
+    Ok(Ask::Compare { before, after, look, wide: set.iter().any(|(name, _)| name == "--width"), picture, named: given, page, notes, json, bare })
 }
 
 #[cfg(test)]
@@ -180,6 +183,7 @@ mod tests {
             ("Cargo.toml Cargo.lock --width 3x", "--width takes a whole number of pixels, not \"3x\"."), ("Cargo.toml Cargo.lock --fit", "--fit needs a value"),
             ("Cargo.toml Cargo.lock --close-ups all", "--close-ups takes auto, chosen or none, not \"all\"."), ("Cargo.toml Cargo.lock --out x.json", ".png"),
             ("Cargo.toml Cargo.lock --out no/x.png", "No such folder"), ("annotate", "Name the picture to annotate"),
+            ("Cargo.toml Cargo.lock --no-picture", "goes with --json alone"), ("Cargo.toml Cargo.lock --json --no-picture --out x.png", "goes with --json alone"),
         ] {
             let failure = ask(words).unwrap_err();
             assert!(failure.code == 1 && failure.says.contains(says), "{words}: {}", failure.says);

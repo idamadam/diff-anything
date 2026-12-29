@@ -373,13 +373,14 @@ fn run(args: &[String]) -> Result<String, Failure> {
             let html = std::fs::read_to_string(&page).map_err(|e| wrong(format!("{} could not be read: {e}", page.display())))?;
             Ok(with_places(&draw(&html, png.as_deref())?, png.as_deref(), Some(&page)))
         }
-        cli::Ask::Compare { before, after, mut look, wide, picture, named, page, notes, json } => {
+        cli::Ask::Compare { before, after, mut look, wide, picture, named, page, notes, json, bare } => {
             shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
             let pictures = match (is_picture(&before), is_picture(&after)) {
                 (true, true) => true,
                 (false, false) => false,
                 _ => return Err(wrong("One of these is a picture and the other is a page. Give two of a kind.")),
             };
+            if bare { return Ok(with_places(&Pair::open(&before, &after, &look)?.draw(&Value::Null, None, None, true)?.0, None, None)); }
             free(&picture)?;
             let text = notes.map(|from| heard(&from)).transpose()?;
             let mut state = json!({ MARK: env!("CARGO_PKG_VERSION"), "before": before, "after": after });
