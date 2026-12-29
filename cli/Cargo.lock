@@ -484,6 +484,7 @@ dependencies = [
  "rquickjs",
  "skrifa",
  "stylo",
+ "stylo_static_prefs",
  "svgtypes",
  "usvg",
  "yeslogic-fontconfig-sys",

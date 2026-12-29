@@ -215,7 +215,7 @@
       if (block) line();
     };
     for (const child of element.childNodes) walk(child);
-    return out.trim();
+    return out.replace(/^\n+|[ \n]+$/g, "");
   };
   const reflect = (Kind, names) => { for (const name of names) Object.defineProperty(Kind.prototype, camel(name), { get() { return this.getAttribute(name) || ""; }, set(value) { this.setAttribute(name, value); }, configurable: true }); };
   const flag = (Kind, names) => { for (const name of names) Object.defineProperty(Kind.prototype, name, { get() { return this.hasAttribute(name); }, set(value) { this.toggleAttribute(name, Boolean(value)); }, configurable: true }); };

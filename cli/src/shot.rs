@@ -4,7 +4,7 @@ use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use crate::{dom, picture, script};
 
 /// What a page may load: what is written in it, and nothing else. Local files are put in before it gets here.
-struct Inside;
+pub struct Inside;
 impl NetProvider for Inside {
     fn fetch(&self, _page: usize, request: Request, handler: Box<dyn NetHandler>) {
         let url = request.url.to_string();
