@@ -731,7 +731,7 @@ impl Pages {
         blitz_paint::paint_scene(&mut drawn, &mut self.main, 1.0, w, h, 0, 0);
         crate::picture::like_chrome(&mut drawn);
         let mut pixels = vec![];
-        crate::picture::Renderer::new(w, h).render_to_vec(
+        anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h).render_to_vec(
             |scene| {
                 scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::default());
                 drawn.replay(scene, Affine::IDENTITY);
