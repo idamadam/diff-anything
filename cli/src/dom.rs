@@ -194,15 +194,23 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
-            for find in [fit::from_style, fit::widest, fit::columns, fit::snug, fit::from_lines] {
-                let changed = self.with(page, |doc| {
-                    let all = find(doc, &mut own.work);
-                    let any = !all.is_empty();
-                    own.put(doc, all);
-                    any
-                });
-                if changed == Some(true) {
-                    self.main.resolve_at_frame_time();
+            type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
+            for (step, find) in [fit::from_style as Find, fit::columns, fit::snug, fit::from_lines].into_iter().enumerate() {
+                loop {
+                    let changed = self.with(page, |doc| {
+                        let all = find(doc, &mut own.work, &own.fixes);
+                        let any = !all.is_empty();
+                        own.put(doc, all);
+                        any
+                    });
+                    if changed == Some(true) {
+                        self.main.resolve_at_frame_time();
+                    }
+                    // A table in a table is as wide as the room it gets there.
+                    if own.work.done() { break }
+                }
+                if step == 0 {
+                    self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
             }
         }
@@ -370,6 +378,7 @@ impl Pages {
                 return format!("{}px", if name == "width" { part.width() } else { part.height() } as f32);
             }
         }
+        let nudge = self.nudge(page, id);
         // What was written on a drawing's parts is what they came to, so it reads the same either way.
         self.with(page, |doc| {
             let id = match pseudo {
@@ -385,6 +394,8 @@ impl Pages {
             };
             let value = value_of(doc, id, name);
             Some(match name {
+                "width" | "height" if nudge != [0.0; 4] && value_of(doc, id, "box-sizing") == "border-box" && let Some(own) = value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) =>
+                    format!("{}px", (own + if name == "width" { nudge[2] - nudge[0] } else { nudge[3] - nudge[1] }) as f32),
                 "font-family" => quoted(&value),
                 "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
                 "transform" if value.contains('e') => without_dust(&value),
@@ -787,7 +798,7 @@ pub fn turned(doc: &BaseDocument, id: NodeId, rect: Rect) -> Rect {
 /// wide as the table's.
 fn table_part(doc: &BaseDocument, fits: &Fits, id: NodeId) -> Option<Rect> {
     let node = doc.get_node(id)?;
-    if !node.element_data().is_some_and(|e| matches!(&*e.name.local, "tr" | "tbody" | "thead" | "tfoot")) {
+    if !node.element_data().is_some_and(|e| matches!(&*e.name.local, "tr" | "tbody" | "thead" | "tfoot" | "col" | "colgroup")) {
         return None;
     }
     let mut table = node;
@@ -813,6 +824,16 @@ fn table_part(doc: &BaseDocument, fits: &Fits, id: NodeId) -> Option<Rect> {
         }
         all
     };
+    if matches!(&*node.element_data()?.name.local, "col" | "colgroup") {
+        let (all, cols) = fit::cells_of(doc, table.id);
+        let (first, last) = (cols.iter().position(|c| *c == id || node.children.contains(c))?, cols.iter().rposition(|c| *c == id || node.children.contains(c))?);
+        let whole = cells(table, false)?;
+        let edge = |at: usize, end: bool| all.iter().find(|(_, x, wide)| if end { x + wide == at + 1 } else { *x == at }).and_then(|(cell, ..)| {
+            let (r, nudge) = (rect_of(doc, *cell)?, fits.fixes.get(cell).map(|f| f.nudge).unwrap_or_default());
+            Some(if end { r.x + r.width + nudge[2] } else { r.x + nudge[0] })
+        });
+        return Some(Rect::new(edge(first, false)?, whole.y0, edge(last, true)?, whole.y1));
+    }
     let (own, whole) = (cells(node, true).or_else(|| cells(node, false))?, cells(table, false)?);
     Some(Rect::new(whole.x0, own.y0, whole.x1, own.y1))
 }

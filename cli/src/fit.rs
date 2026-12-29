@@ -28,12 +28,19 @@ pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.text-wrap-style.pretty.enabled", true);
 }
 
-/// What one search leaves for the next: how wide each table is whose columns are being measured, and where to look.
+/// What one search leaves for the next: the tables whose columns are not shared out yet, and where to look.
 #[derive(Default)]
 pub struct Work {
-    tables: HashMap<NodeId, f64>,
+    tables: HashMap<NodeId, Table>,
     /// Where to look, when it isn't the whole page.
     within: Option<Vec<NodeId>>,
+}
+
+impl Work {
+    /// Whether every table's columns are shared out.
+    pub fn done(&self) -> bool {
+        self.tables.is_empty()
+    }
 }
 
 #[derive(Default, Clone)]
@@ -203,11 +210,13 @@ fn add(out: &mut HashMap<NodeId, Fix>, id: NodeId, fix: Fix) {
     for (name, value) in fix.said {
         held.said.entry(name).or_insert(value);
     }
-    held.nudge = fix.nudge;
+    if fix.nudge != [0.0; 4] {
+        held.nudge = fix.nudge;
+    }
 }
 
 /// The fixes that follow from what the style sheets say.
-pub fn from_style(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
+pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     #[cfg(target_os = "linux")]
     let faces = faces(doc);
@@ -485,7 +494,16 @@ fn share(doc: &BaseDocument, table: &Node, out: &mut HashMap<NodeId, Fix>) {
         }
         lines.push([wins(before), wins(top), wins(after), wins(bottom)]);
     }
-    for (at, (cell, y, x, ..)) in cells.iter().enumerate() {
+    // Where a line of cells has borders of different widths, the widest says how far they all are from where a browser has them.
+    let (mut down, mut over) = (vec![0.0f64; rows.len() + 1], vec![0.0f64; columns + 1]);
+    for (own, (_, y, x, tall, wide)) in lines.iter().zip(&cells) {
+        let wide_at = |line: &mut f64, wide: f64| *line = line.max(wide / 2.0);
+        if *x == 0 { wide_at(&mut over[0], own[0].wide); }
+        if *y == 0 { wide_at(&mut down[0], own[1].wide); }
+        wide_at(&mut over[x + wide], own[2].wide);
+        wide_at(&mut down[y + tall], own[3].wide);
+    }
+    for (at, (cell, y, x, tall, wide)) in cells.iter().enumerate() {
         let mut fix = Fix::default();
         for (side, own) in ["left", "top", "right", "bottom"].iter().zip(&lines[at]) {
             let names = ["width", "style", "color"].map(|what| format!("border-{side}-{what}"));
@@ -499,13 +517,7 @@ fn share(doc: &BaseDocument, table: &Node, out: &mut HashMap<NodeId, Fix>) {
         }
         keep(doc, *cell, &mut fix, &["border-width", "border-style", "border-color", "border"]);
         // Half of a shared line is this cell's, and half is its neighbour's.
-        let beside = |line: usize, column: usize, side: usize| grid.get(line).and_then(|r| r.get(column)).copied().flatten().map_or(0.0, |n| lines[n][side].wide / 2.0);
-        fix.nudge = [
-            if *x == 0 { lines[at][0].wide / 2.0 } else { -beside(*y, x - 1, 2) },
-            if *y == 0 { lines[at][1].wide / 2.0 } else { -beside(y - 1, *x, 3) },
-            -lines[at][2].wide / 2.0,
-            -lines[at][3].wide / 2.0,
-        ];
+        fix.nudge = [if *x == 0 { over[0] } else { -over[*x] }, if *y == 0 { down[0] } else { -down[*y] }, -over[x + wide], -down[y + tall]];
         add(out, *cell, fix);
     }
     let mut fix = Fix { own: "border-collapse:separate;border-spacing:0px;border-width:0px;padding:0px;".into(), ..Default::default() };
@@ -513,33 +525,9 @@ fn share(doc: &BaseDocument, table: &Node, out: &mut HashMap<NodeId, Fix>) {
     add(out, table.id, fix);
 }
 
-/// The cells of a table that take one column each, by column. Nothing where a column has none, or has a width of its own.
-fn by_column(doc: &BaseDocument, table: NodeId) -> Option<Vec<NodeId>> {
-    let mut first: Option<NodeId> = None;
-    let mut stack = vec![table];
-    while let Some(id) = stack.pop() {
-        for child in doc.get_node(id)?.children.iter().copied() {
-            let Some(node) = doc.get_node(child).filter(|n| n.is_element()) else { continue };
-            match look(doc, child, "display").as_str() {
-                "table-row" => first = first.or(Some(child)),
-                "table-row-group" | "table-header-group" | "table-footer-group" if first.is_none() => {
-                    first = node.children.iter().copied().find(|r| look(doc, *r, "display") == "table-row");
-                }
-                "table-column" | "table-column-group" => return None,
-                _ => {}
-            }
-        }
-    }
-    let cells: Vec<NodeId> = doc.get_node(first?)?.children.iter().copied().filter(|c| look(doc, *c, "display") == "table-cell").collect();
-    let plain = cells.iter().all(|c| doc.get_node(*c).is_some_and(|n| {
-        !n.attrs().unwrap_or(&[]).iter().any(|a| &*a.name.local == "colspan" && a.value != "1") && n.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) == "Auto")
-    }));
-    (plain && !cells.is_empty()).then_some(cells)
-}
-
 /// Words take up whole 64ths of a dot in a browser, rounded up. That is too little to see, but where one box gets all
 /// the room that is left in a row, its margin is what they all come to.
-pub fn snug(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
+pub fn snug(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     let auto = |id: NodeId| doc.get_node(id).and_then(|n| n.primary_styles().map(|s| [format!("{:?}", s.slow_clone_margin_left()), format!("{:?}", s.slow_clone_margin_right())].iter().any(|m| m == "Auto"))).unwrap_or(false);
     for id in elements(doc, &work.within) {
@@ -569,40 +557,267 @@ pub fn snug(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
     out
 }
 
-/// Asks each table that is wider than it needs to be how wide its columns would be if it weren't.
-pub fn widest(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
-    let mut out = HashMap::new();
-    for id in elements(doc, &work.within) {
-        let Some(node) = doc.get_node(id).filter(|n| tag(n) == "table") else { continue };
-        if look(doc, id, "table-layout") == "fixed" || by_column(doc, id).is_none() {
-            continue;
-        }
-        work.tables.insert(id, node.unrounded_layout().size.width as f64);
-        let mut fix = Fix { own: "width:max-content;min-width:0px;max-width:none;".into(), ..Default::default() };
-        keep(doc, id, &mut fix, &["min-width", "max-width"]);
-        add(&mut out, id, fix);
-    }
-    out
+/// How wide a table and its cells would be with nothing to go by but what is in them.
+#[derive(Default, Clone, Copy)]
+struct Room {
+    /// With a break wherever there can be one, and with none.
+    least: f64,
+    most: f64,
+    /// Whether it says how wide it is, and which part of the whole table it asks for, in hundredths.
+    set: bool,
+    part: f64,
 }
 
-/// Shares a table's spare room out as a browser does: to each column by how wide it would like to be.
-pub fn columns(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
-    let mut out = HashMap::new();
-    for (id, room) in work.tables.drain() {
-        let Some(cells) = by_column(doc, id) else { continue };
-        let wide = |id: NodeId| doc.get_node(id).map_or(0.0, |n| n.unrounded_layout().size.width as f64);
-        let likes: Vec<f64> = cells.iter().map(|c| wide(*c)).collect();
-        let (all, whole) = (likes.iter().sum::<f64>(), wide(id));
-        let mut fix = Fix { own: format!("width:{room}px;box-sizing:border-box;"), ..Default::default() };
-        keep(doc, id, &mut fix, &["box-sizing"]);
-        add(&mut out, id, fix);
-        let spare = room - whole;
-        if spare < 0.0 || all <= 0.0 {
-            continue;
+/// A table whose columns go by what is in them.
+struct Table {
+    /// How many tables it is in.
+    deep: usize,
+    /// Each cell, its first column, how many it takes, and its room.
+    cells: Vec<(NodeId, usize, usize, Room)>,
+    columns: Vec<Room>,
+    /// The room round and between the columns.
+    round: f64,
+    between: f64,
+    whole: Room,
+}
+
+/// A length in the 64ths of a dot that a browser counts in, so that words that just fit still do.
+fn up(css: f64) -> f64 {
+    ((css * 64.0) - 0.01).ceil() / 64.0
+}
+
+fn down(css: f64) -> f64 {
+    ((css * 64.0) + 0.001).floor() / 64.0
+}
+
+/// How wide the engine makes something that may be as narrow, or as wide, as it likes.
+fn alone(doc: &mut BaseDocument, id: NodeId, least: bool) -> f64 {
+    use taffy::{AvailableSpace, LayoutInput, LayoutPartialTree, Line, RequestedAxis, RunMode, Size, SizingMode};
+    let across = if least { AvailableSpace::MinContent } else { AvailableSpace::MaxContent };
+    let ask = LayoutInput {
+        run_mode: RunMode::ComputeSize,
+        sizing_mode: SizingMode::ContentSize,
+        axis: RequestedAxis::Horizontal,
+        known_dimensions: Size::NONE,
+        known_dimensions_are_definite: Size { width: true, height: true },
+        parent_size: Size::NONE,
+        available_space: Size { width: across, height: AvailableSpace::MaxContent },
+        vertical_margins_are_collapsible: Line { start: false, end: false },
+    };
+    blitz_dom::LayoutPassState::new(doc).compute_child_layout(taffy::NodeId::from(id.as_u64()), ask).size.width as f64
+}
+
+/// What a style sheet says about a length: so many dots, or a part of what it is in.
+fn said(doc: &BaseDocument, id: NodeId, which: &str) -> (Option<f64>, Option<f64>) {
+    use style::values::computed::{MaxSize, Size};
+    let Some(style) = doc.get_node(id).and_then(|n| n.primary_styles()) else { return (None, None) };
+    let of = |l: &style::values::computed::LengthPercentage| (l.to_length().map(|v| v.px() as f64), l.to_percentage().map(|p| p.0 as f64 * 100.0));
+    match which {
+        "width" => match style.slow_clone_width() { Size::LengthPercentage(l) => of(&l.0), _ => (None, None) },
+        "min-width" => match style.slow_clone_min_width() { Size::LengthPercentage(l) => of(&l.0), _ => (None, None) },
+        _ => match style.slow_clone_max_width() { MaxSize::LengthPercentage(l) => of(&l.0), _ => (None, None) },
+    }
+}
+
+/// Shares `room` out over columns as a browser does. First each has what it needs, then the parts of the whole that were
+/// asked for, then the widths that were, then what the rest would like, and what is left goes by how wide they are.
+fn share_out(columns: &[Room], room: f64) -> Vec<f64> {
+    let part = |c: &Room| if c.part > 0.0 { (room * c.part / 100.0).max(c.least) } else { c.least };
+    let steps: [Vec<f64>; 4] = [
+        columns.iter().map(|c| c.least).collect(),
+        columns.iter().map(part).collect(),
+        columns.iter().map(|c| if c.part == 0.0 && c.set { c.most } else { part(c) }).collect(),
+        columns.iter().map(|c| if c.part == 0.0 { c.most } else { part(c) }).collect(),
+    ];
+    let sum = |all: &[f64]| all.iter().sum::<f64>();
+    let grow = |from: &[f64], by: Vec<f64>, spare: f64| {
+        let all = sum(&by);
+        let mut out: Vec<f64> = from.iter().zip(&by).map(|(own, by)| own + if all > 0.0 { down(spare * by / all) } else { 0.0 }).collect();
+        // What rounding leaves over is the last one's.
+        if all > 0.0 && let Some(last) = by.iter().rposition(|b| *b > 0.0) { out[last] += from.iter().sum::<f64>() + spare - sum(&out); }
+        out
+    };
+    if room <= sum(&steps[0]) { return steps[0].clone(); }
+    for at in 1..4 {
+        let (low, high) = (&steps[at - 1], &steps[at]);
+        if room < sum(high) {
+            return grow(low, low.iter().zip(high).map(|(a, b)| b - a).collect(), room - sum(low));
         }
-        for (cell, like) in cells.iter().zip(&likes) {
-            let mut fix = Fix { own: format!("box-sizing:border-box;width:{}px;", like + spare * like / all), ..Default::default() };
-            keep(doc, *cell, &mut fix, &["box-sizing"]);
+    }
+    let last = &steps[3];
+    let by = |take: &dyn Fn(&Room) -> f64| columns.iter().map(take).collect::<Vec<f64>>();
+    let ways: [Vec<f64>; 5] = [
+        by(&|c| if !c.set && c.part == 0.0 { c.most } else { 0.0 }),
+        by(&|c| if !c.set && c.part == 0.0 { 1.0 } else { 0.0 }),
+        by(&|c| if c.part == 0.0 { c.most } else { 0.0 }),
+        by(&|c| c.part),
+        by(&|_| 1.0),
+    ];
+    let way = ways.into_iter().find(|w| sum(w) > 0.0).unwrap_or_default();
+    grow(last, way, room - sum(last))
+}
+
+/// Each cell of a table with its first column and how many it takes, and how many columns there are. The columns that
+/// are said by themselves come with them.
+pub fn cells_of(doc: &BaseDocument, table: NodeId) -> (Vec<(NodeId, usize, usize)>, Vec<NodeId>) {
+    let kids = |id: NodeId| doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
+    let shows = |id: NodeId| if doc.get_node(id).is_some_and(|n| n.is_element()) { look(doc, id, "display") } else { String::new() };
+    let span = |id: NodeId, name: &str| doc.get_node(id).and_then(|n| n.attrs()).and_then(|all| all.iter().find(|a| &*a.name.local == name)).and_then(|a| a.value.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 1000);
+    let (mut parts, mut said): ([Vec<Vec<NodeId>>; 3], Vec<NodeId>) = Default::default();
+    let row = |id: NodeId| kids(id).into_iter().filter(|c| shows(*c) == "table-cell").collect::<Vec<_>>();
+    for id in kids(table) {
+        let at = match shows(id).as_str() {
+            "table-header-group" => 0, "table-row-group" => 1, "table-footer-group" => 2,
+            "table-row" => { parts[1].push(row(id)); continue }
+            "table-column" => { said.extend(vec![id; span(id, "span")]); continue }
+            "table-column-group" => {
+                let own: Vec<_> = kids(id).into_iter().filter(|c| shows(*c) == "table-column").collect();
+                if own.is_empty() { said.extend(vec![id; span(id, "span")]); }
+                for one in own { said.extend(vec![one; span(one, "span")]); }
+                continue
+            }
+            _ => continue,
+        };
+        parts[at].extend(kids(id).into_iter().filter(|r| shows(*r) == "table-row").map(row));
+    }
+    let (mut out, mut taken) = (vec![], Vec::<usize>::new());
+    for row in parts.into_iter().flatten() {
+        let mut x = 0;
+        for left in &mut taken { *left = left.saturating_sub(1); }
+        for cell in row {
+            while taken.get(x).is_some_and(|left| *left > 0) { x += 1; }
+            let wide = span(cell, "colspan");
+            if taken.len() < x + wide { taken.resize(x + wide, 0); }
+            taken[x..x + wide].fill(span(cell, "rowspan"));
+            out.push((cell, x, wide));
+            x += wide;
+        }
+    }
+    (out, said)
+}
+
+/// The padding and the borders to the left and right of what is in a box.
+fn edges(doc: &BaseDocument, id: NodeId) -> f64 {
+    ["left", "right"].iter().map(|s| px(doc, id, &format!("padding-{s}")) + px(doc, id, &format!("border-{s}-width"))).sum()
+}
+
+/// Asks each table how wide its columns need to be, and how wide they would like to be.
+pub fn widest(doc: &mut BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>) {
+    for id in elements(doc, &work.within) {
+        let Some(node) = doc.get_node(id) else { continue };
+        if !matches!(look(doc, id, "display").as_str(), "table" | "inline-table") { continue }
+        if look(doc, id, "table-layout") == "fixed" && node.primary_styles().is_some_and(|s| format!("{:?}", s.slow_clone_width()) != "Auto") { continue }
+        let (cells, cols) = cells_of(doc, id);
+        if cells.is_empty() { continue }
+        let mut deep = 0;
+        let mut at = node.parent;
+        while let Some(up) = at {
+            deep += work.tables.contains_key(&up) as usize;
+            at = doc.get_node(up).and_then(|n| n.parent);
+        }
+        let between = if look(doc, id, "border-collapse") == "collapse" { 0.0 } else { look(doc, id, "border-spacing").split(' ').next().and_then(|v| v.trim_end_matches("px").parse().ok()).unwrap_or(0.0) };
+        let own = |side: &str| px(doc, id, &format!("padding-{side}")) + px(doc, id, &format!("border-{side}-width"));
+        let (first, last) = (cells.iter().filter(|c| c.1 == 0).map(|c| c.0), cells.iter().map(|c| c.1 + c.2).max().unwrap_or(0));
+        let half = |cell: NodeId, side: usize| fixes.get(&cell).map_or(0.0, |f| f.nudge[side].abs());
+        let outer = first.map(|c| half(c, 0)).fold(0.0, f64::max) + cells.iter().filter(|c| c.1 + c.2 == last).map(|c| half(c.0, 2)).fold(0.0, f64::max);
+        let round = outer + own("left") + own("right") + between * 2.0;
+        // A cell that shares its borders has all of one here, where a browser gives it half of two.
+        let over = |cell: NodeId| fixes.get(&cell).map_or(0.0, |f| f.nudge[2] - f.nudge[0]);
+        let mut found = vec![];
+        for (cell, x, wide) in cells {
+            let edge = edges(doc, cell);
+            let more = if look(doc, cell, "box-sizing") == "border-box" { 0.0 } else { edge };
+            let of = |which: &str| said(doc, cell, which);
+            let ((set, part), (low, _), (high, _)) = (of("width"), of("min-width"), of("max-width"));
+            let set = set.filter(|w| *w > 0.0).map(|w| (w + more).max(edge));
+            let (least, most) = (alone(doc, cell, true), alone(doc, cell, false));
+            let least = up(least).max(low.map_or(0.0, |w| w + more));
+            let mut most = set.unwrap_or(up(most)).max(least);
+            if let Some(high) = high { most = most.min(high + more).max(least); }
+            found.push((cell, x, wide, Room { least: least + over(cell), most: most + over(cell), set: set.is_some(), part: part.unwrap_or(0.0) }));
+        }
+        let count = found.iter().map(|(_, x, wide, _)| x + wide).max().unwrap_or(0);
+        let mut columns = vec![Room::default(); count];
+        for (at, col) in cols.iter().enumerate().take(count) {
+            let ((set, part), (low, _)) = (said(doc, *col, "width"), said(doc, *col, "min-width"));
+            let low = low.unwrap_or(0.0);
+            columns[at] = Room { least: low, most: set.unwrap_or(0.0).max(low), set: set.is_some_and(|w| w > 0.0), part: part.unwrap_or(0.0) };
+        }
+        for (_, x, _, room) in found.iter().filter(|c| c.2 == 1) { columns[*x].hold(room); }
+        let mut wide: Vec<_> = found.iter().filter(|c| c.2 > 1).copied().collect();
+        wide.sort_by_key(|c| c.2);
+        for (_, x, wide, room) in wide {
+            let these = &mut columns[x..x + wide];
+            let gaps = between * (wide - 1) as f64;
+            let asked: f64 = these.iter().map(|c| c.part).sum();
+            if room.part > asked && these.iter().any(|c| c.part == 0.0) {
+                let free: Vec<f64> = these.iter().map(|c| if c.part == 0.0 { c.most } else { 0.0 }).collect();
+                let (all, many) = (free.iter().sum::<f64>(), these.iter().filter(|c| c.part == 0.0).count() as f64);
+                for (own, by) in these.iter_mut().zip(free) {
+                    if own.part == 0.0 { own.part = (room.part - asked) * if all > 0.0 { by / all } else { 1.0 / many }; }
+                }
+            }
+            let least = share_out(these, room.least - gaps);
+            for (own, least) in these.iter_mut().zip(least) { own.least = own.least.max(least); own.most = own.most.max(own.least); }
+            let most = share_out(these, room.most - gaps);
+            for (own, most) in these.iter_mut().zip(most) { own.most = own.most.max(most); }
+        }
+        // No more than all of it can be asked for.
+        let mut left = 100.0;
+        for own in &mut columns { own.part = own.part.min(left); left -= own.part; }
+        let gaps = round + between * (count - 1) as f64;
+        let least = columns.iter().map(|c| c.least).sum::<f64>();
+        let mut most = columns.iter().map(|c| c.most).sum::<f64>();
+        for own in columns.iter().filter(|c| c.part > 0.0) { most = most.max(own.most * 100.0 / own.part); }
+        let rest = columns.iter().filter(|c| c.part == 0.0).map(|c| c.most).sum::<f64>();
+        if rest > 0.0 && left < 100.0 { most = most.max(if left > 0.0 { rest * 100.0 / left } else { 1e6 }); }
+        let whole = Room { least: least + gaps, most: most + gaps, set: said(doc, id, "width") != (None, None), part: 0.0 };
+        work.tables.insert(id, Table { deep, cells: found, columns, round, between, whole });
+    }
+}
+
+impl Room {
+    /// Makes a column hold this cell too.
+    fn hold(&mut self, cell: &Room) {
+        self.least = self.least.max(cell.least);
+        self.most = if cell.set && !self.set { cell.most } else if self.set && !cell.set { self.most } else { self.most.max(cell.most) }.max(self.least);
+        self.set |= cell.set;
+        self.part = self.part.max(cell.part);
+    }
+}
+
+/// Gives the columns of the outermost tables that are left the widths a browser would. How wide those further in are
+/// goes by them, so they come after.
+pub fn columns(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    let Some(deep) = work.tables.values().map(|t| t.deep).min() else { return out };
+    for (id, table) in work.tables.extract_if(|_, t| t.deep == deep) {
+        let Some(node) = doc.get_node(id) else { continue };
+        let mut wide = node.unrounded_layout().size.width as f64;
+        // As wide as it likes, where there is the room.
+        if !table.whole.set && let Some(up) = node.parent.and_then(|up| doc.get_node(up)) && matches!(look(doc, up.id, "display").as_str(), "block" | "flow-root" | "list-item" | "table-cell") {
+            let l = up.unrounded_layout();
+            let inside = (l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right) as f64 - px(doc, id, "margin-left").max(0.0) - px(doc, id, "margin-right").max(0.0);
+            wide = table.whole.most.min(inside).max(px(doc, id, "min-width"));
+        }
+        let wide = wide.max(table.whole.least);
+        let gaps = table.round + table.between * table.columns.len().saturating_sub(1) as f64;
+        let widths = share_out(&table.columns, wide - gaps);
+        let mut fix = Fix { own: format!("width:{0}px;min-width:{0}px;max-width:none;box-sizing:border-box;", plain(wide)), ..Default::default() };
+        keep(doc, id, &mut fix, &["box-sizing", "min-width", "max-width"]);
+        add(&mut out, id, fix);
+        // What a <col> says has been taken into account, and the engine would hold on to it.
+        for col in cells_of(doc, id).1.into_iter().collect::<HashSet<_>>() {
+            let mut fix = Fix { own: "width:auto;min-width:0px;".into(), ..Default::default() };
+            keep(doc, col, &mut fix, &["min-width"]);
+            add(&mut out, col, fix);
+        }
+        let held = |cell: NodeId| fixes.get(&cell).map_or(0.0, |f| f.nudge[0] - f.nudge[2]);
+        for (cell, x, span, _) in &table.cells {
+            let own = held(*cell) + widths[*x..x + span].iter().sum::<f64>() + table.between * (span - 1) as f64;
+            let own = plain(if look(doc, *cell, "box-sizing") == "border-box" { own } else { own - edges(doc, *cell) }.max(0.0));
+            let mut fix = Fix { own: format!("width:{0};min-width:{own}px;max-width:{own}px;", if *span == 1 { format!("{own}px") } else { "auto".into() }), ..Default::default() };
+            keep(doc, *cell, &mut fix, &["min-width", "max-width"]);
             add(&mut out, *cell, fix);
         }
     }
@@ -610,7 +825,7 @@ pub fn columns(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
 }
 
 /// The fixes that need to know where lines break: `text-wrap: balance` and `pretty`.
-pub fn from_lines(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
+pub fn from_lines(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     let mut done = HashSet::new();
     for id in elements(doc, &work.within) {

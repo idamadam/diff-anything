@@ -489,6 +489,7 @@ dependencies = [
  "stylo",
  "stylo_static_prefs",
  "svgtypes",
+ "taffy",
  "usvg",
  "yeslogic-fontconfig-sys",
 ]
