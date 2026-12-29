@@ -11,6 +11,9 @@ diff-anything: draws what changed between two HTML files or two screenshots, wit
 2. diff-anything annotate PICTURE.png     with your words on stdin
    Step 1 prints how. It checks the result: nothing overlaps, no word is cut.
 
+To check an edit of your own: keep a copy of the old file, run step 1, and compare the list with what you meant. After a
+fix run step 1 again. Once it is right, do step 2 once.
+
 That is all a picture needs, also with many small changes. Only for JSON, another layout or a theme: --help more
 ";
 pub const MORE: &str = include_str!("help/more.txt");
@@ -119,7 +122,6 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
             "--html" if named != Some("render") => page = Some(value()?),
             "--notes" if named != Some("render") => notes = Some(value()?),
             "--json" => json = true,
-            "--width" if named == Some("annotate") => return Err(wrong("--width changes what is measured, so it goes with the two files: diff-anything before.html after.html --width N")),
             _ if named != Some("render") && VALUED.contains(&name) => set.push((name.into(), value()?)),
             _ if named != Some("render") && FLAGS.contains(&name) => set.push((name.into(), String::new())),
             _ => return Err(wrong(format!("There is no option {name}. See diff-anything --help."))),
@@ -177,7 +179,7 @@ mod tests {
             ("Cargo.toml", "Give two HTML files"), ("Cargo.toml nope", "No such file: nope"), ("Cargo.toml Cargo.lock --wide 3", "There is no option --wide. See diff-anything --help."),
             ("Cargo.toml Cargo.lock --width 3x", "--width takes a whole number of pixels, not \"3x\"."), ("Cargo.toml Cargo.lock --fit", "--fit needs a value"),
             ("Cargo.toml Cargo.lock --close-ups all", "--close-ups takes auto, chosen or none, not \"all\"."), ("Cargo.toml Cargo.lock --out x.json", ".png"),
-            ("Cargo.toml Cargo.lock --out no/x.png", "No such folder"), ("annotate a.png --width 3", "goes with the two files"), ("annotate", "Name the picture to annotate"),
+            ("Cargo.toml Cargo.lock --out no/x.png", "No such folder"), ("annotate", "Name the picture to annotate"),
         ] {
             let failure = ask(words).unwrap_err();
             assert!(failure.code == 1 && failure.says.contains(says), "{words}: {}", failure.says);

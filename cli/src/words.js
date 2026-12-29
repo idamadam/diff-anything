@@ -323,7 +323,7 @@ globalThis.Words = (() => {
   // What was found, and how to say what it means.
   function found(data, seen, picture, small, named = true) {
     const count = seen.groups.length, ids = seen.groups.map((one) => one.id); if (!count) return "No visible difference.\n" + (data.truncated ? "The page is too large: some elements were not compared.\n" : "");
-    const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture, without your words yet: " + picture];
+    const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture, without your words yet: " + (small || picture)];
     if (seen.parts.length) out.push("Parts of the page: " + seen.parts.slice(0, 8).join(", ") + (seen.parts.length > 8 ? ", ..." : ""));
     out.push("", ...seen.lines, ...seen.loose.map((words) => "! " + words));
     if (data.consequences) out.push("", "Not listed: " + data.consequences + " that only moved because of these.");
@@ -518,15 +518,20 @@ ${small ? "To check it after that, open " + small + "\nand not " + picture.split
     }
     if (!state.look.pictures) for (const [at, item] of said.items.entries()) {
       if (told[at]) continue;
-      const own = groups.filter((one) => item.refs.includes(one.id)), all = own.reduce((sum, one) => sum + one.n.length, 0), text = squash((item.title || "") + item.say), lost = all < 2 ? [] : unique(own.flatMap((one) => passed(state, one, own.length > 1))).filter((name) => !name.split(" ").some((word) => word.length > 2 && text.includes(squash(word))));
+      // New words inside a thing that also got rounder belong to the line about the words.
+      const others = new Set(groups.filter((one) => !item.refs.includes(one.id)).flatMap((one) => passed(state, one, true)));
+      const own = groups.filter((one) => item.refs.includes(one.id)), all = own.reduce((sum, one) => sum + one.n.length, 0), text = squash((item.title || "") + item.say), lost = all < 2 ? [] : unique(own.flatMap((one) => passed(state, one, own.length > 1))).filter((name) => !others.has(name) && !name.split(" ").some((word) => word.length > 2 && text.includes(squash(word))));
       if (lost.length) bad.push(item.refs.join(" ") + ": does not name " + lost.slice(0, 5).map((name) => quoted(name, 24)).join(", ") + ". Say what came and what went");
-      const grew = /\b(longer|wider|bigger|larger|taller|narrower|smaller)\b/i.exec(item.title + " " + item.say); if (grew && own.length && own.every((one) => one.rows.length && one.rows.every((row) => row.text)) && !/\b(label|text|word|words|wording|name|title|sentence)\b/i.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + grew[1] + '", but only its words changed, not its size');
+      // Letters written from memory land on the wrong thing: the words are then those of one nobody spoke about.
+      const says = (one) => passed(state, one, true).find((name) => name.split(" ").every((word) => word.length < 3 || text.includes(squash(word)))), meant = own.length && !own.some(says) && left.find(says);
+      if (meant) bad.push(item.refs.join(" ") + ": is about " + quoted(says(meant), 24) + ", and that is " + meant.id + ". Check your letters against the list");
+      const grew = /(?<!\b(?:no|any) )\b(longer|wider|bigger|larger|taller|narrower|smaller)\b/i.exec(item.title + " " + item.say); if (grew && own.length && own.every((one) => one.rows.length && one.rows.every((row) => row.text)) && !/\b(label|text|word|words|wording|name|title|sentence)\b/i.test(item.title + " " + item.say)) bad.push(item.refs.join(" ") + ': says "' + grew[1] + '", but only its words changed, not its size');
     }
     // The words of the thing asked about, not of its place: "names change on Thursday" does not say that Jonas is gone.
     const asks = said.items.filter((item) => item.check), top = stems(said.headline + " " + said.summary), of = (item) => groups.filter((one) => item.refs.includes(one.id)), lost_of = (item) => of(item).flatMap((one) => [...one.warn.join(" ").matchAll(/“([^”]+)” is gone|"([^"]+)" is gone/g)].map((m) => m[1] || m[2]));
     if (said.headline && asks.length && !(same || quiet) && !asks.some((item) => { const gone = lost_of(item); return stems(gone.length ? gone.join(" ") : item.title + " " + of(item).map((one) => one.quote || "").join(" ")).some((stem) => top.includes(stem)); })) bad.push("the headline leaves out what you ask in " + asks[0].refs.join(" ") + "?. That matters most: # say it first");
     const checks = said.items.filter((item) => item.check).length; if (checks > 3 && told.some((one) => !one)) bad.push(checks + " checks. More than 3 and none stands out: keep what is a loss or looks like a mistake"); if (!said.headline && !state.said) bad.push("no headline yet: # the whole change in one line");
-    return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. Checked: nothing overlaps and all your words are there in full."]), ...(small ? ["To look at it, open " + small] : [])].join("\n") + "\n";
+    return [...out, ...(bad.length ? ["Worth fixing. Send only the lines that change, once:", ...bad.slice(0, 6).map((words) => "  " + words)] : ["Done. Checked: nothing overlaps and all your words are there in full."]), ...(small ? ["To look at it, open " + small + ", not the full-size one"] : [])].join("\n") + "\n";
   }
 
   // The width a page gives itself, where it says one.

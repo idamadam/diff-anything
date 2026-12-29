@@ -280,6 +280,15 @@ fn free(picture: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A picture somebody copied to another name: what it was drawn from is beside the one it is a copy of.
+fn copied(picture: &Path) -> Option<PathBuf> {
+    let own = std::fs::read(picture).ok()?;
+    std::fs::read_dir(picture.parent()?).ok()?.flatten().map(|one| one.path()).find(|state| {
+        let other = state.to_str().and_then(|name| name.strip_suffix(".state.json")).map(|name| PathBuf::from(format!("{name}.png")));
+        other.is_some_and(|other| std::fs::metadata(&other).is_ok_and(|file| file.len() == own.len() as u64) && std::fs::read(&other).is_ok_and(|bytes| bytes == own))
+    })
+}
+
 fn keep(picture: &Path, state: &Value) -> Result<(), Failure> {
     std::fs::write(beside(picture), format!("{state}\n")).map_err(|e| format!("{} could not be saved: {e}", beside(picture).display()).into())
 }
@@ -380,10 +389,15 @@ fn run(args: &[String]) -> Result<String, Failure> {
         }
         cli::Ask::Annotate { picture, out, page, notes, json, set } => {
             shot::SMALL.store(!json, std::sync::atomic::Ordering::Relaxed);
-            let mut state: Value = std::fs::read_to_string(beside(&picture)).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(|s: &Value| s[MARK].is_string())
+            // Named by its small copy, the picture itself is meant.
+            let full = picture.to_str().and_then(|name| name.strip_suffix(".small.png")).map(|name| PathBuf::from(format!("{name}.png"))).filter(|full| !beside(&picture).exists() && beside(full).exists());
+            let picture = full.unwrap_or(picture);
+            let from = beside(&picture); let from = if from.exists() { from } else { copied(&picture).unwrap_or(from) };
+            let mut state: Value = std::fs::read_to_string(from).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(|s: &Value| s[MARK].is_string())
                 .ok_or_else(|| wrong(format!("{} was not drawn by diff-anything. First run:\n  diff-anything before.html after.html --out {}", picture.display(), picture.display())))?;
             let mut look = look_from(&state["options"]);
-            cli::dress(&mut look, &set)?;
+            let drawn = look.width; cli::dress(&mut look, &set)?;
+            if look.width != drawn { return Err(wrong(format!("This was measured {drawn} wide. For another width run step 1 again, and annotate that:\n  diff-anything {} {} --width {} --out {}", state["before"].as_str().unwrap_or(""), state["after"].as_str().unwrap_or(""), look.width, picture.display()))); }
             let files = ["before", "after"].map(|side| PathBuf::from(state[side].as_str().unwrap_or("")));
             // Under another name: the one it was drawn from stays as it is.
             let picture = match out {
