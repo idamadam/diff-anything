@@ -356,6 +356,8 @@ impl Guests {
             let mut all = unheard.borrow_mut();
             if heard { all.retain(|(own, _)| *own != which); } else if all.len() < 100 { all.push((which, said(&error))); }
         } })));
+        let names = pages.borrow_mut().with(page, |doc| all(doc).filter(|(_, name)| *name == "script").map(|(id, _)| doc.get_node(id).map(|n| n.outer_html()).unwrap_or_default()).filter(|html| html.contains("importmap")).collect::<String>()).unwrap_or_default();
+        runtime.set_loader(Files(crate::web::names(&names)), Files(vec![]));
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let print = pages.borrow_mut().with(page, |doc| self::print(&scripts_of(doc))).unwrap_or(0);
         let all = if watch(|w| w.slow.contains(&print)) { ALL / 5 } else { ALL };
@@ -492,6 +494,20 @@ impl Guest {
     }
 }
 
+/// The scripts that a script takes in: files on the web that are named in it, and nothing else.
+struct Files(crate::web::Names);
+impl rquickjs::loader::Resolver for Files {
+    fn resolve<'js>(&mut self, _: &Ctx<'js>, base: &str, name: &str, _: Option<rquickjs::loader::ImportAttributes<'js>>) -> rquickjs::Result<String> {
+        crate::web::named_in(name, base, &self.0).ok_or_else(|| rquickjs::Error::new_resolving(base, name))
+    }
+}
+impl rquickjs::loader::Loader for Files {
+    fn load<'js>(&mut self, c: &Ctx<'js>, name: &str, _: Option<rquickjs::loader::ImportAttributes<'js>>) -> rquickjs::Result<Module<'js, rquickjs::module::Declared>> {
+        let code = crate::web::script(name).map_err(|why| rquickjs::Error::new_loading_message(name, why))?;
+        Module::declare(c.clone(), name, code)
+    }
+}
+
 /// What only a compared page's script is given.
 fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Result<()> {
     for name in ["frame", "dots", "guest"] { out.remove(name)?; }
@@ -502,6 +518,8 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
         how.filename = Some(name.replace('\0', ""));
         c.eval_with_options::<Value, _>(code, how).map(|_| ())
     })?)?;
+    // A script file that a tag in the page links to: its code, or an `!` and why not.
+    out.set("load", Function::new(c.clone(), |url: String| crate::web::script(&url).map_or_else(|why| format!("!{why}"), |code| format!("={code}")))?)?;
     out.set("module", Function::new(c.clone(), |c: Ctx<'js>, code: String, name: String| -> rquickjs::Result<Value<'js>> {
         Ok(Module::evaluate(c, name.replace('\0', ""), code)?.into_value())
     })?)?;
@@ -587,7 +605,7 @@ fn runs(kind: &str) -> bool {
     kind.is_empty() || kind == "module" || kind.strip_prefix("text/").or(kind.strip_prefix("application/")).is_some_and(|k| matches!(k, "javascript" | "ecmascript" | "x-javascript" | "x-ecmascript" | "jscript"))
 }
 fn scripts_of(doc: &BaseDocument) -> String {
-    all(doc).filter(|(_, name)| *name == "script").map(|(id, _)| crate::dom::text_of(doc, id)).collect()
+    all(doc).filter(|(_, name)| *name == "script").map(|(id, _)| doc.get_node(id).and_then(|n| n.attrs()).and_then(|all| all.iter().find(|a| &*a.name.local == "src")).map(|a| a.value.to_string()).unwrap_or_default() + &crate::dom::text_of(doc, id)).collect()
 }
 fn frames(doc: &BaseDocument) -> Vec<NodeId> {
     let mut out: Vec<_> = all(doc).filter(|(id, name)| *name == "iframe" && doc.get_node(*id).and_then(|n| n.attrs()).is_some_and(|all| all.iter().any(|a| &*a.name.local == "srcdoc"))).map(|(id, _)| id).collect();

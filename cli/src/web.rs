@@ -1,4 +1,4 @@
-//! What a compared page links to on the web: style sheets, fonts and pictures, as Chrome loads them. Only links that stand
+//! What a compared page links to on the web: style sheets, fonts, pictures and script files, as Chrome loads them. Only links that stand
 //! in the page as it was written, or in a style sheet it links to, are ever asked for. A script in it can't make up another,
 //! so it has no way to send anything out.
 use std::cell::LazyCell;
@@ -20,7 +20,7 @@ pub enum Got {
 }
 
 #[derive(Default)]
-struct Known { got: HashMap<String, Got>, allowed: HashSet<String>, wanted: HashMap<String, bool>, down: HashMap<String, String> }
+struct Known { got: HashMap<String, Got>, allowed: HashSet<String>, wanted: HashMap<String, bool>, down: HashMap<String, String>, scripts: HashSet<String> }
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
 /// The last page that was looked through.
 static LAST: AtomicU64 = AtomicU64::new(0);
@@ -40,8 +40,11 @@ pub fn prepare(html: &str) {
     let (mut todo, mut lazy) = (vec![], vec![]);
     links(html, &mut todo, &mut lazy);
     styles(html, None, &used, &mut todo, &mut lazy, true);
-    // A style sheet can link to others, and to fonts.
-    for _ in 0..6 {
+    let (map, mut code) = (names(html), vec![]);
+    modules_in(html, &mut code);
+    for one in code { modules(&one, None, &map, &mut todo); }
+    // A style sheet can link to others, and to fonts. A script can take in others.
+    for _ in 0..30 {
         let fresh: Vec<String> = {
             let mut known = KNOWN.lock().unwrap();
             known.allowed.extend(todo.iter().chain(&lazy).cloned());
@@ -55,7 +58,10 @@ pub fn prepare(html: &str) {
         let next = Mutex::new(fresh.iter());
         std::thread::scope(|s| for _ in 0..fresh.len().min(8) { s.spawn(|| loop { let Some(url) = next.lock().unwrap().next() else { break }; ask(url); }); });
         for url in &fresh {
-            if let Some((css, from)) = sheet(url) { styles(&css, Url::parse(&from).ok().as_ref(), &used, &mut todo, &mut lazy, false); }
+            if KNOWN.lock().unwrap().scripts.contains(url) {
+                let from = came(url);
+                if let Ok(code) = script(url) { modules(&code, Url::parse(&from).ok().as_ref(), &map, &mut todo); }
+            } else if let Some((css, from)) = sheet(url) { styles(&css, Url::parse(&from).ok().as_ref(), &used, &mut todo, &mut lazy, false); }
         }
     }
 }
@@ -64,6 +70,73 @@ pub fn prepare(html: &str) {
 pub fn get(url: &str) -> Got {
     let known = { let known = KNOWN.lock().unwrap(); if known.wanted.get(url) == Some(&false) { return Got::Spare } if !known.allowed.contains(url) { return Got::Not("a script asked for it".into()) } known.got.get(url).cloned() };
     known.unwrap_or_else(|| ask(url))
+}
+
+/// The code of a script file that a tag in the page links to. Nothing else can be read this way.
+pub fn script(url: &str) -> Result<String, String> {
+    if !KNOWN.lock().unwrap().scripts.contains(url) { return Err("a script asked for it".into()) }
+    match get(url) { Got::File(bytes, _) => Ok(String::from_utf8_lossy(&bytes).into()), Got::Not(why) => Err(why), Got::Spare => Err("it is not needed".into()) }
+}
+
+/// Where a file came from in the end.
+fn came(url: &str) -> String { match KNOWN.lock().unwrap().got.get(url) { Some(Got::File(_, from)) => from.clone(), _ => url.into() } }
+
+/// The names that a page gives to scripts, in its import map.
+pub type Names = Vec<(String, String)>;
+pub fn names(html: &str) -> Names {
+    let mut out: Names = vec![];
+    for (all, text) in script_tags(html) {
+        if !all.iter().any(|(k, v)| k == "type" && v.trim().eq_ignore_ascii_case("importmap")) { continue }
+        let Ok(said) = serde_json::from_str::<serde_json::Value>(text) else { continue };
+        out.extend(said["imports"].as_object().into_iter().flatten().filter_map(|(name, to)| Some((name.clone(), to.as_str()?.to_string()))));
+    }
+    // The longest name that fits is the one that is meant.
+    out.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    out
+}
+/// What a script means by the name of another one.
+/// Two pages that are compared can each mean another one, and then both come back.
+fn named(name: &str, base: Option<&Url>, names: &Names) -> Vec<String> {
+    let mapped: Vec<_> = names.iter().filter_map(|(own, to)| if own == name { whole(to, None) } else { name.strip_prefix(&**own).filter(|_| own.ends_with('/')).and_then(|rest| whole(&format!("{to}{rest}"), None)) }).collect();
+    if !mapped.is_empty() { return mapped }
+    if name.starts_with(['/', '.']) { base.and_then(|base| whole(name, Some(base))) } else { whole(name, None) }.into_iter().collect()
+}
+/// The same, from inside a script file that was loaded.
+pub fn named_in(name: &str, base: &str, names: &Names) -> Option<String> { named(name, is_web(base).then(|| Url::parse(&came(base)).ok()).flatten().as_ref(), names).into_iter().next() }
+
+fn script_tags(html: &str) -> Vec<(Vec<(String, &str)>, &str)> {
+    let mut out = vec![];
+    let mut at = 0;
+    while let Some(next) = html.as_bytes()[at..].windows(7).position(|w| w.eq_ignore_ascii_case(b"<script")).map(|n| at + n + 7) {
+        let all = attributes(&html[next..]);
+        // Past the last of what is said in the tag, where a `>` can be part of it.
+        let from = all.iter().map(|(_, v)| v.as_ptr() as usize + v.len() - html.as_ptr() as usize).filter(|n| (next..=html.len()).contains(n)).max().unwrap_or(next);
+        let Some(open) = html[from..].find('>').map(|n| from + n + 1) else { break };
+        // The two pages stand in a script of the page around them, with their own ends written as `<\/script`.
+        let end = html.as_bytes()[open..].windows(9).position(|w| w[..8].eq_ignore_ascii_case(b"</script") || w.eq_ignore_ascii_case(b"<\\/script")).map_or(html.len(), |n| open + n);
+        out.push((all, &html[open..end]));
+        at = open;
+    }
+    out
+}
+fn modules_in(html: &str, out: &mut Vec<String>) {
+    out.extend(script_tags(html).into_iter().filter(|(all, _)| all.iter().any(|(k, v)| k == "type" && v.trim().eq_ignore_ascii_case("module"))).map(|(_, text)| text.to_string()));
+}
+/// The scripts that a script takes in, by names that are written out in it.
+fn modules(code: &str, base: Option<&Url>, names: &Names, todo: &mut Vec<String>) {
+    for word in ["from", "import"] {
+        for (at, _) in code.match_indices(word) {
+            if code[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.')) { continue }
+            let rest = code[at + word.len()..].trim_start();
+            let rest = if word == "import" { rest.strip_prefix('(').unwrap_or(rest).trim_start() } else { rest };
+            let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else { continue };
+            let Some(name) = rest[1..].split(quote).next().filter(|n| n.len() < 2000 && !n.contains(['\n', '$'])) else { continue };
+            for url in named(name, base, names) {
+                let mut known = KNOWN.lock().unwrap();
+                if known.scripts.len() < 1000 { known.scripts.insert(url.clone()); todo.push(url); }
+            }
+        }
+    }
 }
 
 /// The style sheet that a link led to, and where it came from in the end.
@@ -97,11 +170,13 @@ fn fetch(url: &str) -> Result<(Vec<u8>, String), (String, bool)> {
     use ureq::ResponseExt;
     let mut answer = AGENT.get(url).call().map_err(|e| match e { ureq::Error::StatusCode(code) => (format!("the answer was {code}"), false), e => (e.to_string(), true) })?;
     let kind = answer.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-    if kind.starts_with("text/html") { return Err(("it is a page".into(), false)) }
     let from = answer.get_uri().to_string();
     let mut bytes = vec![];
     answer.body_mut().as_reader().take(MOST + 1).read_to_end(&mut bytes).map_err(|e| (e.to_string(), false))?;
     if bytes.len() as u64 > MOST { return Err(("it is too big".into(), false)) }
+    // Google calls some of its fonts a page, so what is in it says what it is.
+    let font = bytes.starts_with(b"wOF") || bytes.starts_with(&[0, 1, 0, 0]) || bytes.starts_with(b"OTTO") || bytes.starts_with(b"true");
+    if kind.starts_with("text/html") && !font { return Err(("it is a page".into(), false)) }
     Ok((bytes, from))
 }
 
@@ -149,12 +224,13 @@ fn links(html: &str, todo: &mut Vec<String>, lazy: &mut Vec<String>) {
     for (at, _) in html.match_indices('<') {
         let rest = &html[at + 1..];
         let name = rest[..rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(0)].to_ascii_lowercase();
-        if !matches!(name.as_str(), "link" | "img" | "image" | "source" | "video" | "input") { continue }
+        if !matches!(name.as_str(), "link" | "img" | "image" | "source" | "video" | "input" | "script") { continue }
         let all = attributes(&rest[name.len()..]);
         let said = |key: &str| all.iter().find(|(own, _)| own == key).map(|(_, v)| plain(v));
         match name.as_str() {
             "link" if said("rel").is_some_and(|r| r.to_ascii_lowercase().split_whitespace().any(|r| r == "stylesheet")) => todo.extend(said("href").and_then(|v| whole(&v, None))),
             "link" => {}
+            "script" => if let Some(url) = said("src").and_then(|v| whole(&v, None)) { KNOWN.lock().unwrap().scripts.insert(url.clone()); todo.push(url); },
             "video" => todo.extend(said("poster").and_then(|v| whole(&v, None))),
             "image" => todo.extend(said("href").or(said("xlink:href")).and_then(|v| whole(&v, None))),
             _ => {
@@ -232,6 +308,18 @@ mod tests {
         links("<link rel=preconnect href=https://a.b><LINK href='https://f.g/css2?family=A&amp;display=swap' rel=\"stylesheet\"><img alt='>' src=https://a.b/c.png><a href=https://no.no><img src='x.png' srcset='https://a.b/1.png 1x, https://a.b/2.png 2x'>", &mut todo, &mut lazy);
         assert_eq!(todo, ["https://f.g/css2?family=A&display=swap", "https://a.b/c.png"]);
         assert_eq!(lazy, ["https://a.b/1.png", "https://a.b/2.png"]);
+    }
+
+    #[test]
+    fn a_script_takes_in_what_it_names() {
+        let html = r#"<script type=importmap>{"imports":{"react":"https://e.test/react@18","lib/":"https://e.test/lib/"}}</script><script type="module" data-x='a>b'>import R, {useState} from "react"; import{a}from'lib/a.js'; import "https://e.test/b.js"; const c = await import(`https://e.test/${c}`); x.from("no")</script>"#;
+        let (map, mut code, mut todo) = (names(html), vec![], vec![]);
+        modules_in(html, &mut code);
+        for one in code { modules(&one, None, &map, &mut todo); }
+        todo.sort();
+        assert_eq!(todo, ["https://e.test/b.js", "https://e.test/lib/a.js", "https://e.test/react@18"]);
+        assert_eq!(named_in("../v1/x.js", "https://e.test/a/b.js", &map).as_deref(), Some("https://e.test/v1/x.js"));
+        assert!(script("https://e.test/other.js").is_err());
     }
 
     #[test]

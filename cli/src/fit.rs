@@ -54,6 +54,8 @@ pub struct Work {
     pub names: Vec<String>,
     /// The captions and the closed `<details>` that are not in their place yet.
     pub boxes: crate::boxes::Boxes,
+    /// How far what stands for a missing picture goes below its line of words.
+    pub drops: HashMap<NodeId, f64>,
     /// How far the small words of a `<ruby>` reach beside what they go over.
     pub over: HashMap<NodeId, (f64, f64)>,
 }
@@ -99,6 +101,8 @@ pub struct Fits {
     heard: Option<Vec<(NodeId, String)>>,
     pub containers: crate::containers::Held,
     pub folds: crate::strips::Folds,
+    /// What stands in the place of pictures that could not be loaded.
+    pub missing: HashMap<NodeId, crate::missing::Shown>,
     /// What script put on the page itself, and which of it has changed since last time.
     pub made: HashSet<NodeId>,
     pub touched: Vec<NodeId>,
@@ -300,13 +304,13 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
         let name = tag(node);
         #[cfg(target_os = "linux")]
         weigh(doc, id, faces, &mut out);
-        lift(doc, node, metrics, &mut out);
+        lift(doc, node, metrics, &work.drops, &mut out);
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
             sit(doc, node, metrics, &mut out);
         } else if matches!(name, "progress" | "meter") {
             // Stands where its style says, by its own edge.
-        } else if name == "input" || look(doc, id, "display").starts_with("inline-") {
+        } else if name == "input" || (look(doc, id, "display").starts_with("inline-") && !work.drops.contains_key(&id)) {
             sit(doc, node, metrics, &mut out);
         } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table" | "svg") && look(doc, id, "display") == "inline" {
             pad(doc, node, &mut out);
@@ -399,14 +403,14 @@ fn moved(doc: &BaseDocument, id: NodeId, metrics: &Metrics) -> f64 {
 
 /// Where something in a line of words stands, for what the engine sees otherwise: it takes a length for so many dots, has
 /// its own idea of how far a <sub> goes down, and knows nothing of `moved`.
-fn lift(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<NodeId, Fix>) {
+fn lift(doc: &BaseDocument, node: &Node, metrics: &Metrics, drops: &HashMap<NodeId, f64>, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
     let Some(up) = node.parent.filter(|_| look(doc, id, "display").starts_with("inline")) else { return };
     let said = look(doc, id, "vertical-align");
     let whole = matches!(tag(node), "svg" | "img" | "canvas" | "video") || look(doc, id, "display") != "inline";
     let size = px(doc, up, "font-size") * SCALE;
     let own = match said.as_str() {
-        "baseline" => 0.0,
+        "baseline" => -drops.get(&id).unwrap_or(&0.0) * SCALE,
         "sub" => -(size / 5.0 + 1.0),
         "super" => size / 3.0 + 1.0,
         // Its middle is as high as half a small letter.
@@ -427,6 +431,11 @@ fn lift(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<No
     if !whole && look(doc, id, "font-feature-settings") == "normal" {
         fix.own.push_str("font-feature-settings:\"kern\" 1;");
         keep(doc, id, &mut fix, &["font-feature-settings"]);
+    }
+    // The engine puts a box on its line again when it is laid out anew.
+    if whole {
+        fix.own.push_str("contain:layout;");
+        keep(doc, id, &mut fix, &["contain"]);
     }
     add(out, id, fix);
 }

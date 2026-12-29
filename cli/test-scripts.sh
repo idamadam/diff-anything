@@ -163,6 +163,28 @@ check "a web link that a script makes up" 20 '"text": "asked' <<'END'
 <img id=i><script>i.src = "https://fonts.gstatic.com/?" + "secret"; o.textContent = "asked"</script>
 END
 if grep -q 'a script asked for it' err; then ok; else no "a web link that a script makes up: says why"; fi
+# Script files on the web, from a web of its own.
+if command -v python3 > /dev/null; then
+  mkdir web; echo 'window.said = "a file";' > web/one.js; echo 'import { b } from "./b.js"; export const a = "a module with " + b;' > web/a.js; echo 'export const b = "another";' > web/b.js
+  python3 -u -c 'import http.server, sys
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(s, *a): super().__init__(*a, directory="web")
+    def log_message(s, *a): open("asked", "a").write(s.path + "\n")
+v = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); print(v.server_address[1], flush=True); v.serve_forever()' > port 2> /dev/null & server=$!
+  trap 'kill $server 2> /dev/null; rm -rf "$work"' EXIT
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s port ] && break; sleep 0.5; done
+  web=http://127.0.0.1:$(cat port)
+  check "a script file on the web" 20 '"text": "a file' <<END
+<script src="$web/one.js"></script><script>o.textContent = said</script>
+END
+  check "scripts that take in others" 20 '"text": "a module with another' <<END
+<script type=importmap>{"imports": {"a": "$web/a.js"}}</script><script type=module>import { a } from "a"; o.textContent = a</script>
+END
+  check "a script can't tell the web anything" 20 '"text": "0 of 4' <<END
+<script>let n = 0; const url = "$web/one.js?" + "secret", s = document.createElement("script"); s.src = url; s.onload = () => n++; document.head.append(s); const l = document.createElement("link"); l.rel = "stylesheet"; l.href = url; document.head.append(l); import(url).then(() => n++, () => {}); fetch(url).then(() => n++, () => {}); new Image().src = url; setTimeout(() => o.textContent = n + " of 4", 300)</script>
+END
+  if grep -q secret asked; then no "a script can't tell the web anything: it did"; else ok; fi
+fi
 check "the tree turned inside out" 20 '"text": "refused 8' <<'END'
 <p id=a><b id=b>two</b></p><script>let n = 0; const no = (go) => { try { go(); } catch { n++; } };
 no(() => b.append(a)); no(() => a.append(a)); no(() => a.insertBefore(o, o)); no(() => a.insertBefore(b, o)); no(() => document.documentElement.append(document.documentElement)); no(() => document.appendChild(a)); no(() => a.appendChild(document)); no(() => a.removeChild(o)); document.documentElement.remove(); try { document.documentElement.replaceWith("x"); } catch {} document.body.parentNode.append(document.body); o.textContent = "refused " + n;</script>

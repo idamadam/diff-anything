@@ -336,6 +336,7 @@ impl Pages {
             let all = own.work.within.is_none();
             if all && self.with(page, |doc| { let all = crate::letters::take(doc, &own.work.names); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.lay(); }
             if all { self.strip(page, &mut own, crate::strips::lay); }
+            if self.with(page, |doc| crate::missing::any(doc, &own)) == Some(true) { crate::missing::lay(&mut own, &mut |act| { self.with(page, |doc| act(doc)); self.lay(); }); }
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
             for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
@@ -373,6 +374,9 @@ impl Pages {
     fn strip(&mut self, page: usize, own: &mut Fits, act: fn(&BaseDocument, &mut crate::strips::Folds) -> HashMap<NodeId, Fix>) {
         if self.with(page, |doc| { let all = act(doc, &mut own.folds); let any = !all.is_empty(); own.put(doc, all); any }) == Some(true) { self.lay(); }
     }
+
+    /// What is drawn for the pictures on a page that could not be loaded.
+    pub fn missing(&self, page: usize) -> HashMap<NodeId, crate::missing::Shown> { self.fits.get(&page).map(|own| own.missing.clone()).unwrap_or_default() }
 
     /// The columns on a page that words are split between.
     fn folds(&self, page: usize) -> crate::strips::Folds { self.fits.get(&page).map(|own| own.folds.clone()).unwrap_or_default() }
@@ -754,7 +758,9 @@ todo.push((id, vec![("style", own, style)], mark));
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
                 // How far the page goes is cut to whole dots, where everything else is rounded.
-                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64);
+                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64)
+                    // The layer that the page's script lays over it takes the padding that a page gives to every `div`.
+                    .max(node.layout_children.borrow().iter().flatten().filter_map(|id| doc.get_node(*id)).filter(|n| n.is_element()).map(|n| { let l = n.unrounded_layout(); (l.location.y + l.size.height) as f64 }).fold(0.0, f64::max));
                 let far = (node.unrounded_layout().size.width as f64).max(node.scroll_width() as f64);
                 out[6] = width as f64;
                 out[7] = height as f64;
@@ -887,6 +893,7 @@ todo.push((id, vec![("style", own, style)], mark));
         crate::boxes::dress(self, self.frames.len());
         crate::tiles::dress(self, self.frames.len());
         crate::controls::dress(self, self.frames.len());
+        crate::missing::dress(self, self.frames.len());
         let asked = || crate::shot::ASKED.load(std::sync::atomic::Ordering::Relaxed);
         let before = asked();
         self.redo();
@@ -1135,6 +1142,11 @@ pub fn stands_on(doc: &BaseDocument, id: NodeId, last: bool) -> Option<f64> {
     Some(top + line.metrics().baseline as f64 / scale)
 }
 
+/// How far down in an element the last line of its own words stands.
+pub fn baseline(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+    Some(doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?.layout.lines().last()?.metrics().baseline as f64 / DENSITY as f64)
+}
+
 /// How far the typeface an element asks for goes below the line, and how high its small letters are, for each dot of its size.
 pub fn primary(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
     let text = doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?;
@@ -1314,7 +1326,12 @@ pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
     }
     false
 }
-pub fn value_of(doc: &BaseDocument, id: NodeId, name: &str) -> String { if placed(doc, id) { doc.resolved_style_value(id, name) } else { String::new() } }
+/// No length is longer than this in a browser, such as the corners of what is as round as can be: `calc(infinity * 1px)`.
+fn bounded(value: String) -> String {
+    if !value.contains("e38px") { return value }
+    value.split(' ').map(|one| if one.trim_end_matches(',').ends_with("e38px") { one.replace(one.trim_end_matches(',').trim_start_matches('-'), "1.67772e+07px") } else { one.into() }).collect::<Vec<_>>().join(" ")
+}
+pub fn value_of(doc: &BaseDocument, id: NodeId, name: &str) -> String { if placed(doc, id) { bounded(doc.resolved_style_value(id, name)) } else { String::new() } }
 pub fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<blitz_dom::BoundingRect> { if placed(doc, id) { doc.get_client_bounding_rect(id) } else { None } }
 
 /// The page's style sheets as text: those in it, and those it links to on the web.

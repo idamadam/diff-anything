@@ -37,7 +37,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 moxcms = "0.8"
 data-url = "0.3"
 # Runs the skill's own page script against that layout.
-rquickjs = "0.15"
+rquickjs = { version = "0.15", features = ["loader"] }
 svgtypes = "0.16"
 # The notes, the settings and the saved state are JSON.
 serde_json = { version = "1", features = ["preserve_order"] }

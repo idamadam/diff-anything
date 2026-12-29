@@ -460,8 +460,10 @@
     const type = (node.getAttribute("type") || "").trim().toLowerCase(); if (!runs(node) || (node.hasAttribute("nomodule") && type !== "module")) return;
     const src = node.getAttribute("src"); let code = node.textContent;
     if (src !== null) {
-      const own = inData(src); if (!own) { $.tell(/^(https?:)?\/\//i.test(src.trim()) ? "Not loaded, it is on the web: " + src : "Not run, it is in a file of its own: " + src); later(() => fire(node, new Event("error")), 0); return; }
-      code = own.body; if (late) { later(() => { run(node, code, type); fire(node, new Event("load")); }, 0); return; } later(() => fire(node, new Event("load")), 0);
+      const web = /^https?:\/\//i.test(src.trim()), got = web ? $.load(link(src.trim(), document.baseURI)) : "", own = got[0] === "=" ? { body: got.slice(1) } : inData(src); if (!own) { $.tell(web ? "Not loaded, it is on the web: " + src + " (" + got.slice(1) + ")" : /^\/\//.test(src.trim()) ? "Not loaded, it is on the web: " + src : "Not run, it is in a file of its own: " + src); later(() => fire(node, new Event("error")), 0); return; }
+      // One that says `defer` waits for the whole page, and one that says `async` comes when it comes.
+      code = own.body; if (type !== "module" && !late && node.hasAttribute("async")) late = true; else if (type !== "module" && !late && node.hasAttribute("defer")) { modules.push([node, code, type]); later(() => fire(node, new Event("load")), 0); return; }
+      if (late) { later(() => { run(node, code, type); fire(node, new Event("load")); }, 0); return; } later(() => fire(node, new Event("load")), 0);
     }
     if (type === "module" && !late) modules.push([node, code]); else run(node, code, type);
   };
@@ -477,11 +479,11 @@
       const top = stack.at(-1), node = top.all.shift(); if (!node) { stack.pop(); if (own.size && top.up.nodeType === 1) for (const one of customs(top.up)) join(one); continue; }
       const script = runs(node), more = !script && follows(node); if (more) split(node);
       // Put last below what is in it, which goes on first.
-      const inside = more ? stack.pop() : null; if (!$.insert(at, top.up.$id, node.$id, -1)) continue;
+      const inside = more ? stack.pop() : null; if (!$.insert(at, top.up.$id, node.$id, -1)) continue; if (watchers.size) noted("childList", top.up, { addedNodes: list([node]) });
       if (own.size && node.nodeType === 1) { wake(node); if (!more) for (const one of customs(node)) join(one); } if (node.nodeType === 1 && (/^(style|link)$/.test(node.localName) || node.querySelector("style, link"))) inOrder(node);
       if (inside) stack.push(inside); if (script) { names(); begin(node, false); return false; }
     }
-    ready = "interactive"; for (const [node, code] of modules) todo.push(() => run(node, code, "module"));
+    ready = "interactive"; for (const [node, code, type = "module"] of modules) todo.push(() => run(node, code, type));
     todo.push(() => { fire(document, new Event("readystatechange")); fire(document, new Event("DOMContentLoaded", { bubbles: true })); }, () => { for (const image of document.querySelectorAll("img")) seen(image); }, drain, () => { ready = "complete"; fire(document, new Event("readystatechange")); fire(G, new Event("load")); fire(G, new events.PageTransitionEvent("pageshow")); }, () => { frames = [5, 525, ...Array(9).fill(END)]; });
     todo.unshift(drain, frame); return true;
   };

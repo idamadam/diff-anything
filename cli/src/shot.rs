@@ -34,6 +34,25 @@ pub fn save(path: &str, (width, height, pixels): (u32, u32, Vec<u8>)) -> Result<
     picture::write(std::io::BufWriter::new(file), width, height, &pixels).map_err(|e| format!("The picture could not be saved to {path}: {e}"))
 }
 
+/// Where the small copy of a picture goes: for whoever only wants to check it. A model pays for a picture by its dots,
+/// and this has a quarter of them.
+pub fn small_name(path: &std::path::Path) -> std::path::PathBuf { path.with_extension("small.png") }
+
+/// At one dot to a pixel, each the mean of four.
+fn small(path: &str, (width, height, pixels): &(u32, u32, Vec<u8>)) -> Result<(), String> {
+    if !SMALL.load(std::sync::atomic::Ordering::Relaxed) { return Ok(()); }
+    let (wide, w, h) = (*width as usize * 4, *width as usize / 2, *height as usize / 2);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let (one, two) = (&pixels[2 * y * wide..][..w * 8], &pixels[(2 * y + 1) * wide..][..w * 8]);
+        for (a, b) in one.chunks_exact(8).zip(two.chunks_exact(8)) { for c in 0..4 { out.push(((a[c] as u32 + a[c + 4] as u32 + b[c] as u32 + b[c + 4] as u32 + 2) / 4) as u8); } }
+    }
+    save(&small_name(path.as_ref()).to_string_lossy(), (w as u32, h as u32, out))
+}
+
+/// Whether a small copy is wanted: where an agent reads what is printed, and not for the scripts' own commands.
+pub static SMALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The page once its script is done, and what it found.
 fn read(html: &str, width: u32, height: u32) -> Result<(script::Page, String, (u32, u32)), String> {
     let (pages, engine) = dom::Pages::new(html, std::sync::Arc::new(Inside), width, height, script::Engine::new);
@@ -83,6 +102,7 @@ fn take(html: &str, width: u32, png: Option<&str>, asks: Option<&str>) -> Result
         if after != before { page = std::mem::ManuallyDrop::new(read(html, w, h)?.0); }
         drop(places);
         let picture = page.pages.borrow_mut().picture(w, h);
+        small(path, &picture)?;
         save(path, picture)?;
     }
     Ok((result, answer))
