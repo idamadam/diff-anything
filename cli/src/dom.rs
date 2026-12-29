@@ -200,9 +200,9 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
-            const LAST: usize = 7;
+            const LAST: usize = 9;
             type Find = fn(&BaseDocument, &mut fit::Work, &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix>;
-            for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
+            for (step, find) in [crate::boxes::shape as Find, crate::controls::fill, crate::controls::settle, crate::ruby::shape, crate::ruby::space, fit::from_style, fit::columns, fit::snug, fit::from_lines, crate::boxes::seat].into_iter().enumerate() {
                 loop {
                     let changed = self.with(page, |doc| {
                         let all = find(doc, &mut own.work, &own.fixes);
@@ -216,7 +216,7 @@ impl Pages {
                     // A table in a table is as wide as the room it gets there.
                     if if step == LAST { own.work.boxes.done() } else { own.work.shared() } { break }
                 }
-                if step == 3 {
+                if step == 5 {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
             }
@@ -990,7 +990,7 @@ fn lowest(doc: &BaseDocument, id: NodeId, first: bool) -> f64 {
     made.into_iter().fold(out, |low, child| low.max(lowest(doc, child, false)))
 }
 
-fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rect> {
+pub fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rect> {
     let Some(root) = text_root(doc, id) else { return vec![] };
     let Some(text) = root.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { return vec![] };
     let map = &text.offset_map;
@@ -998,7 +998,7 @@ fn text_boxes(doc: &BaseDocument, id: NodeId, from: usize, to: usize) -> Vec<Rec
     run_boxes(doc, root, |range| range.start < b && range.end > a)
 }
 
-fn text_root(doc: &BaseDocument, id: NodeId) -> Option<&Node> {
+pub fn text_root(doc: &BaseDocument, id: NodeId) -> Option<&Node> {
     let has = |node: &Node| node.element_data().and_then(|e| e.inline_layout_data.as_ref()).is_some_and(|t| t.offset_map.layout_range(id.as_u64()).is_some());
     let mut at = doc.get_node(id)?.parent;
     while let Some(up) = at {
@@ -1064,6 +1064,8 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     let mut stack = vec![id];
     while let Some(at) = stack.pop() {
         let node = doc.get_node(at)?;
+        // What is lifted out of the line, such as the small words of a <ruby>, is no part of it.
+        if at != id && node.is_element() && matches!(value_of(doc, at, "position").as_str(), "absolute" | "fixed") { continue; }
         if node.is_text_node() {
             texts.push(at.as_u64());
         }

@@ -218,7 +218,7 @@
       if (node.nodeType !== 1 || /^(script|style|noscript|template|textarea|input|title)$/i.test(node.localName)) return;
       if (node.localName === "br") { out += "\n"; return; }
       const shown = /^(option|optgroup)$/.test(node.localName) ? "block" : look(node, "display"); if (shown === "none") return;
-      const block = !/^(inline|contents|table-cell|table-column)/.test(shown); if (block) line();
+      const block = !/^(inline|contents|ruby|table-cell|table-column)/.test(shown); if (block) line();
       if (shown === "table-cell" && node.previousElementSibling) out += "\t";
       for (const child of node.childNodes) walk(child);
       if (block) line();

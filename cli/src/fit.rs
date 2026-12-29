@@ -12,7 +12,7 @@ pub const FIT: &str = "da-fit";
 const SCALE: f64 = crate::dom::DENSITY as f64;
 
 /// What a browser's own style sheet says and the engine's does not.
-const DEFAULTS: &str = "li{text-align:inherit}input,select,textarea{color:#000}\
+const DEFAULTS: &str = "li{text-align:inherit}input,select,textarea{color:#000}rt{line-height:normal}\
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
 input{border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
@@ -20,7 +20,7 @@ input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:1
 input[type=range]{width:129px;margin:2px}input[type=file],input[type=color]{width:auto;padding:0}";
 
 /// How the room round words that flow starts.
-const ROOM: &str = "content:\"\\a0\";";
+pub const ROOM: &str = "content:\"\\a0\";";
 
 /// The font of a page that names none.
 const PLAIN: &str = if cfg!(target_os = "macos") { "html{font-family:Times}" } else { "html{font-family:\"Times New Roman\"}" };
@@ -52,6 +52,8 @@ pub struct Work {
     pub names: Vec<String>,
     /// The captions and the closed `<details>` that are not in their place yet.
     pub boxes: crate::boxes::Boxes,
+    /// How far the small words of a `<ruby>` reach beside what they go over.
+    pub over: HashMap<NodeId, (f64, f64)>,
 }
 
 impl Work {

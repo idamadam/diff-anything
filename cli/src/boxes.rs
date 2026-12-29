@@ -108,6 +108,7 @@ pub fn seat(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>) -
             let edge = if look(doc, own, "box-sizing") == "border-box" { 0.0 } else { ["left", "right"].iter().map(|s| px(doc, own, &format!("padding-{s}")) + px(doc, own, &format!("border-{s}-width"))).sum() };
             out.insert(own, Fix { own: format!("width:{}px;", (r.width - px(doc, own, "margin-left") - px(doc, own, "margin-right") - edge).max(0.0)), ..Default::default() });
         }
+        crate::ruby::seat(doc, work, fixes, &mut out);
         if !out.is_empty() { return out; }
     }
     let left: HashSet<NodeId> = work.boxes.left.iter().copied().collect();

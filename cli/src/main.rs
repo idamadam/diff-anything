@@ -13,6 +13,7 @@ mod picture;
 mod pictures;
 mod rank;
 mod reader;
+mod ruby;
 mod script;
 mod shot;
 mod words;
