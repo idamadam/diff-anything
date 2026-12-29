@@ -364,7 +364,10 @@ impl Pages {
         self.settle();
         if !self.placed(page, id) { return String::new(); }
         if let Some(fix) = self.fix(page, id) {
-            let ours = match pseudo { "before" => !fix.before.is_empty(), "after" => !fix.after.is_empty(), _ => false };
+            // What a counter came to is not what the page says.
+            let counts = fix.said.get(&format!("::{pseudo}"));
+            if name == "content" && let Some(said) = counts { return said.clone(); }
+            let ours = counts.is_none() && match pseudo { "before" => !fix.before.is_empty(), "after" => !fix.after.is_empty(), _ => false };
             if ours {
                 return if name == "content" { "none".into() } else { String::new() };
             }
@@ -397,6 +400,7 @@ impl Pages {
                 "width" | "height" if nudge != [0.0; 4] && value_of(doc, id, "box-sizing") == "border-box" && let Some(own) = value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) =>
                     format!("{}px", (own + if name == "width" { nudge[2] - nudge[0] } else { nudge[3] - nudge[1] }) as f32),
                 "font-family" => quoted(&value),
+                "text-align" => value.replace("-moz-", "-webkit-"),
                 "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => value.split(' ').map(in_parts).collect::<Vec<_>>().join(" "),
                 "transform" if value.contains('e') => without_dust(&value),
                 "display" if value == "inline" && doc.get_node(id).is_some_and(|n| is_svg(n) && n.element_data().is_some_and(|e| &*e.name.local == "text")) => "block".into(),
@@ -506,11 +510,13 @@ impl Pages {
             let mut out = vec![whole(at.x), whole(at.y), whole(at.width), whole(at.height), border.left as f64, border.top as f64, wide, tall, spill[0], spill[1]];
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
-                let low = body.and_then(|b| doc.get_node(b)).map(|b| b.scroll_height() as f64 + b.final_layout().location.y as f64 + b.final_layout().margin.bottom as f64).unwrap_or(0.0);
+                // How far the page goes is cut to whole dots, where everything else is rounded.
+                let low = body.and_then(|b| doc.get_node(b)).map(|b| { let l = b.unrounded_layout(); (l.location.y + l.size.height + l.margin.bottom) as f64 }).unwrap_or(0.0).max(node.unrounded_layout().size.height as f64).max(node.scroll_height() as f64);
+                let far = (node.unrounded_layout().size.width as f64).max(node.scroll_width() as f64);
                 out[6] = width as f64;
                 out[7] = height as f64;
-                out[8] = out[8].max(width as f64);
-                out[9] = out[9].max(height as f64).max(low.round());
+                out[8] = (far + 0.01).floor().max(width as f64);
+                out[9] = (low + 0.01).floor().max(height as f64);
             }
             Some(out)
         })
@@ -967,9 +973,16 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
         let metrics = line.metrics();
         let mut found: Option<Rect> = None;
         let end = line.text_range().end;
+        // Where each part of the line stands, as some are raised or lowered, and how tall its typeface is. That is the one
+        // it asks for first, also where a sign comes from another.
+        let stands: HashMap<u16, (f32, f32, f32)> = line.items().filter_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => Some((run.style_index(), (run.baseline(), run.span_metrics().ascent.round(), run.span_metrics().descent.round()))),
+            _ => None,
+        }).collect();
         for run in line.runs() {
             let font = run.font_metrics();
             for cluster in run.visual_clusters() {
+                let (stand, over, under) = stands.get(&cluster.style_index()).copied().unwrap_or((metrics.baseline, font.ascent.round(), font.descent.round()));
                 let range = cluster.text_range();
                 if !wanted(range.start..range.end) || cluster.is_hard_line_break() {
                     continue;
@@ -980,7 +993,7 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
                 }
                 let Some(left) = cluster.visual_offset() else { continue };
                 let (left, wide) = (left as f64, cluster.advance() as f64);
-                let own = Rect::new(left, (metrics.baseline - font.ascent.round()) as f64, left + wide, (metrics.baseline + font.descent.round()) as f64);
+                let own = Rect::new(left, (stand - over) as f64, left + wide, (stand + under) as f64);
                 found = Some(found.map_or(own, |all| all.union(own)));
             }
         }

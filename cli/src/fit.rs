@@ -26,6 +26,11 @@ const PLAIN: &str = if cfg!(target_os = "macos") { "html{font-family:Times}" } e
 pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.text-wrap-style.balance.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.text-wrap-style.pretty.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.nth-child-of.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.at-scope.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.line-clamp.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.text-emphasis.enabled", true);
 }
 
 /// What one search leaves for the next: the tables whose columns are not shared out yet, and where to look.
@@ -56,7 +61,7 @@ pub struct Fix {
 
 impl Fix {
     pub fn spaced(&self) -> bool {
-        !self.before.is_empty() || !self.after.is_empty()
+        [(&self.before, "::before"), (&self.after, "::after")].iter().any(|(css, part)| !css.is_empty() && !self.said.contains_key(*part))
     }
 }
 
@@ -245,8 +250,38 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
         } else if name == "table" && look(doc, id, "border-collapse") == "collapse" {
             share(doc, node, &mut out);
         }
+        clamp(doc, node, &mut out);
     }
+    crate::counting::count(doc, &mut out);
     out
+}
+
+/// A box that shows so many lines and no more, and one with a shape of its own and a greatest or least height, which
+/// the engine makes narrower too, whatever width it was given.
+fn clamp(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
+    let Some(style) = node.primary_styles() else { return };
+    let id = node.id;
+    let mut fix = Fix::default();
+    if let Ok(lines) = look(doc, id, "line-clamp").parse::<usize>()
+        && let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref())
+        && let Some(last) = text.layout.lines().nth(lines.max(1) - 1)
+        && text.layout.len() > lines
+    {
+        let edge = if look(doc, id, "box-sizing") == "border-box" { ["top", "bottom"].iter().map(|s| px(doc, id, &format!("padding-{s}")) + px(doc, id, &format!("border-{s}-width"))).sum() } else { 0.0 };
+        fix.own = format!("max-height:{}px;", plain(last.metrics().block_max_coord as f64 / SCALE + edge));
+        keep(doc, id, &mut fix, &["max-height"]);
+    } else if style.get_position().aspect_ratio.ratio != style::values::generics::position::PreferredRatio::None && look(doc, id, "position") != "absolute" && !matches!(tag(node), "img" | "video" | "canvas" | "svg") {
+        let (high, low) = (look(doc, id, "max-height"), look(doc, id, "min-height"));
+        let own = |v: &str| v.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0);
+        let wide = format!("{:?}", style.slow_clone_width()) != "Auto";
+        let l = node.unrounded_layout();
+        // Only where the height came from the width.
+        if format!("{:?}", style.slow_clone_height()) == "Auto" && (own(&high).is_some_and(|h| (l.size.height as f64 - h).abs() < 0.02) || own(&low).is_some_and(|h| (l.size.height as f64 - h).abs() < 0.02)) && (wide || look(doc, id, "display") == "block") {
+            fix.own = format!("aspect-ratio:auto;height:{}px;", if look(doc, id, "box-sizing") == "border-box" { l.size.height } else { l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom });
+            keep(doc, id, &mut fix, &["aspect-ratio"]);
+        }
+    }
+    if !fix.own.is_empty() { add(out, id, fix); }
 }
 
 /// The names of the fonts that a page brings along.

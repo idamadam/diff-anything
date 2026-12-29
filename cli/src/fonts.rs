@@ -65,6 +65,8 @@ pub fn context(html: &str) -> FontContext {
             fonts.collection.set_generic_families(generic, [family].into_iter());
         }
     }
+    #[cfg(target_os = "linux")]
+    fall_back(&mut fonts, html);
     for name in names(html) {
         if installed(&mut fonts, &name).is_some() {
             continue;
@@ -189,6 +191,86 @@ fn by_hand(fonts: &mut FontContext) {
     }
     // Signs and arrows belong to no script.
     fonts.collection.set_fallbacks(Script::from_bytes(*b"Zyyy"), all.into_iter());
+}
+
+/// Where a sign that the page's own fonts don't have comes from: as in Chrome, the first that has it, in the order that
+/// fontconfig gives for a language and nothing else. Emoji have a font of their own.
+#[cfg(target_os = "linux")]
+fn fall_back(fonts: &mut FontContext, html: &str) {
+    use parley::fontique::{FallbackKey, Language, Script, ScriptExt};
+    // Which of the fonts for Chinese characters comes first goes by the language of the page.
+    let lang = ["ja", "ko", "zh", "zh-CN", "zh-TW", "zh-HK", "zh-Hans", "zh-Hant"].into_iter().find(|lang| html.contains(&format!("lang=\"{lang}\""))).unwrap_or("en");
+    let plain: Vec<FamilyId> = in_order(lang).iter().filter_map(|name| fonts.collection.family_by_name(name).map(|f| f.id())).collect();
+    if plain.is_empty() { return }
+    let emoji = emoji(fonts, html);
+    // The engine looks at everything fontconfig has for "serif" before it looks here, so this comes first there too.
+    for generic in [GenericFamily::Serif, GenericFamily::SansSerif, GenericFamily::Monospace, GenericFamily::Cursive, GenericFamily::Fantasy, GenericFamily::SystemUi] {
+        let first = fonts.collection.generic_families(generic).next();
+        fonts.collection.set_generic_families(generic, first.into_iter().chain(emoji).chain(plain.iter().copied()));
+    }
+    for (script, _) in Script::all_samples() { fonts.collection.set_fallbacks(*script, plain.iter().copied()); }
+    for script in [*b"Zyyy", *b"Zinh", *b"Hani"] { fonts.collection.set_fallbacks(Script::from_bytes(script), plain.iter().copied()); }
+    if let Ok(own) = Language::parse(lang) { fonts.collection.set_fallbacks(FallbackKey::new(Script::from_bytes(*b"Hani"), Some(&own)), plain.into_iter()); }
+}
+
+/// What is an emoji without anything to say so. Of the rest, such as a heart or a warning sign, a page gets the plain one.
+#[cfg(target_os = "linux")]
+const EMOJI: &[(u32, u32)] = &[
+    (0x200D, 0x200D), (0x231A, 0x231B), (0x23E9, 0x23EC), (0x23F0, 0x23F0), (0x23F3, 0x23F3), (0x25FD, 0x25FE), (0x2614, 0x2615), (0x2648, 0x2653),
+    (0x267F, 0x267F), (0x2693, 0x2693), (0x26A1, 0x26A1), (0x26AA, 0x26AB), (0x26BD, 0x26BE), (0x26C4, 0x26C5), (0x26CE, 0x26CE), (0x26D4, 0x26D4),
+    (0x26EA, 0x26EA), (0x26F2, 0x26F3), (0x26F5, 0x26F5), (0x26FA, 0x26FA), (0x26FD, 0x26FD), (0x2705, 0x2705), (0x270A, 0x270B), (0x2728, 0x2728),
+    (0x274C, 0x274C), (0x274E, 0x274E), (0x2753, 0x2755), (0x2757, 0x2757), (0x2795, 0x2797), (0x27B0, 0x27B0), (0x27BF, 0x27BF), (0x2B1B, 0x2B1C),
+    (0x2B50, 0x2B50), (0x2B55, 0x2B55), (0xFE0F, 0xFE0F), (0x1F004, 0x1F004), (0x1F0CF, 0x1F0CF), (0x1F18E, 0x1F18E), (0x1F191, 0x1F19A),
+    (0x1F1E6, 0x1F201), (0x1F21A, 0x1F21A), (0x1F22F, 0x1F22F), (0x1F232, 0x1F236), (0x1F238, 0x1F23A), (0x1F250, 0x1F251), (0x1F300, 0x1F320),
+    (0x1F32D, 0x1F335), (0x1F337, 0x1F37C), (0x1F37E, 0x1F393), (0x1F3A0, 0x1F3CA), (0x1F3CF, 0x1F3D3), (0x1F3E0, 0x1F3F0), (0x1F3F4, 0x1F3F4),
+    (0x1F3F8, 0x1F43E), (0x1F440, 0x1F440), (0x1F442, 0x1F4FC), (0x1F4FF, 0x1F53D), (0x1F54B, 0x1F54E), (0x1F550, 0x1F567), (0x1F57A, 0x1F57A),
+    (0x1F595, 0x1F596), (0x1F5A4, 0x1F5A4), (0x1F5FB, 0x1F64F), (0x1F680, 0x1F6C5), (0x1F6CC, 0x1F6CC), (0x1F6D0, 0x1F6D2), (0x1F6D5, 0x1F6D7),
+    (0x1F6DC, 0x1F6DF), (0x1F6EB, 0x1F6EC), (0x1F6F4, 0x1F6FC), (0x1F7E0, 0x1F7EB), (0x1F7F0, 0x1F7F0), (0x1F90C, 0x1F93A), (0x1F93C, 0x1F945),
+    (0x1F947, 0x1F9FF), (0x1FA70, 0x1FAFF), (0xE0020, 0xE007F),
+];
+
+/// The font for emoji, for those signs alone, if the page may have any.
+#[cfg(target_os = "linux")]
+fn emoji(fonts: &mut FontContext, html: &str) -> Option<FamilyId> {
+    let known = |c: u32| c > 0x200D && EMOJI.iter().any(|(a, b)| (*a..=*b).contains(&c));
+    if !html.contains("&#") && !html.contains('\\') && !html.chars().any(|c| known(c as u32)) { return None }
+    let family = ["Noto Color Emoji", "Twemoji", "Twitter Color Emoji", "JoyPixels"].iter().find_map(|name| fonts.collection.family_by_name(name))?;
+    fonts.collection.set_generic_families(GenericFamily::Emoji, [family.id()].into_iter());
+    let data = family.default_font()?.load(Some(&mut fonts.source_cache))?;
+    let only = parley::fontique::UnicodeRangeSet::new(EMOJI.iter().map(|(a, b)| *a..=*b));
+    fonts.collection.register_fonts(data, Some(FontInfoOverride { family_name: Some("da-emoji"), unicode_range: Some(&only), ..Default::default() })).first().map(|(id, _)| *id)
+}
+
+/// The families that fontconfig puts forward for a language, best first.
+#[cfg(target_os = "linux")]
+fn in_order(lang: &str) -> Vec<String> {
+    use fontconfig_sys::*;
+    use std::ffi::{CStr, CString};
+    let (Ok(fc), Ok(lang)) = (&*statics::LIB_RESULT, CString::new(lang)) else { return vec![] };
+    let mut out: Vec<String> = vec![];
+    // SAFETY: the pattern and the set are made and freed here, and what they hold is copied out before that.
+    unsafe {
+        let pattern = (fc.FcPatternCreate)();
+        if pattern.is_null() { return out }
+        (fc.FcPatternAddBool)(pattern, c"scalable".as_ptr(), 1);
+        (fc.FcPatternAddString)(pattern, c"lang".as_ptr(), lang.as_ptr().cast());
+        (fc.FcConfigSubstitute)(std::ptr::null_mut(), pattern, FcMatchPattern);
+        (fc.FcDefaultSubstitute)(pattern);
+        let mut result = FcResultMatch;
+        let set = (fc.FcFontSort)(std::ptr::null_mut(), pattern, 0, std::ptr::null_mut(), &mut result);
+        if !set.is_null() {
+            for at in 0..(*set).nfont as usize {
+                let mut text = std::ptr::null_mut();
+                if (fc.FcPatternGetString)(*(*set).fonts.add(at), c"family".as_ptr(), 0, &mut text) == FcResultMatch {
+                    let name = CStr::from_ptr(text.cast()).to_string_lossy().into_owned();
+                    if !out.contains(&name) { out.push(name); }
+                }
+            }
+            (fc.FcFontSetDestroy)(set);
+        }
+        (fc.FcPatternDestroy)(pattern);
+    }
+    out
 }
 
 /// As Chrome does it: every family fontconfig puts in, up to the last it holds to be as good as the one asked for.

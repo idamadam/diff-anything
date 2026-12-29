@@ -1,4 +1,5 @@
 mod cli;
+mod counting;
 mod dom;
 mod drawing;
 mod fit;
