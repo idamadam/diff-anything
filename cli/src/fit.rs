@@ -28,9 +28,13 @@ pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.text-wrap-style.pretty.enabled", true);
 }
 
-/// Tables whose columns are being measured: how wide each is on the page, and how wide its columns would like to be.
+/// What one search leaves for the next: how wide each table is whose columns are being measured, and where to look.
 #[derive(Default)]
-pub struct Tables(HashMap<NodeId, (f64, Vec<f64>)>);
+pub struct Work {
+    tables: HashMap<NodeId, f64>,
+    /// Where to look, when it isn't the whole page.
+    within: Option<Vec<NodeId>>,
+}
 
 #[derive(Default, Clone)]
 pub struct Fix {
@@ -52,11 +56,14 @@ impl Fix {
 #[derive(Default)]
 pub struct Fits {
     pub fixes: HashMap<NodeId, Fix>,
-    pub tables: Tables,
+    pub work: Work,
     keys: HashMap<String, usize>,
     document: usize,
     size: (f32, f32),
     pub stale: bool,
+    /// What script put on the page itself, and which of it has changed since last time.
+    pub made: HashSet<NodeId>,
+    pub touched: Vec<NodeId>,
 }
 
 impl Fits {
@@ -68,16 +75,43 @@ impl Fits {
             *self = Fits { document: doc.id(), stale: true, ..Default::default() };
             doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(&format!("{DEFAULTS}{PLAIN}")));
         }
-        let moved = self.stale || (size != self.size && !self.fixes.is_empty());
+        let mut moved = self.stale || (size != self.size && !self.fixes.is_empty());
+        self.work.within = None;
+        if !moved && !self.touched.is_empty() {
+            // What script laid over the page changes nothing under it, so only that is looked at again.
+            self.work.within = self.touched.iter().filter(|id| doc.get_node(**id).is_some_and(|n| n.flags.is_in_document())).map(|id| self.over(doc, *id)).collect();
+            moved = self.work.within.as_ref().is_none_or(|all| !all.is_empty());
+            if let Some(all) = &mut self.work.within {
+                all.sort_by_key(|id| id.as_u64());
+                all.dedup();
+            }
+        }
+        self.touched.clear();
         self.size = size;
         self.stale = false;
         (moved, fresh)
     }
 
+    /// The part of the page that script laid over it and that this is in, if it is in one.
+    pub fn over(&self, doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            if self.made.contains(&id) && matches!(look(doc, id, "position").as_str(), "absolute" | "fixed") {
+                return Some(id);
+            }
+            at = doc.get_node(id)?.parent;
+        }
+        None
+    }
+
     /// Takes everything off again. Says whether there was anything.
     pub fn clear(&mut self, doc: &mut BaseDocument) -> bool {
-        self.tables.0.clear();
-        let old = std::mem::take(&mut self.fixes);
+        self.work.tables.clear();
+        let mut old = std::mem::take(&mut self.fixes);
+        if self.work.within.is_some() {
+            let inside: HashSet<_> = elements(doc, &self.work.within).into_iter().collect();
+            self.fixes = old.extract_if(|id, _| !inside.contains(id)).collect();
+        }
         let mut change = doc.mutate();
         for id in old.keys() {
             if change.doc.get_node(*id).is_some() {
@@ -143,9 +177,9 @@ fn plain(css: f64) -> f64 {
 }
 
 /// Every element that takes part in the page, but for what is in a drawing.
-fn elements(doc: &BaseDocument) -> Vec<NodeId> {
+fn elements(doc: &BaseDocument, within: &Option<Vec<NodeId>>) -> Vec<NodeId> {
     let mut out = vec![];
-    let mut stack: Vec<NodeId> = doc.find_body_node().map(|n| n.id).into_iter().collect();
+    let mut stack: Vec<NodeId> = within.clone().unwrap_or_else(|| doc.find_body_node().map(|n| n.id).into_iter().collect());
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else { continue };
         if node.is_element() && tag(node) == "svg" {
@@ -173,11 +207,11 @@ fn add(out: &mut HashMap<NodeId, Fix>, id: NodeId, fix: Fix) {
 }
 
 /// The fixes that follow from what the style sheets say.
-pub fn from_style(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
+pub fn from_style(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     #[cfg(target_os = "linux")]
     let faces = faces(doc);
-    for id in elements(doc) {
+    for id in elements(doc, &work.within) {
         let Some(node) = doc.get_node(id) else { continue };
         let name = tag(node);
         #[cfg(target_os = "linux")]
@@ -257,7 +291,7 @@ fn raise(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let face = |id: NodeId| (look(doc, id, "font-family"), look(doc, id, "font-weight"));
     let wanted = face(up);
     let size = px(doc, up, "font-size") * SCALE;
-    let found = elements(doc).into_iter().filter(|e| doc.get_node(*e).is_some_and(|n| n.element_data().is_some_and(|d| d.inline_layout_data.is_some()))).filter(|e| look(doc, *e, "font-family") == wanted.0).find_map(|e| crate::dom::below(doc, e));
+    let found = elements(doc, &None).into_iter().filter(|e| doc.get_node(*e).is_some_and(|n| n.element_data().is_some_and(|d| d.inline_layout_data.is_some()))).filter(|e| look(doc, *e, "font-family") == wanted.0).find_map(|e| crate::dom::below(doc, e));
     let Some(below) = found.map(|ratio| ratio * size) else { return };
     if below.round() < below {
         let mut fix = Fix { own: "vertical-align:1px;".into(), ..Default::default() };
@@ -505,10 +539,10 @@ fn by_column(doc: &BaseDocument, table: NodeId) -> Option<Vec<NodeId>> {
 
 /// Words take up whole 64ths of a dot in a browser, rounded up. That is too little to see, but where one box gets all
 /// the room that is left in a row, its margin is what they all come to.
-pub fn snug(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
+pub fn snug(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     let auto = |id: NodeId| doc.get_node(id).and_then(|n| n.primary_styles().map(|s| [format!("{:?}", s.slow_clone_margin_left()), format!("{:?}", s.slow_clone_margin_right())].iter().any(|m| m == "Auto"))).unwrap_or(false);
-    for id in elements(doc) {
+    for id in elements(doc, &work.within) {
         let Some(node) = doc.get_node(id) else { continue };
         if !look(doc, id, "display").ends_with("flex") || !node.children.iter().any(|c| auto(*c)) {
             continue;
@@ -536,14 +570,14 @@ pub fn snug(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
 }
 
 /// Asks each table that is wider than it needs to be how wide its columns would be if it weren't.
-pub fn widest(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> {
+pub fn widest(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
-    for id in elements(doc) {
+    for id in elements(doc, &work.within) {
         let Some(node) = doc.get_node(id).filter(|n| tag(n) == "table") else { continue };
         if look(doc, id, "table-layout") == "fixed" || by_column(doc, id).is_none() {
             continue;
         }
-        tables.0.insert(id, (node.unrounded_layout().size.width as f64, vec![]));
+        work.tables.insert(id, node.unrounded_layout().size.width as f64);
         let mut fix = Fix { own: "width:max-content;min-width:0px;max-width:none;".into(), ..Default::default() };
         keep(doc, id, &mut fix, &["min-width", "max-width"]);
         add(&mut out, id, fix);
@@ -552,9 +586,9 @@ pub fn widest(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> {
 }
 
 /// Shares a table's spare room out as a browser does: to each column by how wide it would like to be.
-pub fn columns(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> {
+pub fn columns(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
-    for (id, (room, _)) in tables.0.drain() {
+    for (id, room) in work.tables.drain() {
         let Some(cells) = by_column(doc, id) else { continue };
         let wide = |id: NodeId| doc.get_node(id).map_or(0.0, |n| n.unrounded_layout().size.width as f64);
         let likes: Vec<f64> = cells.iter().map(|c| wide(*c)).collect();
@@ -576,10 +610,10 @@ pub fn columns(doc: &BaseDocument, tables: &mut Tables) -> HashMap<NodeId, Fix> 
 }
 
 /// The fixes that need to know where lines break: `text-wrap: balance` and `pretty`.
-pub fn from_lines(doc: &BaseDocument, _: &mut Tables) -> HashMap<NodeId, Fix> {
+pub fn from_lines(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     let mut done = HashSet::new();
-    for id in elements(doc) {
+    for id in elements(doc, &work.within) {
         let Some(node) = doc.get_node(id) else { continue };
         let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
         let count = text.layout.len();

@@ -46,7 +46,7 @@ fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>> {
     }));
     give!("text", |p, at: usize, id: f64| ask(&mut p, at, |d| dom::text_of(d, node(id))));
     give!("setText", |p, at: usize, id: f64, value: String| {
-        p.change(at, |d| {
+        p.change_in(at, node(id), |d| {
             let id = node(id);
             if d.get_node(id).is_some_and(|n| n.is_text_node()) {
                 d.mutate().set_node_text(id, &value);
@@ -59,24 +59,28 @@ fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>> {
             if let Some(new) = new { change.append_children(id, &[new]); }
         });
     });
-    give!("make", |p, at: usize, space: String, tag: String| ask(&mut p, at, |d| number(dom::make(d, &space, &tag))));
+    give!("make", |p, at: usize, space: String, tag: String| {
+        let made = p.with(at, |d| dom::make(d, &space, &tag));
+        if let Some(id) = made { p.made(at, id); }
+        made.map(number).unwrap_or_default()
+    });
     give!("makeText", |p, at: usize, value: String| ask(&mut p, at, |d| number(d.create_text_node(&value))));
     give!("clone", |p, at: usize, id: f64| ask(&mut p, at, |d| number(d.deep_clone_node(node(id)))));
     give!("insert", |p, at: usize, up: f64, id: f64, before: f64| {
-        p.change(at, |d| {
+        if ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.parent.is_some())) { p.lift(at, node(id)); }
+        p.change_in(at, node(id), |d| {
             let mut change = d.mutate();
-            if change.node_has_parent(node(id)) { change.remove_node(node(id)); }
             if before < 0.0 { change.append_children(node(up), &[node(id)]) } else { change.insert_nodes_before(node(before), &[node(id)]) }
         });
     });
-    give!("remove", |p, at: usize, id: f64| { p.change(at, |d| d.mutate().remove_node(node(id))); });
-    give!("setMarkup", |p, at: usize, id: f64, html: String| { p.change(at, |d| d.mutate().set_inner_html(node(id), &html)); });
+    give!("remove", |p, at: usize, id: f64| { p.lift(at, node(id)); });
+    give!("setMarkup", |p, at: usize, id: f64, html: String| { p.change_in(at, node(id), |d| d.mutate().set_inner_html(node(id), &html)); });
     give!("markup", |p, at: usize, id: f64| ask(&mut p, at, |d| d.get_node(node(id)).map(|n| dom::bare(n.outer_html())).unwrap_or_default()));
     give!("attribute", |p, at: usize, id: f64, name: String| p.attribute(at, node(id), &name));
     give!("attributes", |p, at: usize, id: f64| p.attribute_names(at, node(id)));
     give!("setAttribute", |p, at: usize, id: f64, name: String, value: Option<String>| {
         // A mark for script to find again changes nothing that is drawn, unless a style sheet asks for it: that is worked out by the engine.
-        p.change(at, |d| dom::set_attribute(d, node(id), &name, value.as_deref()));
+        p.change_in(at, node(id), |d| dom::set_attribute(d, node(id), &name, value.as_deref()));
     });
     give!("query", |p, at: usize, id: f64, selector: String, all: bool| ask(&mut p, at, |d| {
         let root = node(id);

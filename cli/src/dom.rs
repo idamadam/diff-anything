@@ -119,6 +119,27 @@ impl Pages {
         self.with(page, act)
     }
 
+    /// The same, where all that changes is one node and what is in it.
+    pub fn change_in<R>(&mut self, page: usize, id: NodeId, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
+        self.undress();
+        self.dirty = true;
+        self.fits.entry(page).or_default().touched.push(id);
+        self.with(page, act)
+    }
+
+    /// Takes a node out of its place. If script had laid it over the page, nothing else is any different.
+    pub fn lift(&mut self, page: usize, id: NodeId) {
+        let fits = self.fits.remove(&page).unwrap_or_default();
+        let over = !self.dirty && self.with(page, |doc| fits.over(doc, id).is_some()).unwrap_or(false);
+        self.fits.insert(page, fits);
+        if over { self.change_in(page, id, |doc| doc.mutate().remove_node(id)) } else { self.change(page, |doc| doc.mutate().remove_node(id)) };
+    }
+
+    /// Script made this node.
+    pub fn made(&mut self, page: usize, id: NodeId) {
+        self.fits.entry(page).or_default().made.insert(id);
+    }
+
     pub fn settle(&mut self) {
         if self.dirty {
             self.main.resolve_at_frame_time();
@@ -139,7 +160,7 @@ impl Pages {
             }
             for find in [fit::from_style, fit::widest, fit::columns, fit::snug, fit::from_lines] {
                 let changed = self.with(page, |doc| {
-                    let all = find(doc, &mut own.tables);
+                    let all = find(doc, &mut own.work);
                     let any = !all.is_empty();
                     own.put(doc, all);
                     any
