@@ -101,7 +101,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
         p.unfold(at);
         if !p.may_insert(at, node(up), node(id), before) { return false; }
         if ask(&mut p, at, |d| d.get_node(node(id)).is_some_and(|n| n.parent.is_some())) { p.lift(at, node(id)); }
-        p.change_in(at, node(id), |d| {
+        p.change_at(at, node(id), Some(node(up)), |d| {
             let mut change = d.mutate();
             if before < 0.0 { change.append_children(node(up), &[node(id)]) } else { change.insert_nodes_before(node(before), &[node(id)]) }
         });
@@ -170,7 +170,7 @@ pub fn offer<'js>(c: &Ctx<'js>, pages: &Shared) -> rquickjs::Result<Object<'js>>
     // Not for a compared page's own script, which is asked of too, by the page around it.
     if pages.borrow().held.is_none() { out.set("marks", pages.borrow().marks.shared(c)?)?; }
     let laid = pages.clone();
-    out.set("settle", Function::new(c.clone(), move || laid.borrow_mut().settle())?)?;
+    out.set("settle", Function::new(c.clone(), move |page: usize, id: f64, whole: bool| laid.borrow_mut().settle_for(page, node(id), whole))?)?;
     let shared = pages.clone();
     // Every dot of a picture on a ground of one colour: red, green, blue and alpha, row by row.
     out.set("dots", Function::new(c.clone(), move |c: Ctx<'js>, at: usize, id: f64, ground: Vec<f64>| -> rquickjs::Result<TypedArray<'js, u8>> {
@@ -241,6 +241,7 @@ impl Page {
             let guest = Function::new(c.clone(), move |page: usize, name: String, now: f64| guests.begin(&pages, page, &name, now)).map_err(|e| e.to_string())?;
             offered.set("guest", guest).map_err(|e| e.to_string())?;
             offered.set("rank", Function::new(c.clone(), crate::rank::rank)).map_err(|e| e.to_string())?;
+            offered.set("boxesNear", crate::rank::near(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             let fault = own.fault.clone();
             offered.set("fault", Function::new(c.clone(), move |words: String, at: String| {
                 if std::env::var_os("DIFF_ANYTHING_DEBUG").is_some() { eprintln!("script: {words}\n{at}"); }

@@ -34,8 +34,15 @@ globalThis.$quick = (() => {
     ["for (const b of unmatchedCandidate) {\n            const ranked = unmatchedReference.map((a) =>",
       "for (const [$at, b] of unmatchedCandidate.entries()) {\n            const ranked = $back ? G$two($back, $at, unmatchedReference, 'record') : unmatchedReference.map((a) =>"],
   ];
-  // Whether something is in the way is seen from where it is before asking what it is in.
-  const near = "return !painted(frames, side).some(({ box, node }) => {\n";
-  const quick = (script) => script.replace(near, () => near + "      if (!(box.right > run.left && box.left < run.right && box.bottom > run.top && box.top < run.bottom)) return false;\n");
+  // The same is asked of the same thing time and again: these answers are kept for as long as its page is as it is. See dom.js.
+  const keeps = [["const wordsOn = (own) => {", "const wordsOn = (own) => G$kept(own, 'words', $wordsOn), $wordsOn = (own) => {"], ["const alike = (own) => firstClass(own)", "const alike = (own) => firstClass(own) ? G$kept(own.ownerDocument.documentElement, 'alike ' + own.tagName + ' ' + firstClass(own), () => $alike(own)) : G$kept(own, 'alike', $alike), $alike = (own) => firstClass(own)"],
+    // Whether something is in the way is seen from where it is before asking what it is in.
+    ["return !painted(frames, side).some((", "return !G$near(painted(frames, side), run).some(("]];
+  const boxes = $.boxesNear;
+  globalThis.G$near = (all, run) => {
+    all.$held ??= boxes.hold(all.flatMap(({ box }) => [box.left, box.top, box.right, box.bottom]));
+    return boxes.find(all.$held, run.left, run.top, run.right, run.bottom).map((at) => all[at]);
+  };
+  const quick = (script) => keeps.reduce((text, [from, to]) => text.replace(from, () => to), script);
   return (script) => swaps.every(([from]) => script.includes(from)) ? swaps.reduce((text, [from, to]) => text.replace(from, () => to), quick(script)) : quick(script);
 })();

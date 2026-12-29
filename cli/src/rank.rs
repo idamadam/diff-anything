@@ -105,3 +105,18 @@ pub fn rank(how: u32, siblings: f64, left: Vec<f64>, right: Vec<f64>) -> Vec<f64
     }
     out
 }
+
+/// Boxes that script asks about often: which of them a line runs through. `hold` gives a list of them (left, top, right,
+/// bottom) a number, and `find` says which of that list are there, in their order.
+pub fn near<'js>(c: &rquickjs::Ctx<'js>) -> rquickjs::Result<rquickjs::Object<'js>> {
+    use std::{cell::RefCell, rc::Rc};
+    let held: Rc<RefCell<Vec<Vec<f64>>>> = Rc::default();
+    let (out, own) = (rquickjs::Object::new(c.clone())?, held.clone());
+    out.set("hold", rquickjs::Function::new(c.clone(), move |all: Vec<f64>| { own.borrow_mut().push(all); own.borrow().len() - 1 })?)?;
+    out.set("find", rquickjs::Function::new(c.clone(), move |list: usize, left: f64, top: f64, right: f64, bottom: f64| -> Vec<u32> {
+        let held = held.borrow();
+        let Some(all) = held.get(list) else { return vec![] };
+        all.chunks_exact(4).enumerate().filter(|(_, own)| own[2] > left && own[0] < right && own[3] > top && own[1] < bottom).map(|(at, _)| at as u32).collect()
+    })?)?;
+    Ok(out)
+}

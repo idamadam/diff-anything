@@ -61,6 +61,8 @@ pub struct Pages {
     frames: Vec<Place>,
     dirty: bool,
     dressed: bool,
+    /// Where only something that script laid over a page has changed since the last layout: those, by page. Nothing else is moved by it.
+    over: Option<Vec<(usize, NodeId)>>,
     /// What was written on a drawing and its parts had there before.
     undressed: HashMap<(usize, NodeId), Vec<(&'static str, Option<String>)>>,
     /// What stands in for the parts of CSS that the engine leaves out, for each page.
@@ -112,7 +114,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { fonts, main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes"), marks: Default::default(), shown: vec![], read: Default::default() }
+        Self { fonts, main, frames: vec![], dirty: true, over: None, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes"), marks: Default::default(), shown: vec![], read: Default::default() }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -153,7 +155,7 @@ impl Pages {
     }
 
     /// The layout is worked out again when next asked for.
-    fn redo(&mut self) { self.dirty = true; self.marks.due(true); }
+    fn redo(&mut self) { self.dirty = true; self.over = None; self.marks.due(true); }
     /// The same, for something on this page that script can see.
     fn touched(&mut self, page: usize) { self.redo(); self.moved(page); }
     pub fn moved(&mut self, page: usize) { self.marks.moved(page); self.read.forget(page); }
@@ -182,11 +184,63 @@ impl Pages {
 
     /// The same, where all that changes is one node and what is in it.
     pub fn change_in<R>(&mut self, page: usize, id: NodeId, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
+        self.change_at(page, id, None, act)
+    }
+
+    /// The same, for a node that is put into another.
+    pub fn change_at<R>(&mut self, page: usize, id: NodeId, up: Option<NodeId>, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
         self.unfold(page);
-        self.touched(page);
+        let over = if self.dirty && self.over.is_none() { None } else { self.laid_over(page, id, up) };
+        match over {
+            Some(over) => {
+                self.dirty = true;
+                self.marks.due(true);
+                self.over.get_or_insert_default().extend(over.map(|own| (page, own)));
+                self.moved(page);
+            }
+            None => self.touched(page),
+        }
         self.fits.entry(page).or_default().touched.push(id);
         self.with(page, act)
+    }
+
+    /// The thing laid over the page that a change to this node stays in. None inside for a node that is not on the page at all
+    /// yet, and none at all where the change may move anything else.
+    fn laid_over(&mut self, page: usize, id: NodeId, up: Option<NodeId>) -> Option<Option<NodeId>> {
+        let fits = self.fits.remove(&page).unwrap_or_default();
+        // A style sheet may go by what is inside a thing.
+        let minds = fits.minds();
+        let found = self.with(page, |doc| {
+            if minds { return None; }
+            let loose = |id: NodeId| doc.get_node(id).is_some_and(|n| !n.flags.is_in_document());
+            if up.is_none_or(loose) && loose(id) { return Some(None); }
+            let from = match up { Some(up) => if loose(id) { up } else { return None }, None => doc.get_node(id)?.parent? };
+            // A style sheet in it is one for the whole page.
+            let mut stack = vec![id];
+            while let Some(at) = stack.pop() {
+                let node = doc.get_node(at)?;
+                if node.element_data().is_some_and(|e| matches!(&*e.name.local, "style" | "link" | "iframe")) { return None; }
+                stack.extend(node.children.iter().copied());
+            }
+            fits.over(doc, from).map(Some)
+        }).flatten();
+        self.fits.insert(page, fits);
+        found
+    }
+
+    /// Lays out what this node goes by, if anything of that has changed. `whole`: also how far what is in it reaches.
+    pub fn settle_for(&mut self, page: usize, id: NodeId, whole: bool) {
+        if !self.dirty { return; }
+        let Some(over) = self.over.clone() else { return self.settle() };
+        let made = self.fits.remove(&page).unwrap_or_default();
+        let apart = self.with(page, |doc| {
+            let up = |from: NodeId| std::iter::successors(Some(from), |id| doc.get_node(*id).and_then(|n| n.parent));
+            doc.get_node(id).is_some_and(|n| n.flags.is_in_document()) && !up(id).any(|id| made.made.contains(&id))
+                && !(whole && over.iter().any(|(at, own)| *at == page && up(*own).any(|own| own == id)))
+        }).unwrap_or(false);
+        self.fits.insert(page, made);
+        if !apart { self.settle(); }
     }
 
     /// Takes a node out of its place. If script had laid it over the page, nothing else is any different.
@@ -243,7 +297,7 @@ impl Pages {
                 self.fit(page);
             }
             for page in 0..=self.frames.len() { self.with(page, fit::even); }
-            self.dirty = false;
+            (self.dirty, self.over) = (false, None);
             self.marks.due(false);
             self.compare();
         }
@@ -497,7 +551,7 @@ todo.push((id, vec![("style", own, style)], mark));
     }
 
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {
-        self.settle();
+        self.settle_for(page, id, false);
         let id = self.stand(page, id);
         if !self.placed(page, id) { return String::new(); }
         if let Some(fix) = self.fix(page, id) {
@@ -552,7 +606,7 @@ todo.push((id, vec![("style", own, style)], mark));
 
     /// x, y, width, height for each box of an element, in its own window's pixels.
     pub fn boxes(&mut self, page: usize, id: NodeId) -> Vec<f64> {
-        self.settle();
+        self.settle_for(page, id, false);
         let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let drawn = self.with(page, |doc| doc.get_node(id).is_some_and(|n| is_svg(n) && drawing_of(doc, id) != Some(id))).unwrap_or(false);
@@ -604,7 +658,7 @@ todo.push((id, vec![("style", own, style)], mark));
 
     /// The boxes of part of a text node: one a line.
     pub fn text_boxes(&mut self, page: usize, id: NodeId, from: usize, to: usize) -> Vec<f64> {
-        self.settle();
+        self.settle_for(page, id, false);
         let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let inside = self.with(page, |doc| doc.get_node(id).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg)).unwrap_or(false);
@@ -631,7 +685,7 @@ todo.push((id, vec![("style", own, style)], mark));
 
     /// offset left, top, width, height; client left, top, width, height; scroll width, height.
     pub fn metrics(&mut self, page: usize, id: NodeId) -> Vec<f64> {
-        self.settle();
+        self.settle_for(page, id, true);
         let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let part = self.part(page, id);

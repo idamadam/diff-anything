@@ -62,6 +62,7 @@ pub fn missing() -> Result<(), String> {
 }
 
 pub fn context(html: &str) -> FontContext {
+    let one = crate::times::span("fonts: collection");
     let mut fonts = FontContext { source_cache: SourceCache::new_shared(), collection: Collection::new(CollectionOptions { shared: false, system_fonts: true }) };
     #[cfg(target_os = "linux")]
     if fontconfig_sys::statics::LIB_RESULT.is_err() {
@@ -78,6 +79,8 @@ pub fn context(html: &str) -> FontContext {
         (GenericFamily::Fantasy, if mac { "Papyrus" } else { "Impact" }),
     ];
     // `system-ui` first, as it is read off the system before anything is changed.
+    drop(one);
+    let two = crate::times::span("fonts: defaults");
     let system: Vec<FamilyId> = fonts.collection.generic_families(GenericFamily::SystemUi).collect();
     let plain = stands_for(&mut fonts, defaults[0].1);
     for (generic, name) in defaults {
@@ -86,8 +89,12 @@ pub fn context(html: &str) -> FontContext {
             fonts.collection.set_generic_families(generic, [family].into_iter());
         }
     }
+    drop(two);
+    let three = crate::times::span("fonts: fall back");
     #[cfg(target_os = "linux")]
     fall_back(&mut fonts, html);
+    drop(three);
+    let _four = crate::times::span("fonts: names");
     let names = names(html);
     ask(&names);
     for name in names {

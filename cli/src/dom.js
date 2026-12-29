@@ -15,11 +15,14 @@
   const known = (node) => {
     const at = node.$page.mark; if (!at) return null;
     const now = marks[at]; let own = node.$known;
-    if (own === undefined || own.now !== now) own = node.$known = { now, up: NONE, kids: null, inner: null, text: null, attributes: null, found: null, box: null, boxes: null, metrics: null, styles: null, reads: null };
+    if (own === undefined || own.now !== now) own = node.$known = { now, up: NONE, kids: null, inner: null, text: null, attributes: null, found: null, box: null, boxes: null, metrics: null, styles: null, reads: null, kept: null };
     return own;
   };
   // The same for what goes by the layout.
-  const laid = (node) => { if (!node.$page.mark) return null; if (marks[0]) $.settle(); return known(node); };
+  const laid = (node, whole = false) => { if (!node.$page.mark) return null; if (marks[0]) $.settle(node.$page.at, node.$id, whole); return known(node); };
+
+  // Works something out about a node once, for as long as its page is as it is.
+  if (marks) G.G$kept = (node, name, find) => { const own = laid(node); if (!own) return find(node); const all = (own.kept ||= new Map()); let value = all.get(name); if (value === undefined) all.set(name, value = find(node)); return value; };
 
   // ---- time: nothing here takes real time, so the clock jumps to whatever is due next ----
   let now = 0, order = 0, due = [];
@@ -218,7 +221,7 @@
     get innerHTML() { return this.localName === "script" || this.localName === "style" ? this.textContent : this.childNodes.map((one) => (one.nodeType === 1 ? one.outerHTML : one.nodeType === 3 ? one.data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : "")).join(""); }
     set innerHTML(value) { $.setMarkup(this.$page.at, this.$id, String(value)); this.$page.changed(); }
     insertAdjacentElement(where, node) { ({ beforebegin: () => this.before(node), afterbegin: () => this.prepend(node), beforeend: () => this.append(node), afterend: () => this.after(node) })[where](); return node; }
-    get $metrics() { const own = laid(this); return own ? (own.metrics ||= $.metrics(this.$page.at, this.$id)) : $.metrics(this.$page.at, this.$id); }
+    get $metrics() { const own = laid(this, true); return own ? (own.metrics ||= $.metrics(this.$page.at, this.$id)) : $.metrics(this.$page.at, this.$id); }
     get clientLeft() { return this.$metrics[4]; } get clientTop() { return this.$metrics[5]; } get clientWidth() { return this.$metrics[6]; } get clientHeight() { return this.$metrics[7]; }
     get scrollWidth() { return this.$metrics[8]; } get scrollHeight() { return this.$metrics[9]; }
     get scrollLeft() { return 0; } set scrollLeft(_) {} get scrollTop() { return 0; } set scrollTop(_) {}
@@ -230,7 +233,7 @@
   // Whether it is put away in a <details> that is closed: anything in one but its summary.
   const away = (element) => { for (let at = element; at; at = at.parentElement) { at = wrap(at.$page, $.closest(at.$page.at, at.$id, "details:not([open])>*")); if (!at) return false; if (at.parentElement.querySelector(":scope>summary") !== at) return true; } return false; };
   const reads = (element) => {
-    const own = laid(element); if (own && own.reads !== null) return own.reads;
+    const own = laid(element, true); if (own && own.reads !== null) return own.reads;
     const words = readIn(element); if (own) own.reads = words; return words;
   };
   const readIn = (element) => {

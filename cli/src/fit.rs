@@ -144,6 +144,9 @@ impl Fits {
         (moved, again)
     }
 
+    /// Whether a style sheet of the page goes by what is inside a thing, or none has been read yet.
+    pub fn minds(&self) -> bool { self.heard.as_ref().is_none_or(|all| all.iter().any(|(_, sheet)| sheet.contains(":has("))) }
+
     /// The part of the page that script laid over it and that this is in, if it is in one.
     pub fn over(&self, doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
         let mut at = Some(id);
