@@ -34,11 +34,45 @@ globalThis.$quick = (() => {
     ["for (const b of unmatchedCandidate) {\n            const ranked = unmatchedReference.map((a) =>",
       "for (const [$at, b] of unmatchedCandidate.entries()) {\n            const ranked = $back ? G$two($back, $at, unmatchedReference, 'record') : unmatchedReference.map((a) =>"],
   ];
+  // A list that is looked through for one thing at a time.
+  const listed = new WeakMap();
+  globalThis.G$byId = (all, id) => {
+    let own = listed.get(all);
+    if (!own || own.long !== all.length) { listed.set(all, own = { long: all.length, by: new Map() }); for (const one of all) if (!own.by.has(one.id)) own.by.set(one.id, one); }
+    return own.by.get(id);
+  };
+  // All that is inside each, in the order of the list.
+  const insides = new WeakMap();
+  globalThis.G$inside = (id, records) => {
+    let own = insides.get(records);
+    if (!own || own.long !== records.size) {
+      insides.set(records, own = { long: records.size, by: new Map() });
+      for (const record of records.values()) {
+        const seen = new Set();
+        for (let up = record.parentId; up && !seen.has(up); up = (records.get(up) || {}).parentId || null) { seen.add(up); const all = own.by.get(up); if (all) all.push(record.id); else own.by.set(up, [record.id]); }
+      }
+    }
+    return (own.by.get(id) || []).slice();
+  };
+  // Whether another of these has the same words. The first to ask looks for itself.
+  const twins = new WeakMap();
+  globalThis.G$twin = (own, all, mine, words) => {
+    let by = twins.get(all); if (by === undefined) { twins.set(all, null); return all.some((other) => other !== own && words(other) === mine); }
+    if (by === null) { twins.set(all, by = new Map()); for (const one of all) { const said = words(one), same = by.get(said); if (!same) by.set(said, [one]); else if (same.length < 2) same.push(one); } }
+    const same = by.get(mine); return !!same && same.some((other) => other !== own);
+  };
   // The same is asked of the same thing time and again: these answers are kept for as long as its page is as it is. See dom.js.
   const keeps = [["function matchRecords(reference, candidate) {", "function matchRecords(reference, candidate) { return G$matched(reference, candidate, $matchRecords); }\nfunction $matchRecords(reference, candidate) {"],
     // Of all the rules, those that say something about what is asked.
     ["for (const rule of authoredRules.get(document)) {", "for (const rule of G$kept(document.documentElement, 'writes ' + properties.join(), () => G$writing(authoredRules.get(document), properties))) {"],
     ["const wordsOn = (own) => {", "const wordsOn = (own) => G$kept(own, 'words', $wordsOn), $wordsOn = (own) => {"], ["const alike = (own) => firstClass(own)", "const alike = (own) => firstClass(own) ? G$kept(own.ownerDocument.documentElement, 'alike ' + own.tagName + ' ' + firstClass(own), () => $alike(own)) : G$kept(own, 'alike', $alike), $alike = (own) => firstClass(own)"],
+    ["!alike(own).some((other) => other !== own && wordsOn(other) === mine)", "!G$twin(own, alike(own), mine, wordsOn)"],
+    ["const changedDescendants = descendantsOf(record.id, map)", "const changedDescendants = G$inside(record.id, map)"],
+    ["const entry = id && recorded.records.find((item) => item.id === id);", "const entry = id && G$byId(recorded.records, id);"],
+    ["reference.find((record) => record.id === aId)", "G$byId(reference, aId)"],
+    // The squares of a board, once for all that stand on it.
+    [/ const kin = \[\.\.\.cell\.parentElement\.children\]; if \(kin\.length < 9\) continue; (const boxes = .*?> 2\)) return null; const box = cell\.getBoundingClientRect\(\);/,
+      (_, find) => " const $grid = G$kept(cell.parentElement, 'grid', (up) => { const kin = [...up.children]; if (kin.length < 9) return 0; " + find + " return 1; return { across, down }; }); if ($grid === 0) continue; if ($grid === 1) return null; const { across, down } = $grid, box = cell.getBoundingClientRect();"],
     // Whether something is in the way is seen from where it is before asking what it is in.
     ["return !painted(frames, side).some((", "return !G$near(painted(frames, side), run).some(("]];
   // The same two lists are paired up by everyone who needs to know.
@@ -53,6 +87,6 @@ globalThis.$quick = (() => {
     all.$held ??= boxes.hold(all.flatMap(({ box }) => [box.left, box.top, box.right, box.bottom]));
     return boxes.find(all.$held, run.left, run.top, run.right, run.bottom).map((at) => all[at]);
   };
-  const quick = (script) => keeps.reduce((text, [from, to]) => text.replace(from, () => to), script);
+  const quick = (script) => keeps.reduce((text, [from, to]) => text.replace(from, typeof to === "string" ? () => to : to), script);
   return (script) => swaps.every(([from]) => script.includes(from)) ? swaps.reduce((text, [from, to]) => text.replace(from, () => to), quick(script)) : quick(script);
 })();

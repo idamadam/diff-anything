@@ -206,9 +206,10 @@ globalThis.Words = (() => {
       }
     }
     // Two things that traded looks.
-    for (const [at, one] of groups.entries()) for (const other of groups.slice(0, at)) {
-      const look = (it, a, b) => it.rows.filter((row) => row.color && row.property).map((row) => [row.property, row[a] || "", row[b] || ""].join("|")).sort().join("\n"), mine = look(one, "before", "after");
-      if (!mine || mine !== look(other, "after", "before") || one.n.length !== 1 || other.n.length !== 1) continue;
+    const look = (it, a, b) => it.rows.filter((row) => row.color && row.property).map((row) => [row.property, row[a] || "", row[b] || ""].join("|")).sort().join("\n");
+    const alone = groups.filter((it) => it.n.length === 1).map((it) => ({ it, mine: look(it, "before", "after"), back: look(it, "after", "before") }));
+    for (const [at, { it: one, mine }] of alone.entries()) for (const { it: other, back } of mine ? alone.slice(0, at) : []) {
+      if (mine !== back) continue;
       const called = (it) => quoted((by.get(it.n[0]).after || {}).text, 24); other.peers = "";
       one.hint.push(other.id + " and " + one.id + " traded colours exactly: what " + called(other) + " looked like, " + called(one) + " looks like now. One decision");
     }
