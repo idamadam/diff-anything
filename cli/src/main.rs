@@ -3,6 +3,7 @@ mod dom;
 mod drawing;
 mod fit;
 mod fonts;
+mod guest;
 mod inline;
 mod notes;
 mod pages;

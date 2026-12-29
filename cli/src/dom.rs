@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blitz_dom::node::NodeData;
+use blitz_dom::node::{ImageData, NodeData};
 use blitz_dom::{
     Attribute, BaseDocument, DocumentConfig, LocalName, Namespace, Node, NodeId, QualName, ns,
 };
@@ -34,6 +34,18 @@ impl blitz_dom::Widget for Drawn {
     }
 }
 
+/// What script drew on a canvas, as big as the canvas is shown.
+struct Inked(Arc<usvg::Tree>);
+impl blitz_dom::Widget for Inked {
+    fn paint(&mut self, _: &mut dyn anyrender::RenderContext, _: &blitz_dom::node::ComputedStyles, width: u32, height: u32, _: f64) -> anyrender::Scene {
+        let (mut scene, size) = (anyrender::Scene::new(), self.0.size());
+        anyrender::PaintScene::push_clip_layer(&mut scene, peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, width as f64, height as f64));
+        anyrender_svg::render_svg_tree(&mut scene, &self.0, Affine::scale_non_uniform((width as f32 / size.width()) as f64, (height as f32 / size.height()) as f64));
+        anyrender::PaintScene::pop_layer(&mut scene);
+        scene
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Place {
     parent: usize,
@@ -49,6 +61,12 @@ pub struct Pages {
     undressed: HashMap<(usize, NodeId), Vec<(&'static str, Option<String>)>>,
     /// What stands in for the parts of CSS that the engine leaves out, for each page.
     fits: HashMap<usize, Fits>,
+    /// Set while a compared page's own script runs: the one page it may name. And the page it named last.
+    pub held: Option<crate::guest::Hold>,
+    pub looking: usize,
+    canvases: HashMap<(usize, NodeId), String>,
+    /// What script wrote in a field of more than one line, which leaves what is in the page as it was.
+    pub words: HashMap<(usize, NodeId), String>,
     pub width: u32,
     pub height: u32,
 }
@@ -73,7 +91,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), width, height }
+        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), width, height }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -591,10 +609,36 @@ impl Pages {
         }
     }
 
+    /// What script drew on a canvas, handed over as a drawing in SVG.
+    pub fn draw_canvas(&mut self, page: usize, id: NodeId, svg: String) {
+        self.canvases.insert((page, id), svg);
+    }
+
+    /// Tells one drawing on a canvas from another.
+    pub fn canvas(&self, page: usize, id: NodeId) -> String {
+        self.canvases.get(&(page, id)).map(|svg| crate::guest::print(svg).to_string()).unwrap_or_default()
+    }
+
+    /// Puts what script drew in the canvases, for the picture.
+    fn ink(&mut self) {
+        for ((page, id), svg) in std::mem::take(&mut self.canvases) {
+            let link = format!("data:image/svg+xml;base64,{}", crate::inline::base64(svg.as_bytes()));
+            self.with(page, |doc| {
+                if doc.get_node(id).is_none() { return; }
+                let image = make(doc, "", "img");
+                doc.mutate().set_attribute(image, html_name("src"), &link);
+                let drawn = crate::script::opened(doc, image, |image| match image { ImageData::Svg(own) => Some(own.tree.clone()), _ => None });
+                doc.mutate().remove_and_drop_node(image);
+                if let Some(tree) = drawn { doc.set_custom_widget(id, Box::new(Inked(tree))); }
+            });
+        }
+    }
+
     /// Draws the page as it stands. `width` and `height` are in the page's pixels.
     pub fn picture(&mut self, width: u32, height: u32) -> (u32, u32, Vec<u8>) {
         use anyrender::{ImageRenderer, PaintScene};
         self.resize(width, height);
+        self.ink();
         self.dress();
         self.reveal();
         self.fade_shadows();
@@ -946,7 +990,7 @@ pub fn text_of(doc: &BaseDocument, id: NodeId) -> String {
     match doc.get_node(id) {
         Some(node) => match &node.data {
             NodeData::Text(text) => text.content.to_string(),
-            NodeData::Comment { .. } => String::new(),
+            NodeData::Comment { contents } => contents.to_string(),
             _ => { let mut out = String::new(); gather(doc, node, &mut out); out }
         },
         None => String::new(),

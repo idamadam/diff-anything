@@ -11,7 +11,10 @@ impl NetProvider for Inside {
         let read = data_url::DataUrl::process(&url).ok().and_then(|d| d.decode_to_vec().ok());
         match read {
             Some((bytes, _)) => handler.bytes(url, Bytes::from(picture::plain(bytes))),
-            None => handler.error(url, "not loaded".into()),
+            None => {
+                if url.starts_with("http:") || url.starts_with("https:") { crate::guest::say(format!("Not loaded, it is on the web: {url}")); }
+                handler.error(url, "not loaded".into())
+            }
         }
     }
 }
@@ -46,6 +49,11 @@ const PLACES: &str = "[...document.querySelectorAll('body, body *')].map((node) 
 
 /// Reads the page as its script left it, and saves its picture. `width` is the one in its settings.
 pub fn shot(html: &str, width: u32, png: Option<&str>) -> Result<String, String> {
+    let (html, png) = (html.to_string(), png.map(str::to_string));
+    crate::guest::watched(move || take(&html, width, png.as_deref()))?
+}
+
+fn take(html: &str, width: u32, png: Option<&str>) -> Result<String, String> {
     let (mut page, result, (w, h)) = read(html, width * 2 + 268 + 120, 900)?;
     if let Some(path) = png {
         // The picture is taken in a window as big as the page. Where that changes the layout, the page is drawn again in it.
