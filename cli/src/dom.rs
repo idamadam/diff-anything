@@ -23,7 +23,7 @@ const PAINT: &[&str] = &[
     "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "opacity", "display", "visibility", "font-family", "font-size",
     "font-weight", "font-style", "letter-spacing", "text-anchor", "dominant-baseline", "clip-path", "mix-blend-mode",
     "clip-rule", "mask-type", "stop-color", "stop-opacity", "flood-color", "flood-opacity", "stroke-miterlimit", "paint-order",
-    "word-spacing", "font-variant-caps", "font-stretch", "text-decoration-line",
+    "word-spacing", "font-variant-caps", "font-stretch", "text-decoration-line", "filter",
 ];
 
 /// What an iframe held, as a drawing.
@@ -51,6 +51,9 @@ struct Place {
     parent: usize,
     node: NodeId,
 }
+
+#[path = "effects.rs"]
+pub mod effects;
 
 pub struct Pages {
     main: HtmlDocument,
@@ -208,6 +211,7 @@ impl Pages {
                 self.fold(page);
                 self.fit(page);
             }
+            for page in 0..=self.frames.len() { self.with(page, fit::even); }
             self.dirty = false;
         }
     }
@@ -256,6 +260,7 @@ impl Pages {
                     let subs = self.with(page, |doc| crate::grids::subs(doc)).unwrap_or_default();
                     if !subs.is_empty() { crate::grids::line_up(subs, &mut own, &mut |act| { self.with(page, |doc| act(doc)); self.main.resolve_at_frame_time(); }); }
                 }
+                if step == 8 { self.with(page, fit::even); }
                 if step == 5 {
                     self.with(page, |doc| fit::widest(doc, &mut own.work, &own.fixes));
                 }
@@ -653,65 +658,6 @@ impl Pages {
         self.with(page, |doc| { let (w, h) = doc.viewport().logical_size(); vec![w as f64, h as f64] }).unwrap_or_else(|| vec![0.0, 0.0])
     }
 
-    /// The engine cuts a see-through element off at its own edge. It leaves room for a shadow, so what holds something
-    /// that sticks out is given one that cannot be seen.
-    fn make_room(&mut self) {
-        use style::values::computed::{Color, CSSPixelLength, effects::Filter};
-        for page in 0..=self.frames.len() {
-            self.with(page, |doc| {
-                let clear = |id: NodeId| doc.get_node(id).filter(|n| n.is_element() && n.has_boxes() && !n.parent.and_then(|p| doc.get_node(p)).is_some_and(is_svg)).and_then(|n| n.primary_styles()).is_some_and(|s| s.get_effects().opacity < 1.0 && s.get_effects().filter.0.is_empty());
-                let mut room = vec![];
-                for id in doc.tree().iter().map(|(id, _)| id).filter(|id| clear(*id)) {
-                    let Some(own) = rect_of(doc, id) else { continue };
-                    let mut most = 0.0f64;
-                    let mut stack = doc.get_node(id).map(|n| n.children.to_vec()).unwrap_or_default();
-                    while let Some(child) = stack.pop() {
-                        let Some(node) = doc.get_node(child).filter(|n| n.is_element() && !is_svg(n)) else { continue };
-                        stack.extend(node.children.iter().copied());
-                        if let Some(r) = rect_of(doc, child).filter(|r| r.width > 0.0 && r.height > 0.0) {
-                            most = most.max(own.x - r.x).max(own.y - r.y).max(r.x + r.width - own.x - own.width).max(r.y + r.height - own.y - own.height);
-                        }
-                    }
-                    if most > 0.5 {
-                        room.push((id, most));
-                    }
-                }
-                for (id, most) in room {
-                    let Some(mut data) = doc.get_node_mut(id).and_then(|n| n.try_stylo_element_data_mut()).and_then(|d| d.get_mut()) else { continue };
-                    let Some(styles) = data.styles.primary.as_mut() else { continue };
-                    let none = CSSPixelLength::new(0.0);
-                    let shadow = style::values::generics::effects::SimpleShadow { color: Color::TRANSPARENT_BLACK, horizontal: none, vertical: none, blur: CSSPixelLength::new(most as f32).into() };
-                    style::servo_arc::Arc::make_mut(styles).mutate_effects().filter.0 = vec![Filter::DropShadow(shadow)].into();
-                }
-            });
-        }
-    }
-
-    /// A see-through element's shadow is as see-through as it is. The engine draws the shadow at full strength.
-    fn fade_shadows(&mut self) {
-        for page in 0..=self.frames.len() {
-            self.with(page, |doc| {
-                let all: Vec<NodeId> = doc.tree().iter().map(|(id, _)| id).collect();
-                for id in all {
-                    let Some(node) = doc.get_node_mut(id) else { continue };
-                    let Some(mut data) = node.try_stylo_element_data_mut().and_then(|d| d.get_mut()) else { continue };
-                    let Some(styles) = data.styles.primary.as_mut() else { continue };
-                    let (opacity, ink) = (styles.get_effects().opacity, styles.get_inherited_text().color.clone());
-                    if opacity >= 1.0 || !styles.get_effects().box_shadow.0.iter().any(|s| !s.inset) {
-                        continue;
-                    }
-                    let mut faded = styles.get_effects().box_shadow.0.to_vec();
-                    for shadow in faded.iter_mut().filter(|s| !s.inset) {
-                        let mut colour = shadow.base.color.resolve_to_absolute(&ink);
-                        colour.alpha *= opacity;
-                        shadow.base.color = style::values::computed::Color::Absolute(colour);
-                    }
-                    style::servo_arc::Arc::make_mut(styles).mutate_effects().box_shadow.0 = faded.into();
-                }
-            });
-        }
-    }
-
     /// The engine draws what an iframe holds where the frame is, but not at the size a `transform` gives it. So each is
     /// drawn on its own first, innermost first, and its drawing put in its place. The page cannot be read after this.
     /// What is shown inside something hidden. The engine leaves out everything in it, so what is hidden is made clear
@@ -794,12 +740,34 @@ impl Pages {
         }
     }
 
+    /// What a drawing's own style does to all of it would be done twice: by the drawing's renderer, and to its box. So it is
+    /// taken out of the style, and handed back for the box.
+    fn undouble(&mut self) -> Vec<(usize, NodeId, style::servo_arc::Arc<style::properties::ComputedValues>)> {
+        let mut out = vec![];
+        for page in 0..=self.frames.len() {
+            self.with(page, |doc| for id in find(doc, None, "svg", usize::MAX) {
+                let Some(node) = doc.get_node(id) else { continue };
+                if node.parent.and_then(|p| doc.get_node(p)).is_some_and(is_svg) { continue }
+                let (Some(own), Some(styles)) = (node.attr(LocalName::from("style")), node.primary_styles()) else { continue };
+                let all = crate::controls::split(own, ';');
+                let left: Vec<&str> = all.iter().copied().filter(|one| !matches!(one.split(':').next().unwrap_or("").trim(), "opacity" | "filter" | "clip-path" | "mix-blend-mode")).collect();
+                if left.len() == all.len() { continue }
+                out.push((page, id, (*styles).clone()));
+                let left = left.join(";");
+                drop(styles);
+                doc.mutate().set_attribute(id, html_name("style"), &left);
+            });
+        }
+        out
+    }
+
     /// Draws the page as it stands. `width` and `height` are in the page's pixels.
     pub fn picture(&mut self, width: u32, height: u32) -> (u32, u32, Vec<u8>) {
         use anyrender::{ImageRenderer, PaintScene};
         self.resize(width, height);
         self.ink();
         self.dress();
+        let kept = self.undouble();
         self.reveal();
         crate::boxes::dress(self, self.frames.len());
         crate::tiles::dress(self, self.frames.len());
@@ -811,20 +779,34 @@ impl Pages {
         self.dirty = true;
         self.settle();
         for (page, id, own) in std::mem::take(&mut self.laid) { self.with(page, |doc| doc.set_custom_widget(id, own)); }
-        self.fade_shadows();
-        self.make_room();
+        for (page, id, own) in kept { self.with(page, |doc| effects::restyle(doc, id, |s| {
+            let (from, to) = (own.get_effects(), s.mutate_effects());
+            (to.opacity, to.mix_blend_mode, to.filter) = (from.opacity, from.mix_blend_mode, from.filter.clone());
+            s.mutate_svg().clip_path = own.get_svg().clip_path.clone();
+        })); }
+        let mut changed = false;
+        for page in 0..=self.frames.len() { changed |= self.with(page, effects::prepare) == Some(true); }
         self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
         let folds = self.folds(0);
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
-        renderer.render_to_vec(
-            |scene| {
-                scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::default());
-                crate::strips::paint(scene, &mut self.main, &folds, (w, h));
-            },
-            &mut pixels,
-        );
+        let ground = Rect::new(0.0, 0.0, w as f64, h as f64);
+        if changed {
+            let mut all = anyrender::Scene::new();
+            all.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
+            crate::strips::paint(&mut all, &mut self.main, &folds, (w, h));
+            let all = effects::finish(all, w, h);
+            renderer.render_to_vec(|scene| scene.append_scene(all, Affine::IDENTITY), &mut pixels);
+        } else {
+            renderer.render_to_vec(
+                |scene| {
+                    scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, blitz_dom::util::Color::WHITE, None, &ground, anyrender::AntiAliasing::default());
+                    crate::strips::paint(scene, &mut self.main, &folds, (w, h));
+                },
+                &mut pixels,
+            );
+        }
         (w, h, pixels)
     }
 }

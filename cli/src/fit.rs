@@ -957,7 +957,74 @@ pub fn columns(doc: &BaseDocument, work: &mut Work, fixes: &HashMap<NodeId, Fix>
     out
 }
 
-/// The fixes that need to know where lines break: `text-wrap: balance` and `pretty`.
+/// Breaks the lines of `text-wrap: balance` and `pretty` where Chrome does. Of all ways to set a balanced text in as many
+/// lines, up to six, it takes the one whose lines come nearest to the full width, by the sum of the squares of what each
+/// falls short, but leaves no word alone at the end of more than three. In a pretty one it does the same with the last four lines, where the last would be one word that is
+/// shorter than a third of the width, and the last line may be as short as it likes if it has more than one word.
+pub fn even(doc: &mut BaseDocument) {
+    let all: Vec<(NodeId, bool)> = doc.tree().iter().filter(|(_, n)| n.element_data().and_then(|e| e.inline_layout_data.as_ref()).is_some_and(|t| t.layout.len() > 1)).filter_map(|(id, _)| {
+        let style = look(doc, id, "text-wrap-style");
+        let style = if style.is_empty() { look(doc, id, "text-wrap") } else { style };
+        if style.contains("balance") { Some((id, true)) } else if style.contains("pretty") { Some((id, false)) } else { None }
+    }).collect();
+    for (id, balance) in all {
+        let Some(node) = doc.get_node_mut(id) else { continue };
+        let own = node.unrounded_layout();
+        let room = (own.size.width - own.border.left - own.border.right - own.padding.left - own.padding.right) * SCALE as f32 + 0.05;
+        let Some(text) = node.element_data_mut().and_then(|e| e.inline_layout_data.as_mut()) else { continue };
+        let count = text.layout.len();
+        if balance && count > 6 || text.text.contains(['\n', '\u{ad}']) || text.layout.inline_boxes().len() > 0 { continue }
+        // Every piece that a line may end after, how wide it is, and how wide without the space at its end.
+        let mut apart = text.layout.clone();
+        apart.break_all_lines(Some(0.0));
+        if apart.lines().any(|l| l.break_reason() == parley::BreakReason::Emergency) { continue }
+        let pieces: Vec<(f32, f32)> = apart.lines().map(|l| { let m = l.metrics(); (m.advance, m.advance - m.hanging_advance) }).collect();
+        let long = |from: usize, to: usize| pieces[from..to - 1].iter().map(|p| p.0).sum::<f32>() + pieces[to - 1].1;
+        // What each line holds when it takes all it can.
+        let mut ends = vec![];
+        let mut from = 0;
+        for to in 1..=pieces.len() { if to == pieces.len() || long(from, to + 1) > room { ends.push(to); from = to; } }
+        if ends.len() != count || pieces.iter().any(|p| p.1 > room) { continue }
+        let last = if count > 1 { ends[count - 2] } else { 0 };
+        let mut first = 0;
+        if !balance {
+            if pieces.len() - last > 1 || long(last, pieces.len()) >= room / 3.0 { continue }
+            if count > 4 { first = count - 4; }
+        }
+        let start = if first > 0 { ends[first - 1] } else { 0 };
+        // The best way to come to each piece's end in one line, then in two, and so on.
+        let mut best = vec![vec![(f64::MAX, 0usize); pieces.len() + 1]; count - first + 1];
+        best[0][start] = (0.0, start);
+        for line in 1..=count - first {
+            for to in start + 1..=pieces.len() {
+                for from in (start..to).rev() {
+                    let wide = long(from, to);
+                    if wide > room && from + 1 < to { break }
+                    if best[line - 1][from].0 == f64::MAX { continue }
+                    let short = (room - wide) as f64;
+                    let alone = to == pieces.len() && to - from == 1 && if balance { pieces.len() > 3 } else { wide < room / 3.0 };
+                    let cost = if balance || to < pieces.len() { short * short } else { 0.0 } + if alone { 1e9 } else { 0.0 };
+                    if best[line - 1][from].0 + cost < best[line][to].0 { best[line][to] = (best[line - 1][from].0 + cost, from); }
+                }
+            }
+        }
+        let mut at = pieces.len();
+        if best[count - first][at].0 == f64::MAX { continue }
+        for line in (1..=count - first).rev() { ends[first + line - 1] = at; at = best[line][at].1; }
+        let mut wide = vec![];
+        let mut from = 0;
+        for to in ends { wide.push(long(from, to) + 0.1); from = to; }
+        let mut lines = text.layout.break_lines();
+        lines.state_mut().set_layout_max_advance(room);
+        for wide in wide {
+            lines.state_mut().set_line_max_advance(wide);
+            if lines.break_next().is_none() { break }
+        }
+        lines.break_remaining(room);
+    }
+}
+
+/// The same for a text with something else in it, by the room it gets.
 pub fn from_lines(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>) -> HashMap<NodeId, Fix> {
     let mut out = HashMap::new();
     let mut done = HashSet::new();
@@ -971,7 +1038,8 @@ pub fn from_lines(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
         let style = look(doc, id, "text-wrap-style");
         let style = if style.is_empty() { look(doc, id, "text-wrap") } else { style };
         let (balance, pretty) = (style.contains("balance"), style.contains("pretty"));
-        if !(balance && count <= 6 || pretty) || text.text.contains('\n') {
+        // Where there is nothing but text, its lines are only broken elsewhere: see `even`.
+        if !(balance && count <= 6 || pretty) || text.text.contains('\n') || text.layout.inline_boxes().len() == 0 {
             continue;
         }
         let layout = node.unrounded_layout();
