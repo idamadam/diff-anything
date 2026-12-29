@@ -1,8 +1,9 @@
 // On a picture somebody wrote on, a line that stopped at the picture's edge, because something was in its way, goes on
-// to the thing it is about and ends there in the dot. Drawn over the piece with the paper's colour on both sides, as
-// map makers do, and round words where there is a way round. Off unless it is asked for: see REACH in main.rs.
+// to the thing it is about and ends there in the dot. It goes round words, pictures, bars
+// and cards where there is a way round, and stays at the edge
+// when there is none: it never crosses what is on the piece. Off unless it is asked for: see REACH in main.rs.
 window.diffAnythingReach = (() => {
-  const HALO = 5, DOTS = 9, STEP = 7, NEAR = 7, BENDS = 60, SECOND = 8, ROUND = 140;
+  const DOTS = 9, STEP = 7, NEAR = 7, BESIDE = 5, ASIDE = 1, EDGE = 8, BENDS = 60, SECOND = 8, ROUND = 140, MARGIN = 30;
   // The part of a line that lies in a box, and how long it is.
   const part = ([x0, y0], [x1, y1], box) => {
     let [from, to] = [0, 1]; const dx = x1 - x0, dy = y1 - y0;
@@ -33,20 +34,29 @@ window.diffAnythingReach = (() => {
     const lines = [...svg.querySelectorAll("path")].flatMap((path) => { const all = points(path); return all.slice(1).map((to, at) => Object.assign([all[at], to], { path })); }), ends = [...svg.querySelectorAll("circle")].filter((one) => !short.some(({ dot }) => dot === one)).map((one) => [+one.getAttribute("cx"), +one.getAttribute("cy")]);
     for (const { dot, paths, box, shown, lanes } of short) {
       const from = [+dot.getAttribute("cx"), +dot.getAttribute("cy")], start = paths.length ? points(paths[0])[0] : from;
-      const others = marks.filter((mark) => !holds(mark, box) && !holds(box, mark)), region = wider({ left: Math.min(start[0], box.left), top: Math.min(start[1], box.top), right: Math.max(start[0], box.right), bottom: Math.max(start[1], box.bottom) }, ROUND), bounds = words.filter((word) => word.right - word.left > 1 && meets(word, region)), beside = lines.filter((line) => !paths.includes(line.path) && meets(boxOf(line), region)).map((line) => ({ line, room: wider(boxOf(line), NEAR) }));
+      const others = marks.filter((mark) => !holds(mark, box) && !holds(box, mark)), region = wider({ left: Math.min(start[0], box.left), top: Math.min(start[1], box.top), right: Math.max(start[0], box.right), bottom: Math.max(start[1], box.bottom) }, ROUND), bounds = words.filter((word) => word.right - word.left > 1 && meets(word, region) && !(word.solid && (holds(word, box) || holds(box, word)))), beside = lines.filter((line) => !paths.includes(line.path) && meets(boxOf(line), region)).map((line) => ({ line, room: wider(boxOf(line), NEAR) }));
+      // The edges of what it is in, and of the piece: a line that runs along one looks like part of it.
+      const edges = [shown, ...words.filter((word) => word.solid && holds(word, box))], along = (a, b) => edges.some((edge) => (Math.abs(b[1] - a[1]) < 4 ? [edge.top, edge.bottom].some((y) => Math.abs(y - a[1]) < 5) && Math.min(Math.max(a[0], b[0]), edge.right) - Math.max(Math.min(a[0], b[0]), edge.left) > 8 : Math.abs(b[0] - a[0]) < 4 && [edge.left, edge.right].some((x) => Math.abs(x - a[0]) < 5) && Math.min(Math.max(a[1], b[1]), edge.bottom) - Math.max(Math.min(a[1], b[1]), edge.top) > 8));
+      // What holds it is entered once: a line that leaves it again crosses its edge, such as the axis of a chart.
+      const within = ([x, y], one, by = 1) => x >= one.left - by && x <= one.right + by && y >= one.top - by && y <= one.bottom + by, homes = edges.filter(Boolean), leaves = (a, b) => homes.some((one) => !within(b, one) && (within(a, one) || inside(a, b, one) > 1));
       const price = (a, b) => {
         // Level and upright read as the lines outside do, so a slant has to be worth it.
-        const long = Math.hypot(b[0] - a[0], b[1] - a[1]), whole = boxOf([a, b]); let cost = Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) < 1 ? long : long * 1.15 + 6;
-        for (const word of bounds) { if (!meets(word, whole)) continue; const through = inside(a, b, word); if (through > 0) cost += 60 + through * 6; }
+        const long = Math.hypot(b[0] - a[0], b[1] - a[1]), whole = boxOf([a, b]); let cost = Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) < 1 ? long : long * 1.3 + 60;
+        for (const word of bounds) { if (!meets(word, whole)) continue; const through = inside(a, b, word); if (through > 0) cost += 400 + through * 6; }
         for (const mark of others) cost += inside(a, b, mark) * 1.5;
         // Not over another line, nor so close beside one that the two look like one.
-        for (const { line, room } of beside) { if (!meets(room, whole)) continue; if (crosses([a, b], line)) cost += 150; for (let step = 8; step < long; step += 8) if (off([a[0] + (b[0] - a[0]) * step / long, a[1] + (b[1] - a[1]) * step / long], line) < NEAR) cost += 12; if (off(b, line) < NEAR) cost += 40; }
-        return cost + more(a, b);
+        for (const { line, room } of beside) { if (!meets(room, whole)) continue; if (crosses([a, b], line)) cost += 400; for (let step = 8; step < long; step += 8) if (off([a[0] + (b[0] - a[0]) * step / long, a[1] + (b[1] - a[1]) * step / long], line) < NEAR) cost += 12; if (off(b, line) < NEAR) cost += 40; }
+        return cost + more(a, b) + (along(a, b) ? 200 : 0) + (leaves(a, b) ? 400 : 0);
       };
       // Where on its edge the line can end: what is nearest, unless another way in is clear.
       const at = (share, low, high) => low + (high - low) * share, [w, h] = [box.right - box.left, box.bottom - box.top], shares = (long) => (long < 14 ? [0.5] : [0.5, 0.25, 0.75, 0.1, 0.9]);
       const places = [...shares(w).flatMap((share) => [[at(share, box.left, box.right), box.top], [at(share, box.left, box.right), box.bottom]]), ...shares(h).flatMap((share) => [[box.left, at(share, box.top, box.bottom)], [box.right, at(share, box.top, box.bottom)]])]
-        .map((to) => ({ to, extra: ends.some((end) => Math.hypot(end[0] - to[0], end[1] - to[1]) < DOTS) ? 80 : 0 }));
+        // Beside it, as every other line ends, or at its edge where there is no room beside it.
+        .flatMap(([x, y]) => { const out = [x + (x <= box.left ? -BESIDE : x >= box.right ? BESIDE : 0), y + (y <= box.top ? -BESIDE : y >= box.bottom ? BESIDE : 0)]; return [{ to: out, flush: 0 }, { to: [x, y], flush: 40 }]; })
+        .filter(({ to }) => homes.every((one) => within(to, one)))
+        .filter(({ to: [x, y] }) => (!shown || (x >= shown.left + 4 && x <= shown.right - 4 && y >= shown.top + 4 && y <= shown.bottom - 4)) && !bounds.some((word) => x > word.left - (word.solid ? 1 : 5) && x < word.right + (word.solid ? 1 : 5) && y > word.top - (word.solid ? 1 : 5) && y < word.bottom + (word.solid ? 1 : 5)))
+        .map(({ to, flush }) => ({ to, extra: flush + (ends.some((end) => Math.hypot(end[0] - to[0], end[1] - to[1]) < DOTS) ? 80 : 0) }));
+      if (!places.length) continue;
       let best = null; const offer = (route, cost) => { if (!best || cost < best.cost) best = { route, cost }; };
       for (const { to, extra } of places) offer([start, to], price(start, to) + extra);
       // One bend or two, where they keep the line off something: at a corner of what is in the way, or level with either end.
@@ -62,17 +72,35 @@ window.diffAnythingReach = (() => {
       const firsts = bends.filter((bend) => Math.hypot(bend[0] - start[0], bend[1] - start[1]) < best.cost).map((bend) => ({ bend, cost: price(start, bend) + 14 })).sort((a, b) => a.cost - b.cost);
       for (const { bend, cost } of firsts) if (cost < best.cost) last([start, bend], cost);
       if (best.cost > Math.hypot(best.route.at(-1)[0] - start[0], best.route.at(-1)[1] - start[1]) + 50) for (const { bend, cost } of firsts.filter((one, at) => at < SECOND || round.includes(one.bend))) for (const next of bends) if (next !== bend && cost + 14 + Math.hypot(next[0] - bend[0], next[1] - bend[1]) < best.cost) { const both = cost + price(bend, next) + 14; if (both < best.cost) last([start, bend, next], both); }
+      // Nor along another line, nor by the dot of one: it would be read as going there.
+      const dots = [...ends, ...short.filter((one) => one.dot !== dot && !one.dot.dataset.reached).map((one) => [+one.dot.getAttribute("cx"), +one.dot.getAttribute("cy")])];
+      const crowds = (a, b) => dots.some((one) => off(one, [a, b]) < NEAR) || beside.some(({ line }) => { let run = 0; const long = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let step = 0; step <= long; step += 2) if (off([a[0] + (b[0] - a[0]) * step / long, a[1] + (b[1] - a[1]) * step / long], line) < 5) run += 2; return run > 14; });
+      // No line is worth drawing over the piece itself, over another line, at a slant, or a long way round.
+      const long = (route) => route.slice(1).reduce((sum, to, at) => sum + Math.hypot(to[0] - route[at][0], to[1] - route[at][1]), 0), [first, final] = [best.route[0], best.route.at(-1)];
+      if (long(best.route) > long([first, final]) * 1.7 + 60 || best.route.slice(1).some((to, at) => { const own = [best.route[at], to]; return Math.min(Math.abs(to[0] - own[0][0]), Math.abs(to[1] - own[0][1])) > 4 || bounds.some((word) => inside(...own, word) > 1) || beside.some(({ line }) => crosses(own, line)) || along(...own) || leaves(...own) || more(...own) > MARGIN || crowds(...own); })) continue;
       const { route } = best, end = route.at(-1), d = "M" + route.map((one) => one.map((n) => Math.round(n * 2) / 2).join(" ")).join("L"), check = paths.some((path) => path.dataset.check) ? { "data-check": "true" } : {}, tone = own && (check["data-check"] ? own.check : own.line);
-      // It ends in the thing, so the dot moves there: over the line, with the same edge of paper.
-      // White on dark paper would show outside the piece.
-      const under = own ? route.slice(1).map((to, at) => part(route[at], to, shown)).filter(Boolean).map((one) => "M" + one.map((at) => at.join(" ")).join("L")).join("") : d;
-      svg.append(make("path", { class: "halo", d: under, style: "fill: none; stroke: " + (own ? own.halo : "var(--paper)") + "; stroke-width: " + HALO + "px; stroke-dasharray: none; stroke-linejoin: round; opacity: .9" }), ...paths, make("path", { class: "reached", d, ...check, ...(own ? { style: "stroke: " + tone + " !important" } : {}) }));
+      // It ends in the thing, so the dot moves there: over the line, with an edge of paper.
+      const whose = Object.fromEntries(["n", "side"].filter((key) => dot.dataset[key]).map((key) => ["data-" + key, dot.dataset[key]]));
+      svg.append(...paths, make("path", { class: "reached", d, ...whose, ...check, ...(own ? { style: "stroke: " + tone + " !important" } : {}) }));
       if (own) dot.setAttribute("style", "fill: " + tone + "; stroke: " + own.halo);
       for (const path of paths) path.setAttribute("class", "reached");
-      dot.setAttribute("cx", end[0]); dot.setAttribute("cy", end[1]); dot.setAttribute("class", "reached"); dot.setAttribute("r", 3.25); dot.dataset.open = "true"; svg.append(dot);
+      dot.setAttribute("cx", end[0]); dot.setAttribute("cy", end[1]); dot.setAttribute("class", "reached"); dot.setAttribute("r", 3.25); dot.dataset.open = dot.dataset.reached = "true"; svg.append(dot);
       for (let i = 1; i < route.length; i += 1) lines.push([route[i - 1], route[i]]); ends.push(end);
     }
   }
+
+  // What is painted on the piece: pictures, shapes, controls and bars, and the cards that hold other things.
+  const painted = (root) => {
+    const view = root.ownerDocument.defaultView, out = [], [wide, high] = [view.innerWidth, view.innerHeight];
+    for (const node of root.querySelectorAll("*")) {
+      if (/^(script|style|template|g|defs|text|tspan|title)$/.test(node.localName) || node.closest("#critter-change-islands, defs")) continue;
+      const rect = node.getBoundingClientRect(); if (rect.width < 3 || rect.height < 3 || (rect.width > wide * 0.9 && rect.height > high * 0.6)) continue;
+      const style = view.getComputedStyle(node), clear = (colour) => !colour || colour === "transparent" || /, ?0\)$/.test(colour), shape = /^(rect|circle|ellipse|path|polygon|image)$/.test(node.localName);
+      const drawn = shape ? style.fill !== "none" && node.localName !== "path" : /^(img|canvas|video|input|button|select|textarea|progress|meter)$/.test(node.localName) || !clear(style.backgroundColor) || style.backgroundImage !== "none" || ["Top", "Right", "Bottom", "Left"].some((edge) => parseFloat(style["border" + edge + "Width"]) > 0 && style["border" + edge + "Style"] !== "none" && !clear(style["border" + edge + "Color"]));
+      if (drawn && style.visibility !== "hidden" && Number(style.opacity) > 0.05) out.push(rect);
+    }
+    return out;
+  };
 
   // The compare page: its lines are in the board, and what is in the way is in the two frames.
   function board(board, changes, frames, scale) {
@@ -84,14 +112,20 @@ window.diffAnythingReach = (() => {
       const frame = frames[side], shown = move(frame.parentElement.getBoundingClientRect()), at = frame.getBoundingClientRect(), place = (box) => move(box, at.left - origin.left, at.top - origin.top, scale), inner = frame.contentWindow.document;
       const washes = [...inner.querySelectorAll(".critter-wash")], short = [];
       for (const dot of svg.querySelectorAll("circle")) {
-        if (dot.dataset.side !== side || dot.dataset.open !== "false") continue;
+        if (dot.dataset.side !== side) continue;
         const change = by.get(dot.dataset.n), rect = change && change[side + "Rect"], wash = washes.find((node) => node.dataset.change === dot.dataset.n); if (!rect && !wash) continue;
         const box = place(wash ? wash.getBoundingClientRect() : { left: rect.x, top: rect.y, right: rect.x + rect.width, bottom: rect.y + rect.height }), [x, y] = [+dot.getAttribute("cx"), +dot.getAttribute("cy")];
         for (const [low, high] of [["left", "right"], ["top", "bottom"]]) { box[low] = Math.min(shown[high], Math.max(shown[low], box[low])); box[high] = Math.max(shown[low], Math.min(shown[high], box[high])); }
-        short.push({ dot, box, shown, paths: all.filter((path) => { const [first] = points(path); return path.dataset.side === side && Math.hypot(first[0] - x, first[1] - y) < 5; }) });
+        const near = all.filter((path) => { const [first] = points(path); return path.dataset.side === side && Math.hypot(first[0] - x, first[1] - y) < 5; }), named = near.filter((path) => path.dataset.n === dot.dataset.n), paths = named.length ? named : near;
+        if (dot.dataset.open !== "false") {
+          // Kept clear of its neighbours, a line can come in level with something else, and end there. It goes back to the edge.
+          const [path] = paths, ends = path && points(path); if (paths.length !== 1 || (y > box.top - ASIDE && y < box.bottom + ASIDE) || Math.abs(ends[1][1] - ends[0][1]) > 1 || ends[1][0] < shown.right + EDGE || x > shown.right) continue;
+          const out = shown.right + EDGE; dot.setAttribute("cx", out); dot.dataset.open = "false"; path.setAttribute("d", "M" + [[out + ends[0][0] - x, ends[0][1]], ...ends.slice(1)].map((one) => one.join(" ")).join("L"));
+        }
+        short.push({ dot, box, shown, paths: [...paths] });
       }
       if (!short.length) continue;
-      draw(svg, short, [...outside, ...textIn(inner.body, "#critter-change-islands, script, style").map(place).map((box) => wider(box, 1))], washes.filter((node) => node.dataset.container !== "true").map((node) => place(node.getBoundingClientRect())), (getComputedStyle(frame).backgroundColor.match(/[\d.]+/g) || []).slice(0, 3).map(Number));
+      draw(svg, short, [...outside, ...textIn(inner.body, "#critter-change-islands, script, style").map(place).map((box) => wider(box, 1)), ...painted(inner.body).map((rect) => ({ ...wider(place(rect), 1), solid: true }))], washes.filter((node) => node.dataset.container !== "true").map((node) => place(node.getBoundingClientRect())), (getComputedStyle(frame).backgroundColor.match(/[\d.]+/g) || []).slice(0, 3).map(Number));
     }
   }
   return { draw, board };

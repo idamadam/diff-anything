@@ -45,9 +45,11 @@ pub fn open(before: &Path, after: &Path, look: &cli::Look, state: &mut Value) ->
     for (at, change) in changes.iter().enumerate() {
         let id = words::call("letter", &[&json!(at)])?;
         let hint = change["hint"].as_str().unwrap_or("changed");
+        // Nothing here can read, and a number that changed is easy to miss.
+        let read = if hint.contains("other words") { " (read every word and number there, in both)" } else if hint.contains("new, ") { " (read what it says)" } else { "" };
         let measured: Vec<String> = change["measurements"].as_object().into_iter().flatten().filter(|(_, v)| v.is_object()).map(|(name, v)| format!("{} {} -> {}", name.to_lowercase(), v["from"].as_str().unwrap_or("none"), v["to"].as_str().unwrap_or("none"))).collect();
         let spot = place(if change["whereAfter"].is_object() { &change["whereAfter"] } else { &change["whereBefore"] }, size);
-        lines.push(format!("{}  {spot}: {}", id.as_str().unwrap_or(""), [vec![hint.to_string()], measured].concat().join("; ")));
+        lines.push(format!("{}  {spot}: {}", id.as_str().unwrap_or(""), [vec![format!("{hint}{read}")], measured].concat().join("; ")));
         groups.push(json!({ "id": id, "title": hint, "rows": [], "n": [at + 1], "pairs": {}, "warn": [], "hint": [] }));
     }
     let pair = pair(before, after, look)?;

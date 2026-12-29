@@ -118,7 +118,7 @@ globalThis.Words = (() => {
     };
     const visible = (node) => shown(node) && view.getComputedStyle(node).visibility !== "hidden";
     const words = [page.body, ...all].filter(visible).flatMap((node) => [...bits(node).filter((one) => one.nodeType === 3).map((one) => clean(one.data)), ...(/^(input|textarea)$/.test(node.localName) && !/^(checkbox|radio|hidden)$/.test(node.type) ? [clean(node.value || node.getAttribute("placeholder"))] : [])]).filter(Boolean), text = words.join(" \n ");
-    const long = text.length > LONG, old = board.frames.before.contentWindow.document.body, over = long ? new Map([...headingsOf(old), ...headingsOf(page.body)]) : null, room = groups.length <= 20 ? 50 : groups.length <= 40 ? 35 : 20;
+    const long = text.length > LONG, old = board.frames.before.contentWindow.document.body, over = long ? new Map([...headingsOf(old), ...headingsOf(page.body)]) : null, room = !long ? 160 : groups.length <= 20 ? 50 : groups.length <= 40 ? 35 : 20;
     const under = (node) => { const head = over && node && over.get(node); return head ? quoted(ownText(head)) : null; };
     const nodeOf = (change) => element(change, change.after ? "after" : "before");
     const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
@@ -185,11 +185,14 @@ globalThis.Words = (() => {
           if (still.length) one.hint.push("the old word is still on the page: " + still.slice(0, 3).map((words) => quoted(words, 30)).join(", "));
         }
       }
-      if (long && copy && !rewritten && nodes[0]) {
-        const [was, now] = ["before", "after"].map((side) => { const node = element(change, side); return node ? clean(textOf(node)) : ""; }), after = around(now, added, room);
-        one.where = after ? "now: " + after : "was: " + around(was, removed, room); one.spot = spot; one.brief = after ? "now: " + around(now, added, room, true) : "was: " + around(was, removed, room, true); one.same = many === 1 && !change.move && JSON.stringify([name, removed, added, rows]);
+      if (copy && !rewritten && nodes[0]) {
+        // A word in bold is in the sentence of what it stands in.
+        const whole = (node) => { while (node.parentElement && node.ownerDocument.defaultView.getComputedStyle(node).display === "inline" && bits(node.parentElement).some((one) => one.nodeType === 3 && clean(one.data))) node = node.parentElement; return node; };
+        const [was, now] = ["before", "after"].map((side) => { const node = element(change, side); return node ? clean(textOf(whole(node))) : ""; }), after = around(now, added, room);
+        // Where all of it is said already, there is nothing round it.
+        if (long || [[was, copy.before], [now, copy.after]].some(([all, part]) => part && squash(all) !== squash(part))) one.where = after ? "now: " + after : "was: " + around(was, removed, room); one.spot = spot; one.brief = after ? "now: " + around(now, added, room, true) : "was: " + around(was, removed, room, true); one.same = long && many === 1 && !change.move && JSON.stringify([name, removed, added, rows]);
         // The words themselves are there to read.
-        one.hint = one.hint.filter((words) => !/^facts (new in|gone from) the words/.test(words));
+        if (one.where) one.hint = one.hint.filter((words) => !/^facts (new in|gone from) the words/.test(words));
       }
       if (note.kind === "removed") {
         if (name === "Column") one.body += ', it held "' + texts.slice(1, 4).map((words) => cut(words, 20)).join('", "') + '"' + (texts.length > 4 ? ", ..." : "");
@@ -249,14 +252,16 @@ globalThis.Words = (() => {
     const at = boxes.map((box) => (box.closest(".window") ? [] : words(box))), clash = [];
     const called = (box) => { const n = (box.dataset.about || "").split(" ").map(Number), whole = groups.filter((one) => one.n.every((it) => n.includes(it))); return whole.length ? whole : groups.filter((one) => one.n.some((it) => n.includes(it))); };
     boxes.forEach((box, i) => boxes.slice(0, i).forEach((other, j) => { if (at[i].some((a) => at[j].some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3))) clash.push(...called(box), ...called(other)); }));
-    // Not into each other, but past their own edge and under or over the next one.
-    const runs = boxes.some((box, i) => { const own = box.getBoundingClientRect(), past = Math.max(own.right, ...at[i].map((one) => one.right)); return box.classList.contains("callout") && past > own.right + 2 && boxes.some((other) => { const { left } = other.getBoundingClientRect(); return left > own.left && left < past; }); });
-    return { runs, clash: groups.filter((one) => clash.includes(one)).map((one) => one.id), words: boxes.map((box) => box.textContent).join("\n") };
+    // Not into each other, but past their own edge: into the next one, out of its tint, or off the picture.
+    const runs = boxes.some((box, i) => { const own = box.getBoundingClientRect(), past = Math.max(own.right, ...at[i].map((one) => one.right)); return box.classList.contains("callout") && past > own.right + 2; });
+    // Lines of somebody's own notes that stop at the edge, short of their thing.
+    const short = [...document.querySelectorAll(".leaders circle")].filter((dot) => dot.dataset.open === "false" && boxes.some((box) => box.dataset.written === "true" && (box.dataset.about || "").split(" ").includes(dot.dataset.n))).length;
+    return { runs, short, clash: groups.filter((one) => clash.includes(one)).map((one) => one.id), words: boxes.map((box) => box.textContent).join("\n") };
   }
 
   const shell = (path) => (/^[\p{L}\p{N}\/._+@%,~-]+$/u.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'");
   // What was found, and how to say what it means.
-  function found(data, seen, picture) {
+  function found(data, seen, picture, named = true) {
     const count = seen.groups.length, ids = seen.groups.map((one) => one.id); if (!count) return "No visible difference.\n" + (data.truncated ? "The page is too large: some elements were not compared.\n" : "");
     const out = [count + " difference" + (count === 1 ? "" : "s") + (seen.top ? ' on "' + seen.top + '"' : "") + ". Picture: " + picture];
     if (seen.parts.length) out.push("Parts of the page: " + seen.parts.slice(0, 8).join(", ") + (seen.parts.length > 8 ? ", ..." : ""));
@@ -267,10 +272,10 @@ globalThis.Words = (() => {
     const warned = (seen.groups.find((one) => one.warn.length) || seen.groups.at(-1)).id, free = ids.filter((id) => id !== warned);
     return out.join("\n") + `
 
-! = say something about it.  = is worked out for you; rely on it. ${seen.pictures ? "Nothing on a picture has a name: look at both, and give each a title." : "The HTML files hold nothing more you need."}
+! = say something about it.  = is worked out for you; rely on it. ${seen.pictures ? "Nothing here can read a picture, or name what is on it: look at both, read what changed, and give each a title." : "The HTML files hold nothing more you need."}
 
 Now say what it means:
-diff-anything annotate ${shell(picture)} <<'END'
+diff-anything annotate ${shell(picture)}${named ? "" : " --out THE-FILE-YOU-WERE-ASKED-FOR.png"} <<'END'
 # the whole change in one line, the most important thing first
 ${(free.length ? free : ids).slice(0, 2).join(" ")}: short title | what is different for the person using it
 ${warned}?: short title | what looks like a loss or a mistake, as a question

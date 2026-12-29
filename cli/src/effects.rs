@@ -110,8 +110,8 @@ pub fn underline(doc: &mut BaseDocument) {
 /// The names of the fonts that a page brings along and calls bold. Chrome believes it, whatever the file says.
 fn bold_faces(doc: &BaseDocument) -> Vec<String> {
     let mut out = vec![];
-    for sheet in crate::dom::find(doc, None, "style", usize::MAX) {
-        for rule in crate::dom::text_of(doc, sheet).split("@font-face").skip(1) {
+    for sheet in crate::dom::sheets(doc) {
+        for rule in sheet.1.split("@font-face").skip(1) {
             let rule = &rule[..rule.find('}').unwrap_or(rule.len())];
             let said = |name: &str| rule.split(name).nth(1).and_then(|r| r.trim_start().strip_prefix(':')).and_then(|r| r.split(';').next()).map(|v| v.trim().to_lowercase());
             let bold = said("font-weight").is_some_and(|w| w.split_whitespace().any(|w| w == "bold" || w.parse::<f64>().is_ok_and(|w| w >= 600.0)));

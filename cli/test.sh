@@ -105,6 +105,18 @@ for side in before after; do
 done
 check "a long page" 0 '4 differences on "Terms"' 'a b c d  Paragraph x4, the same in each: "30" -> "45"' 'c in "Paying for part 3", now: ' 'invoice is paid within 45 days of the date' -- long-before.html long-after.html --out long.png
 
+# Saved under the name that was asked for.
+check "no name given" 0 "diff-anything annotate $work/diff.png --out THE-FILE-YOU-WERE-ASKED-FOR.png" -- before.html after.html
+check "a name given" 0 "diff-anything annotate $work/named.png <<" -- before.html after.html --out named.png
+say 'a: T | S' "under another name" 0 "Drawn: $work/asked.png" -- annotate named.png --out asked.png
+if [ -s asked.png ] && [ -s asked.state.json ] && [ -s named.png ]; then ok; else no "under another name"; fi
+say 'a: T | S' "the name that stands for one" 1 "Put the name of the file" -- annotate named.png --out THE-FILE-YOU-WERE-ASKED-FOR.png
+
+# A short page: a changed word has its sentence, also where the word is in bold.
+for days in 14 30; do echo "<p>You may cancel within <b>$days</b> days of paying.</p><p>Bring it back by $days pm, or pay.</p>" > say-$days.html; done
+check "words round a word" 0 "     now: You may cancel within 30 days of paying." '"Bring it back by 14 pm, or pay." -> "Bring it back by 30 pm, or pay."' -- say-14.html say-30.html --out say.png
+
+
 # Two pictures: where things are, and names from whoever looks.
 check "two pictures" 0 " px from the left and " "give each a title" -- "$here/../dev/pictures/spacing-before.png" "$here/../dev/pictures/spacing-now.png" --out p.png
 check "the same picture" 0 "No visible difference." -- plain.png plain.png --out same.png

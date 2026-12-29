@@ -159,6 +159,10 @@ setTimeout(() => { if (!document.body) document.documentElement.append(document.
 </script>
 END
 done
+check "a web link that a script makes up" 20 '"text": "asked' <<'END'
+<img id=i><script>i.src = "https://fonts.gstatic.com/?" + "secret"; o.textContent = "asked"</script>
+END
+if grep -q 'a script asked for it' err; then ok; else no "a web link that a script makes up: says why"; fi
 check "the tree turned inside out" 20 '"text": "refused 8' <<'END'
 <p id=a><b id=b>two</b></p><script>let n = 0; const no = (go) => { try { go(); } catch { n++; } };
 no(() => b.append(a)); no(() => a.append(a)); no(() => a.insertBefore(o, o)); no(() => a.insertBefore(b, o)); no(() => document.documentElement.append(document.documentElement)); no(() => document.appendChild(a)); no(() => a.appendChild(document)); no(() => a.removeChild(o)); document.documentElement.remove(); try { document.documentElement.replaceWith("x"); } catch {} document.body.parentNode.append(document.body); o.textContent = "refused " + n;</script>
