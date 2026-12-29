@@ -23,6 +23,15 @@ const PAINT: &[&str] = &[
     "font-weight", "font-style", "letter-spacing", "text-anchor", "dominant-baseline", "clip-path", "mix-blend-mode",
 ];
 
+/// What an iframe held, as a drawing.
+struct Drawn(anyrender::Scene);
+impl blitz_dom::Widget for Drawn {
+    fn paint(&mut self, _: &mut dyn anyrender::RenderContext, _: &blitz_dom::node::ComputedStyles, _: u32, _: u32, _: f64) -> anyrender::Scene {
+        self.0.clone()
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Place {
     parent: usize,
     node: NodeId,
@@ -294,11 +303,36 @@ impl Pages {
         self.with(page, |doc| { let (w, h) = doc.viewport().logical_size(); vec![w as f64, h as f64] }).unwrap_or_else(|| vec![0.0, 0.0])
     }
 
+    /// The engine draws what an iframe holds where the frame is, but not at the size a `transform` gives it. So each is
+    /// drawn on its own first, innermost first, and its drawing put in its place. The page cannot be read after this.
+    fn flatten(&mut self) {
+        let mut order: Vec<usize> = (1..=self.frames.len()).collect();
+        order.sort_by_key(|page| std::cmp::Reverse(self.chain(*page).len()));
+        for page in order {
+            let drawn = self.with(page, |doc| {
+                let (w, h) = doc.viewport().logical_size();
+                let (w, h) = ((w * DENSITY).round() as u32, (h * DENSITY).round() as u32);
+                let mut scene = anyrender::Scene::new();
+                anyrender::PaintScene::push_clip_layer(&mut scene, peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, w as f64, h as f64));
+                blitz_paint::paint_scene(&mut scene, doc, 1.0, w, h, 0, 0);
+                anyrender::PaintScene::pop_layer(&mut scene);
+                scene
+            });
+            let Place { parent, node } = self.frames[page - 1];
+            if let Some(scene) = drawn {
+                self.with(parent, |doc| {
+                    doc.set_custom_widget(node, Box::new(Drawn(scene)));
+                });
+            }
+        }
+    }
+
     /// Draws the page as it stands. `width` and `height` are in the page's pixels.
     pub fn picture(&mut self, width: u32, height: u32) -> (u32, u32, Vec<u8>) {
         use anyrender::{ImageRenderer, PaintScene};
         self.resize(width, height);
         self.dress();
+        self.flatten();
         let (w, h) = ((width as f32 * DENSITY) as u32, (height as f32 * DENSITY) as u32);
         let mut pixels = vec![];
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
