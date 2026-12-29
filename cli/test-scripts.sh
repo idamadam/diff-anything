@@ -76,7 +76,9 @@ END
 check "for ever, and catches what stops it" 25 "$LONG" '"text": "after it' <<'END'
 <script>const f = () => { for (;;) try { while (true) {} } catch { f(); } finally { f(); } }; f();</script><script>o.textContent = "after it"</script>
 END
-check "promises for ever" 25 'out of memory' '"text": "begun' <<'END'
+# It ends when memory does, or time. If the very last bytes go to the engine's own list of what to do next, the engine
+# drops the promise without a word, and so nothing is said: which it is changes with the size of anything else.
+check "promises for ever" 25 '"text": "begun' <<'END'
 <script>const f = () => Promise.resolve().then(f); f(); o.textContent = "begun";</script>
 END
 check "waiting for ever" 25 "$LONG" '"text": "begun' <<'END'

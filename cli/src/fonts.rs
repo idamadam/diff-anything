@@ -93,7 +93,9 @@ pub fn context(html: &str) -> FontContext {
 /// The font names a page could ask for: what follows the word "font" up to the end of a declaration, and the common ones.
 fn names(html: &str) -> Vec<String> {
     let html = html.replace("&quot;", "\"").replace("&#39;", "'").replace("&#34;", "\"");
-    let mut out: Vec<String> = COMMON.iter().filter(|name| html.contains(**name)).map(|name| name.to_string()).collect();
+    // Buttons and fields are in Arial with no word about it in the page.
+    let fields = ["<button", "<input", "<select", "createElement"].iter().any(|own| html.contains(own));
+    let mut out: Vec<String> = COMMON.iter().filter(|name| html.contains(**name) || fields && **name == "Arial").map(|name| name.to_string()).collect();
     for rest in html.split("font").skip(1) {
         let Some(value) = rest.strip_prefix("-family").unwrap_or(rest).trim_start().strip_prefix([':', '=']) else { continue };
         let value = value.trim_start().trim_start_matches('"');
@@ -279,10 +281,12 @@ fn in_order(lang: &str) -> Vec<String> {
 fn same_as(name: &str) -> Vec<String> {
     use fontconfig_sys::*;
     use std::ffi::{CStr, CString, c_char, c_int};
-    type GetWithBinding = unsafe extern "C" fn(*const FcPattern, *const c_char, c_int, *mut FcValue, *mut c_int) -> FcResult;
+    type GetWithBinding = unsafe extern "C" fn(*const FcPattern, *const c_char, c_int, *mut [u64; 2], *mut c_int) -> FcResult;
     let by_hand = || SAME.iter().find(|(of, _)| of.eq_ignore_ascii_case(name)).map_or(vec![], |(_, same)| same.iter().map(|name| name.to_string()).collect());
     let Ok(fc) = &*statics::LIB_RESULT else { return by_hand() };
     // The one call that the bindings leave out. The library is open already, so this only finds it again.
+    // They also have the size of a value wrong, and fontconfig then writes over what lies beside it: a value is a number for
+    // its kind and then a pointer or a double.
     // SAFETY: loading fontconfig runs nothing but its own start, and the type is the one in its header.
     let library = unsafe { libloading::Library::new("libfontconfig.so.1") };
     let Some(get_with_binding) = library.as_ref().ok().and_then(|l| unsafe { l.get::<GetWithBinding>(b"FcPatternGetWithBinding\0") }.ok()) else { return by_hand() };
@@ -297,7 +301,7 @@ fn same_as(name: &str) -> Vec<String> {
         (fc.FcPatternAddString)(pattern, c"family".as_ptr(), name.as_ptr().cast());
         (fc.FcConfigSubstitute)(std::ptr::null_mut(), pattern, FcMatchPattern);
         for at in 0.. {
-            let (mut value, mut binding) = (std::mem::zeroed::<FcValue>(), 0);
+            let (mut value, mut binding) = ([0u64; 2], 0);
             if get_with_binding(pattern, c"family".as_ptr(), at, &mut value, &mut binding) != FcResultMatch {
                 break;
             }

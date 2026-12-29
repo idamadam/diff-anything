@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 program=${1:-$here/target/fast/diff-anything}
 case "$program" in /*) ;; *) program=$PWD/$program;; esac
 pair=$here/../dev/bench/pairs/subtle
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+work=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
 mkdir .git
 cp "$pair/before.html" "$pair/after.html" .

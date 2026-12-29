@@ -1,4 +1,5 @@
 mod cli;
+mod controls;
 mod counting;
 mod dom;
 mod drawing;
@@ -47,10 +48,12 @@ fn with_places(result: &str, picture: Option<&Path>, page: Option<&Path>) -> Str
 
 /// `probe page.html script.js width`: what a script says about a page, for comparing the layout with a browser's.
 fn probe(args: &[String]) -> Result<String, String> {
-    let read = |at: usize| args.get(at).ok_or("Usage: probe page.html script.js width".to_string()).and_then(|path| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}")));
+    let read = |at: usize| args.get(at).ok_or("Usage: probe page.html script.js width [picture.png]".to_string()).and_then(|path| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}")));
     let width = args.get(2).and_then(|w| w.parse().ok()).unwrap_or(640);
     let page = script::Page::open(dom::Pages::new(&read(0)?, std::sync::Arc::new(shot::Inside), width, 900))?;
-    Ok(page.ask(&read(1)?)?.unwrap_or_default())
+    let answer = page.ask(&read(1)?)?.unwrap_or_default();
+    if let Some(png) = args.get(3) { let picture = page.pages.borrow_mut().picture(width, 900); shot::save(png, picture)?; }
+    Ok(answer)
 }
 
 /// The two inputs as the page takes them, and the options that go with them.

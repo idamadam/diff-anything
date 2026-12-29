@@ -540,6 +540,7 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
             if !on { change.clear_attribute(node(id), crate::dom::html_name("checked")); }
         });
     });
+    give!("some", |p, at: At, id: Id, on: bool| if p.may_write(at, node(id), false) { if on { p.some.insert((at, node(id))); } else { p.some.remove(&(at, node(id))); } });
     give!("draw", |p, at: At, id: Id, svg: String| if p.may_write(at, node(id), false) { p.draw_canvas(at, node(id), svg); });
     let name = RefCell::new(HashSet::new());
     // Says what this cannot do, or what went wrong, once.
