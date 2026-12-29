@@ -10,7 +10,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader};
 /// font_metrics.cc. A page's own fonts stay where they are.
 pub fn like_chrome(scene: &mut anyrender::Scene) {
     use skrifa::MetadataProvider;
-    let mut letters = crate::letters::Letters::default();
+    let mut letters = crate::ink::Letters::default();
     let installed = crate::fonts::from_files();
     for command in &mut scene.commands {
         let anyrender::recording::RenderCommand::GlyphRun(run) = command else { continue };
