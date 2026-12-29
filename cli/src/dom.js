@@ -202,14 +202,14 @@
     const line = () => { out = out.replace(/ +$/, ""); if (out && !out.endsWith("\n")) out += "\n"; };
     const walk = (node) => {
       if (node.nodeType === 3) {
-        const up = node.parentElement, space = look(up, "white-space-collapse") || look(up, "white-space"), turn = look(up, "text-transform"); if (look(up, "visibility") !== "visible") return;
+        const up = node.parentElement, space = look(up, "white-space-collapse") || look(up, "white-space"), turn = look(up, "text-transform"); if (look(up, "visibility") !== "visible" || (up.localName === "details" && !up.hasAttribute("open"))) return;
         let own = node.data; if (!/pre|break-spaces/.test(space)) { own = own.replace(/[ \t\n\r\f]+/g, " "); if (/(^|[\s])$/.test(out)) own = own.replace(/^ /, ""); }
         out += turn === "uppercase" ? own.toUpperCase() : turn === "lowercase" ? own.toLowerCase() : turn === "capitalize" ? own.replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : own;
         return;
       }
-      if (node.nodeType !== 1 || /^(script|style|noscript|template|textarea|select|title)$/i.test(node.localName)) return;
+      if (node.nodeType !== 1 || /^(script|style|noscript|template|textarea|input|title)$/i.test(node.localName)) return;
       if (node.localName === "br") { out += "\n"; return; }
-      const shown = look(node, "display"); if (shown === "none") return;
+      const shown = /^(option|optgroup)$/.test(node.localName) ? "block" : look(node, "display"); if (shown === "none") return;
       const block = !/^(inline|contents|table-cell|table-column)/.test(shown); if (block) line();
       if (shown === "table-cell" && node.previousElementSibling) out += "\t";
       for (const child of node.childNodes) walk(child);

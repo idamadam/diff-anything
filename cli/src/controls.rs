@@ -1,0 +1,636 @@
+//! Form controls, and the few other elements that a browser draws by itself: a closed dropdown with its choice and its
+//! arrow, ticks, bars, the words in an empty field, the line round a fieldset. What they measure and say is put on the
+//! page in CSS, as in `fit.rs`; how they look is put there only for the picture, so that nobody who asks sees it.
+//! It goes by Chrome on Linux and Windows. Chrome on a Mac draws some of them another way, which is not copied here.
+
+use crate::dom::{DENSITY, Pages, html_name, text_of, value_of};
+use crate::fit::{Fix, Work};
+use blitz_dom::{BaseDocument, Node, NodeId, node::SpecialElementData};
+use kurbo::Affine;
+use std::collections::HashMap;
+
+/// What a browser's own style sheet says about them.
+pub const DEFAULTS: &str = "\
+button,input[type=button],input[type=submit],input[type=reset]{border:2px outset rgb(0,0,0);border-radius:0;color:rgb(0,0,0);background-color:rgb(239,239,239)}\
+input,input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]{border:2px inset rgb(118,118,118)}\
+textarea{border:1px solid rgb(118,118,118);padding:2px;font-size:13.3333px;font-family:monospace;white-space:pre-wrap;overflow-wrap:break-word}\
+input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]{font-family:monospace;padding:0 0 0 1px;width:8.987em}\
+input[type=time]{width:7.3875em}input[type=datetime-local]{width:15.4746em}input[type=month]{width:11.237em}input[type=week]{width:10.637em}\
+input[type=checkbox],input[type=radio],input[type=range],input[type=file],input[type=image]{border:0;background-color:transparent}input[type=radio]{border-radius:50%}\
+input[type=range]{background-color:rgb(255,255,255);color:rgb(157,150,142);box-sizing:border-box;width:129px;height:16px;padding:0}\
+input[type=file]{width:18.9375em;padding:0;white-space:pre}\
+input[type=color]{box-sizing:border-box;width:50px;height:27px;padding:1px 2px;border:1px solid rgb(0,0,0);background-color:rgb(239,239,239)}\
+select{overflow-x:clip;overflow-y:clip;display:inline-block;box-sizing:border-box;align-items:center;white-space:pre;border:1px solid rgb(118,118,118);border-radius:0;color:rgb(0,0,0);background-color:rgb(239,239,239)}\
+select:is([multiple],[size]:not([size=\"0\"],[size=\"1\"])){align-items:flow-start;white-space:nowrap;border-radius:2px;background-color:rgb(255,255,255);vertical-align:text-bottom;overflow-x:hidden;overflow-y:hidden}\
+select:is([multiple],[size]:not([size=\"0\"],[size=\"1\"])) :is(option,optgroup){display:block}\
+option{padding:0 2px 1px;min-height:1.2em;white-space:nowrap}optgroup{display:none;font-weight:bold}optgroup>option{font-weight:normal;padding-left:20px}\
+option[hidden],datalist{display:none!important}\
+progress,meter{display:inline-block;box-sizing:border-box;width:10em;height:1em;vertical-align:-0.2em}meter{width:5em}\
+mark{background-color:rgb(255,255,0);color:rgb(0,0,0)}q::before{content:\"\u{201c}\"}q::after{content:\"\u{201d}\"}q q::before{content:\"\u{2018}\"}q q::after{content:\"\u{2019}\"}\
+ol[type=a s]{list-style-type:lower-alpha}ol[type=A s]{list-style-type:upper-alpha}ol[type=i s]{list-style-type:lower-roman}ol[type=I s]{list-style-type:upper-roman}\
+fieldset{border-color:rgb(239,239,239)}legend{width:fit-content}\
+button,input,select,textarea,progress,meter{appearance:auto}input[type=file],input[type=image],input[type=hidden]{appearance:none}\
+:is(input,textarea):is(:disabled,fieldset[disabled] *){color:rgb(84,84,84);background-color:rgba(239,239,239,0.3);border-color:rgba(118,118,118,0.3)}\
+input:is([type=checkbox],[type=radio],[type=range],[type=file]):is(:disabled,fieldset[disabled] *){background-color:transparent}\
+input[type=color]:disabled,:is(button,input[type=button],input[type=submit],input[type=reset]):is(:disabled,fieldset[disabled] *){color:rgba(16,16,16,0.3);background-color:rgba(239,239,239,0.3);border-color:rgba(118,118,118,0.3)}\
+select:is(:disabled,fieldset[disabled] *){color:rgb(128,128,128);border-color:rgba(118,118,118,0.3)}option[disabled]{color:rgb(128,128,128)}";
+
+/// The parts of a control that a page can style by name, and the short names they go by here.
+const PARTS: [(&str, &str); 13] = [
+    ("placeholder", "words"), ("-webkit-input-placeholder", "words"), ("-webkit-progress-bar", "bar"), ("-webkit-progress-value", "value"),
+    ("-webkit-meter-bar", "bar"), ("-webkit-meter-optimum-value", "value"), ("-webkit-slider-runnable-track", "bar"), ("-webkit-slider-thumb", "value"),
+    ("-webkit-details-marker", "marker"), ("marker", "marker"), ("file-selector-button", "button"), ("-webkit-file-upload-button", "button"),
+    ("-webkit-calendar-picker-indicator", "icon"),
+];
+
+/// What the engine does not read of a page's style sheets, said over again in properties of our own: `accent-color`,
+/// `field-sizing`, `resize`, and everything said about a part of a control. Which rule wins is then for the engine to work out.
+fn echo(css: &str, names: &mut Vec<String>) -> String {
+    let (mut out, mut at) = (String::new(), 0);
+    while let Some(end) = until(css, at, &['{', ';']) {
+        let (head, more) = (css[at..end].trim(), css[end..].starts_with('{'));
+        if !more {
+            if head.starts_with("@layer") { out.push_str(&format!("{head};")); }
+            at = end + 1;
+            continue;
+        }
+        let close = until(css, end + 1, &['}']).unwrap_or(css.len());
+        let body = &css[end + 1..close];
+        at = (close + 1).min(css.len());
+        if head.starts_with('@') {
+            if ["@media", "@supports", "@layer", "@container"].iter().any(|own| head.starts_with(own)) {
+                let inside = echo(body, names);
+                if !inside.is_empty() { out.push_str(&format!("{head}{{{inside}}}")); }
+            }
+            continue;
+        }
+        // A name that a browser does not know undoes the whole rule.
+        if head.contains("::-moz-") || head.contains("::-ms-") { continue; }
+        let said: Vec<(&str, &str)> = split(body, ';').into_iter().filter_map(|one| one.split_once(':')).map(|(name, value)| (name.trim(), value.trim())).filter(|(name, _)| !name.contains(['{', '&', ' '])).collect();
+        for one in split(head, ',') {
+            let one = one.trim();
+            let part = one.rsplit_once("::").and_then(|(base, name)| PARTS.iter().find(|(own, _)| *own == name).map(|(_, short)| (base.trim_end_matches(' '), *short, base.ends_with(' '))));
+            let mut rule = String::new();
+            for (name, value) in &said {
+                let own = match (part, *name) {
+                    (Some((_, short, _)), name) if !name.starts_with("--") => format!("{short}-{name}"),
+                    (None, "accent-color" | "field-sizing" | "resize") => name.to_string(),
+                    _ => continue,
+                };
+                rule.push_str(&format!("--da-{own}:{value};"));
+                if !names.contains(&own) { names.push(own); }
+            }
+            if !rule.is_empty() {
+                let to = part.map_or(one.to_string(), |(base, _, apart)| if base.is_empty() { "*".into() } else if apart || base.ends_with(['>', '+', '~']) { format!("{base} *") } else { base.into() });
+                out.push_str(&format!("{to}{{{rule}}}"));
+            }
+        }
+    }
+    out
+}
+
+/// Where the first of some characters is that is not in a string, a comment or brackets.
+fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
+    let (mut deep, mut quote, mut skip) = (0i32, None, 0);
+    for (at, c) in css.get(from..)?.char_indices() {
+        if at < skip { continue; }
+        match (quote, c) {
+            (_, '\\') => skip = at + 2,
+            (Some(own), c) => if c == own { quote = None },
+            (None, '"' | '\'') => quote = Some(c),
+            (None, c) if deep == 0 && wanted.contains(&c) => return Some(from + at),
+            (None, '(' | '{' | '[') => deep += 1,
+            (None, ')' | '}' | ']') => deep -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split(css: &str, by: char) -> Vec<&str> {
+    let (mut out, mut at) = (vec![], 0);
+    while let Some(end) = until(css, at, &[by]) { out.push(&css[at..end]); at = end + by.len_utf8(); }
+    out.push(&css[at..]);
+    out
+}
+
+fn without_comments(css: &str) -> String {
+    let (mut out, mut rest) = (String::new(), css);
+    while let Some((before, after)) = rest.split_once("/*") { out.push_str(before); rest = after.split_once("*/").map_or("", |(_, r)| r); }
+    out + rest
+}
+
+/// Reads the page's style sheets. Gives what to add to the engine's own, and which properties of ours are in it.
+pub fn read(doc: &BaseDocument) -> (String, Vec<String>) {
+    let (mut out, mut names) = (String::new(), vec![]);
+    for sheet in doc.query_selector_all("style").map(|all| all.to_vec()).unwrap_or_default() {
+        let css = text_of(doc, sheet);
+        if ["accent-color", "field-sizing", "resize"].iter().chain(PARTS.iter().map(|(name, _)| name)).any(|name| css.contains(name)) { out.push_str(&echo(&without_comments(&css), &mut names)); }
+    }
+    // The longer name says less than the shorter one: `border`, then `border-radius`.
+    names.sort_by_key(|name| name.len());
+    (out, names)
+}
+
+fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String { value_of(doc, id, name) }
+fn px(doc: &BaseDocument, id: NodeId, name: &str) -> f64 { look(doc, id, name).trim_end_matches("px").parse().unwrap_or(0.0) }
+fn tag(node: &Node) -> &str { node.element_data().map_or("", |e| &e.name.local) }
+fn attr<'a>(node: &'a Node, name: &str) -> Option<&'a str> { node.attrs()?.iter().find(|a| &*a.name.local == name).map(|a| &*a.value) }
+fn number(node: &Node, name: &str) -> Option<f64> { attr(node, name).and_then(|v| v.trim().parse().ok()).filter(|v: &f64| v.is_finite()) }
+
+/// What sort of control it is: the `type` of an input, or the name of the element.
+fn kind(node: &Node) -> String {
+    match tag(node) {
+        "input" => match attr(node, "type").unwrap_or("text").to_ascii_lowercase() { t if matches!(t.as_str(), "password" | "email" | "number" | "search" | "tel" | "url" | "") => "text".into(), t => t },
+        "select" if attr(node, "multiple").is_some() || number(node, "size").is_some_and(|n| n > 1.0) => "list".into(),
+        name => name.into(),
+    }
+}
+
+/// What a style attribute or a style sheet says of a property that the engine does not know.
+fn ours(doc: &BaseDocument, id: NodeId, name: &str) -> String {
+    let own = doc.get_node(id).and_then(|n| attr(n, "style")).into_iter().flat_map(|s| split(s, ';')).filter_map(|one| one.split_once(':')).filter(|(n, _)| n.trim() == name).last();
+    own.map(|(_, v)| v.trim().to_string()).unwrap_or_else(|| look(doc, id, &format!("--da-{name}")).trim().to_string())
+}
+
+/// Everything the page says about a part of a control, as CSS.
+fn part(doc: &BaseDocument, id: NodeId, short: &str, names: &[String]) -> String {
+    names.iter().filter_map(|own| own.strip_prefix(short)?.strip_prefix('-').map(|name| (own, name))).filter_map(|(own, name)| {
+        let value = look(doc, id, &format!("--da-{own}"));
+        let value = value.trim().trim_end_matches("!important").trim();
+        (!value.is_empty() && !matches!(name, "appearance" | "-webkit-appearance")).then(|| format!("{name}:{value};"))
+    }).collect()
+}
+
+fn controls(doc: &BaseDocument, work: &Work) -> Vec<NodeId> {
+    crate::fit::elements(doc, &work.within).into_iter().filter(|id| doc.get_node(*id).is_some_and(|n| matches!(tag(n), "input" | "select" | "textarea" | "progress" | "fieldset" | "details" | "summary" | "ol" | "option" | "optgroup"))).collect()
+}
+
+/// Words as a string in CSS.
+fn text(words: &str) -> String { format!("\"{}\"", words.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\a ")) }
+
+fn says(doc: &BaseDocument, option: NodeId) -> String {
+    let own = doc.get_node(option).and_then(|n| attr(n, "label")).filter(|l| !l.is_empty()).map(str::to_string);
+    own.unwrap_or_else(|| text_of(doc, option).split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn options(doc: &BaseDocument, select: NodeId) -> Vec<NodeId> {
+    let (mut out, mut stack) = (vec![], vec![select]);
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        if tag(node) == "option" { out.push(id) } else { stack.extend(node.children.iter().rev()) }
+    }
+    out
+}
+
+/// A date or a time as a browser in English writes it, or where each part of it goes.
+fn moment(kind: &str, value: &str) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let part = |from: usize, to: usize| value.get(from..to).filter(|p| p.chars().all(|c| c.is_ascii_digit()));
+    let day = |v: Option<(&str, &str, &str)>| v.map_or("mm/dd/yyyy".into(), |(y, m, d)| format!("{m}/{d}/{y}"));
+    let hour = |h: Option<&str>, m: Option<&str>| match (h.and_then(|h| h.parse::<u32>().ok()), m) { (Some(h), Some(m)) => format!("{:02}:{m} {}", (h + 11) % 12 + 1, if h < 12 { "AM" } else { "PM" }), _ => "--:-- --".into() };
+    let date = || match (part(0, 4), part(5, 7), part(8, 10)) { (Some(y), Some(m), Some(d)) => Some((y, m, d)), _ => None };
+    match kind {
+        "date" => day(date()),
+        "time" => hour(part(0, 2), part(3, 5)),
+        "datetime-local" => format!("{}, {}", day(date()), hour(part(11, 13), part(14, 16))),
+        "month" => match (part(0, 4), part(5, 7).and_then(|m| MONTHS.get(m.parse::<usize>().ok()?.checked_sub(1)?))) { (Some(y), Some(m)) => format!("{m} {y}"), _ => "--------- ----".into() },
+        _ => match (part(0, 4), part(6, 8)) { (Some(y), Some(w)) => format!("Week {w}, {y}"), _ => "Week --, ----".into() },
+    }
+}
+
+/// How wide a field is that is `count` letters long, for each of the typefaces that come with a machine: by its average
+/// letter, and room for one wide one.
+fn letters(doc: &BaseDocument, id: NodeId, count: f64) -> (f64, f64) {
+    let (font, size) = (look(doc, id, "font-family").to_lowercase(), px(doc, id, "font-size"));
+    let first = font.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']);
+    let (own, wide): (f64, f64) = if first.contains("mono") || first.contains("courier") || matches!(first, "menlo" | "consolas") { (0.602, 0.69) } else if first == "serif" || first.starts_with("times") || first == "georgia" { (0.55, 1.3) } else { (0.578, 1.312) };
+    let mut one = own * size;
+    // At this size the fonts of a Linux machine have a width of their own.
+    if size == 16.0 && wide > 1.0 { one = (one * 2.0).round() / 2.0; }
+    (one * count, wide.min(if size >= 16.0 { 1.25 } else { 2.0 }) * size)
+}
+
+/// To the next half of a pixel, but for a trace.
+fn up(v: f64) -> f64 { (v * 2.0 - 0.3).ceil() / 2.0 }
+
+/// The room between the edge of a box and what is in it, where its width counts that in.
+fn edges(doc: &BaseDocument, id: NodeId, ways: [&str; 2]) -> f64 {
+    if look(doc, id, "box-sizing") != "border-box" { return 0.0; }
+    ways.iter().map(|w| px(doc, id, &format!("padding-{w}")) + px(doc, id, &format!("border-{w}-width"))).sum()
+}
+
+/// Whether what a box is in makes it as wide as itself.
+fn filled(doc: &BaseDocument, node: &Node) -> bool {
+    let Some(up) = node.parent else { return false };
+    if matches!(look(doc, node.id, "position").as_str(), "absolute" | "fixed") { return false; }
+    let (display, across) = (look(doc, up, "display"), |own: &str, all: &str| { let own = look(doc, node.id, own); let own = if own == "auto" { look(doc, up, all) } else { own }; matches!(own.as_str(), "normal" | "stretch" | "legacy" | "") });
+    (display.ends_with("flex") && look(doc, up, "flex-direction").starts_with("column") && across("align-self", "align-items")) || (display.ends_with("grid") && across("justify-self", "justify-items"))
+}
+
+/// Whether loose words would show in a `<details>` that is closed.
+fn shut(doc: &BaseDocument, node: &Node) -> bool {
+    attr(node, "open").is_none() && node.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node()) && !text_of(doc, *c).trim().is_empty())
+}
+
+fn size(doc: &BaseDocument, id: NodeId) -> String { format!("font-size:{};line-height:{};", look(doc, id, "font-size"), look(doc, id, "line-height")) }
+
+/// The mark in front of a `<summary>`, in the colour of its words.
+fn triangle(doc: &BaseDocument, id: NodeId, open: bool) -> String {
+    let shape = if open { "M0 7h42L21 43z" } else { "M0 0L36 21L0 42z" };
+    format!("background:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='55' height='43' viewBox='0 0 55 43'%3E%3Cpath d='{shape}' fill='{}'/%3E%3C/svg%3E\") left center/0.859em 0.672em no-repeat;", look(doc, id, "color"))
+}
+
+/// The number of an item, in the letters or numerals its style asks for.
+fn counted(at: i64, style: &str) -> Option<String> {
+    let roman = |mut n: i64| {
+        let mut out = String::new();
+        for (worth, own) in [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] { while n >= worth { out += own; n -= worth; } }
+        out
+    };
+    let letters = |mut n: i64, first: u32, count: i64| { let mut out = String::new(); while n > 0 { n -= 1; out.insert(0, char::from_u32(first + (n % count) as u32).unwrap_or('?')); n /= count; } out };
+    Some(match style {
+        "decimal" => at.to_string(),
+        "decimal-leading-zero" => format!("{at:02}"),
+        "lower-roman" | "upper-roman" | "lower-alpha" | "upper-alpha" | "lower-latin" | "upper-latin" if at < 1 => at.to_string(),
+        "lower-roman" => roman(at),
+        "upper-roman" => roman(at).to_uppercase(),
+        "lower-alpha" | "lower-latin" => letters(at, 'a' as u32, 26),
+        "upper-alpha" | "upper-latin" => letters(at, 'A' as u32, 26),
+        _ => return None,
+    })
+}
+
+/// Puts in what a control says and how big it is.
+pub fn fill(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for id in controls(doc, work) {
+        let Some(node) = doc.get_node(id) else { continue };
+        let Some(style) = node.primary_styles() else { continue };
+        if look(doc, id, "display") == "none" && tag(node) != "option" { continue; }
+        let (auto, tall) = (format!("{:?}", style.slow_clone_width()) == "Auto", format!("{:?}", style.slow_clone_height()) == "Auto");
+        let mut fix = Fix::default();
+        let keep = |fix: &mut Fix, names: &[&str]| for name in names { fix.said.entry(name.to_string()).or_insert_with(|| look(doc, id, name)); };
+        let row = |doc: &BaseDocument, fix: &mut Fix| {
+            keep(fix, &["display", "align-items", "justify-content", "gap"]);
+            fix.own.push_str(if look(doc, id, "display").starts_with("inline") { "display:inline-flex;" } else { "display:flex;" });
+            fix.own.push_str("gap:0px;");
+        };
+        let snug = ours(doc, id, "field-sizing") == "content";
+        match kind(node).as_str() {
+            "text" => {
+                // The engine takes a line without a height for 16 pixels.
+                if look(doc, id, "line-height") == "normal" && let Some(line) = crate::fit::line(doc, id) { keep(&mut fix, &["line-height"]); fix.own = format!("line-height:{line}px;"); }
+                if !auto { out.insert(id, fix); continue; }
+                let (wide, more) = letters(doc, id, number(node, "size").filter(|n| *n > 0.0).unwrap_or(20.0));
+                if snug {
+                    if let Some(own) = node.element_data().and_then(|e| e.text_input_data()).and_then(|t| t.editor.try_layout()) { fix.own += &format!("width:{}px;", own.full_width() as f64 / DENSITY as f64 + edges(doc, id, ["left", "right"])); }
+                } else if !filled(doc, node) { fix.own += &format!("width:{}px;", up(wide + more) + edges(doc, id, ["left", "right"])); }
+            }
+            "textarea" => {
+                let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().ok();
+                if snug && auto {
+                    if let Some(own) = node.element_data().and_then(|e| e.text_input_data()).and_then(|t| t.editor.try_layout()) { fix.own = format!("width:{}px;", (own.full_width() as f64 + 0.5) / DENSITY as f64 + edges(doc, id, ["left", "right"])); }
+                } else if auto && !filled(doc, node) { fix.own = format!("width:{}px;", up(letters(doc, id, number(node, "cols").filter(|n| *n > 0.0).unwrap_or(20.0)).0) + 15.0 + edges(doc, id, ["left", "right"])); }
+                if tall && let Some(line) = line.or_else(|| crate::fit::line(doc, id)) {
+                    let rows = if snug { text_of(doc, id).trim_end_matches('\n').split('\n').count() as f64 } else { number(node, "rows").filter(|n| *n > 0.0).unwrap_or(2.0) };
+                    fix.own.push_str(&format!("height:{}px;", rows * line + edges(doc, id, ["top", "bottom"])));
+                }
+            }
+            "select" => {
+                let all = options(doc, id);
+                let on = all.iter().rposition(|o| doc.get_node(*o).is_some_and(|n| attr(n, "selected").is_some())).or(all.iter().position(|o| doc.get_node(*o).is_some_and(|n| attr(n, "disabled").is_none()))).unwrap_or(0);
+                let mut words: Vec<String> = all.iter().map(|o| says(doc, *o)).collect();
+                if on < words.len() { let own = words.remove(on); words.insert(0, own); }
+                // In a group they are set in, by four spaces.
+                if !snug { words.extend(all.iter().filter(|o| doc.get_node(**o).and_then(|n| n.parent).and_then(|up| doc.get_node(up)).is_some_and(|n| tag(n) == "optgroup")).map(|o| format!("    {}", says(doc, *o)))); }
+                if snug { words.truncate(1); }
+                let native = look(doc, id, "appearance") != "none";
+                row(doc, &mut fix);
+                // All the choices are in it, one below the other, so that it is as wide as the widest. Only the first shows.
+                fix.own.push_str("align-items:center;");
+                keep(&mut fix, &["overflow-x", "overflow-y", "overflow"]);
+                fix.before = format!("content:{};display:block;box-sizing:content-box;position:static;flex:1 1 auto;min-width:0px;overflow-x:hidden;overflow-y:hidden;white-space:pre;text-align:inherit;", text(&(if words.is_empty() { "\u{200b}".into() } else { words.join("\n") })));
+                if native { fix.before.push_str("padding:1px 16px 1px 4px;"); }
+            }
+            "list" => {
+                let rows = number(node, "size").filter(|n| *n > 0.0).unwrap_or(4.0);
+                if tall { fix.own = format!("height:{}px;", rows * (px(doc, id, "font-size") * 1.2 + 1.0).round() + edges(doc, id, ["top", "bottom"])); }
+            }
+            "option" | "optgroup" if look(doc, id, "display") == "none" => { fix.said.insert("display".into(), "block".into()); fix.own = "display:none;".into(); }
+            "option" if attr(node, "selected").is_some() => {
+                fix.own = "background-color:rgb(206,206,206);".into();
+                if look(doc, id, "color") == "rgb(0, 0, 0)" { fix.own.push_str("color:rgb(16,16,16);"); }
+            }
+            "optgroup" => fix.before = format!("content:{};display:block;padding:0 2px 1px;", text(attr(node, "label").unwrap_or(""))),
+            own @ ("submit" | "reset") if attr(node, "value").is_none() => fix.before = format!("content:\"{}\";", if own == "submit" { "Submit" } else { "Reset" }),
+            own @ ("date" | "time" | "datetime-local" | "month" | "week") => {
+                row(doc, &mut fix);
+                fix.own.push_str("align-items:center;justify-content:space-between;");
+                if tall && own == "time" { fix.own.push_str("min-height:1.5em;"); keep(&mut fix, &["min-height"]); }
+                fix.before = format!("content:{};display:block;white-space:pre;padding:1px 0px 1px 1px;letter-spacing:0.035em;", text(&moment(own, attr(node, "value").unwrap_or(""))));
+                const DAY: &str = "M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V8h16v13z";
+                const HOUR: &str = "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zM12.5 7H11v6l5.25 3.15.75-1.23-4.5-2.67z";
+                fix.after = format!("content:\"\";display:block;flex:none;width:{0}em;height:{0}em;margin:0px 2px 0px 0px;background:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='{1}'/%3E%3C/svg%3E\") center/contain no-repeat;{2}", if own == "time" { 1.2 } else { 0.95 }, if own == "time" { HOUR } else { DAY }, part(doc, id, "icon", &work.names));
+            }
+            "file" => {
+                row(doc, &mut fix);
+                fix.own.push_str("align-items:baseline;");
+                let off = off(doc, id);
+                let ink = if off { ("rgba(16,16,16,0.3)", "rgba(118,118,118,0.3)") } else { ("rgb(0,0,0)", "rgb(118,118,118)") };
+                fix.before = format!("content:\"{}\";display:block;flex:none;white-space:pre;color:{};border:1px solid {};border-radius:2px;background-color:rgb(239,239,239);padding:2px 7px;margin:0px 4px 0px 0px;{}", if attr(node, "multiple").is_some() { "Choose Files" } else { "Choose File" }, ink.0, ink.1, part(doc, id, "button", &work.names));
+                fix.after = "content:\"No file chosen\";display:block;white-space:pre;".into();
+            }
+            // A bar or a slider that the page draws itself.
+            own @ ("progress" | "range") if look(doc, id, "appearance") == "none" => {
+                let (bar, value) = (part(doc, id, "bar", &work.names), part(doc, id, "value", &work.names));
+                let at = share(node, own);
+                keep(&mut fix, &["position", "overflow-x", "overflow-y", "overflow"]);
+                if look(doc, id, "position") == "static" { fix.own.push_str("position:relative;"); }
+                if own == "progress" {
+                    fix.before = format!("content:\"\";display:block;position:absolute;left:0px;top:0px;width:100%;height:100%;box-sizing:border-box;{}", if bar.is_empty() { "background-color:rgb(128,128,128);" } else { &bar });
+                    if at >= 0.0 { fix.after = format!("content:\"\";display:block;position:absolute;left:0px;top:0px;width:{}%;height:100%;box-sizing:border-box;{}", at * 100.0, if value.is_empty() { "background-color:rgb(0,128,0);" } else { &value }); }
+                } else {
+                    if !bar.is_empty() { fix.before = format!("content:\"\";display:block;position:absolute;left:0px;right:0px;top:0px;bottom:0px;margin-top:auto;margin-bottom:auto;box-sizing:border-box;{bar}"); }
+                    let said = |name: &str| look(doc, id, &format!("--da-value-{name}")).trim().to_string();
+                    let (wide, high) = (said("width"), said("height"));
+                    let wide = if wide.is_empty() { "0px".into() } else { wide };
+                    fix.after = format!("content:\"\";display:block;position:absolute;top:0px;bottom:0px;{}left:calc((100% - {wide}) * {at});margin:auto 0px;{}", if high.is_empty() { "height:100%;" } else { "" }, part(doc, id, "value", &work.names.iter().filter(|n| !n.starts_with("value-margin")).cloned().collect::<Vec<_>>()));
+                }
+            }
+            "details" if !node.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| tag(n) == "summary")) => {
+                let open = attr(node, "open").is_some();
+                fix.before = format!("content:\"Details\";display:block;padding-left:0.859em;{}", triangle(doc, id, open));
+                if !open { fix.own = "font-size:0px;line-height:0px;".into(); keep(&mut fix, &["font-size", "line-height"]); fix.before.push_str(&size(doc, id)); }
+            }
+            // The words of a closed one are in no element that a rule could hide.
+            "details" if shut(doc, node) => { fix.own = "font-size:0px;line-height:0px;".into(); keep(&mut fix, &["font-size", "line-height"]); }
+            "summary" => {
+                let said = |name: &str| look(doc, id, &format!("--da-marker-{name}")).trim().trim_end_matches("!important").trim().to_string();
+                if said("display") == "none" || matches!(said("content").as_str(), "\"\"" | "''" | "none") { fix.own = "list-style-type:none;".into(); keep(&mut fix, &["list-style-type", "list-style"]); }
+                else if look(doc, id, "display") == "list-item" && look(doc, id, "list-style-type").starts_with("disclosure") && look(doc, id, "list-style-position") == "inside" && node.before().is_none() {
+                    // The engine has a letter for it that is too small.
+                    let open = look(doc, id, "list-style-type") == "disclosure-open";
+                    fix.own = "list-style-type:none;".into();
+                    keep(&mut fix, &["list-style-type", "list-style"]);
+                    fix.before = format!("content:\"\";display:inline-block;width:0.859em;height:0.66em;{}", triangle(doc, id, open));
+                }
+                if node.parent.and_then(|up| doc.get_node(up)).is_some_and(|up| tag(up) == "details" && shut(doc, up)) { fix.own.push_str(&size(doc, id)); }
+            }
+            "ol" => {
+                let items: Vec<NodeId> = node.children.iter().copied().filter(|c| doc.get_node(*c).is_some_and(|n| tag(n) == "li")).collect();
+                let back = attr(node, "reversed").is_some();
+                let mut at = number(node, "start").map_or(if back { items.len() as i64 } else { 1 }, |n| n as i64);
+                for item in items {
+                    let Some(own) = doc.get_node(item) else { continue };
+                    if let Some(said) = number(own, "value") { at = said as i64; }
+                    let style = look(doc, item, "list-style-type");
+                    if (back || at < 1 || node.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| attr(n, "value").is_some())) || !matches!(style.as_str(), "decimal" | "lower-alpha" | "upper-alpha")) && let Some(own) = counted(at, &style) {
+                        let mut fix = Fix { own: format!("list-style-type:\"{own}. \";"), ..Default::default() };
+                        for name in ["list-style-type", "list-style"] { fix.said.insert(name.into(), look(doc, item, name)); }
+                        out.insert(item, fix);
+                    }
+                    at += if back { -1 } else { 1 };
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        if !(fix.own.is_empty() && fix.before.is_empty() && fix.after.is_empty()) { out.insert(id, fix); }
+    }
+    out
+}
+
+/// What can only be told once that is laid out: how tall the letters of a dropdown are, and the first line of a fieldset.
+pub fn settle(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
+    let mut out = HashMap::new();
+    for id in controls(doc, work) {
+        let Some(node) = doc.get_node(id) else { continue };
+        match kind(node).as_str() {
+            "select" => {
+                let Some((over, under)) = node.before().and_then(|b| crate::dom::typeface(doc, b)) else { continue };
+                let line = (over + under) / DENSITY as f64;
+                out.insert(id, Fix { before: format!("line-height:{line}px;height:{line}px;"), ..Default::default() });
+            }
+            "fieldset" => {
+                // The legend sits on the line. What follows starts below it.
+                let Some(legend) = node.children.iter().copied().find(|c| doc.get_node(*c).is_some_and(|n| tag(n) == "legend")).filter(|l| look(doc, *l, "display") != "none" && look(doc, *l, "float") == "none" && !matches!(look(doc, *l, "position").as_str(), "absolute" | "fixed")) else { continue };
+                let tall = doc.get_node(legend).map_or(0.0, |n| n.unrounded_layout().size.height as f64);
+                let (line, room) = (px(doc, id, "border-top-width"), px(doc, id, "padding-top"));
+                let more = (tall - line).max(0.0) + room;
+                let mut fix = Fix { own: format!("padding-top:{more}px;"), ..Default::default() };
+                for name in ["padding-top", "padding"] { fix.said.insert(name.into(), look(doc, id, name)); }
+                out.insert(id, fix);
+                let mut fix = Fix { own: format!("position:relative;top:-{}px;margin-top:0px;margin-bottom:-{tall}px;", more + line - (line - tall).max(0.0) / 2.0), ..Default::default() };
+                for name in ["position", "top", "margin-top", "margin-bottom", "margin"] { fix.said.insert(name.into(), look(doc, legend, name)); }
+                out.insert(legend, fix);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether a control can't be used, by itself or by the fieldset it is in.
+fn off(doc: &BaseDocument, id: NodeId) -> bool {
+    let has = |id: NodeId| doc.get_node(id).is_some_and(|n| attr(n, "disabled").is_some());
+    let mut at = doc.get_node(id).and_then(|n| n.parent);
+    while let Some(up) = at { let Some(node) = doc.get_node(up) else { break }; if tag(node) == "fieldset" && has(up) { return true; } at = node.parent; }
+    has(id)
+}
+
+/// How far along a bar or a slider is, or less than nothing where it doesn't say.
+fn share(node: &Node, kind: &str) -> f64 {
+    let (low, high) = if kind == "progress" { (0.0, number(node, "max").filter(|n| *n > 0.0).unwrap_or(1.0)) } else { (number(node, "min").unwrap_or(0.0), number(node, "max").unwrap_or(if kind == "range" { 100.0 } else { 1.0 })) };
+    let value = match (number(node, "value"), kind) { (Some(own), _) => own, (None, "range") => (low + high) / 2.0, (None, "progress") => return -1.0, _ => 0.0 };
+    if high > low { ((value - low) / (high - low)).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// Which third of a meter its value is in, by how good that is.
+fn grade(node: &Node) -> &'static str {
+    let (min, max) = (number(node, "min").unwrap_or(0.0), number(node, "max").unwrap_or(1.0));
+    let low = number(node, "low").unwrap_or(min).clamp(min, max.max(min));
+    let high = number(node, "high").unwrap_or(max).clamp(low, max.max(low));
+    let (best, value) = (number(node, "optimum").unwrap_or((min + max) / 2.0), number(node, "value").unwrap_or(0.0).clamp(min, max.max(min)));
+    let third = |v: f64| if v < low { 0i32 } else if v > high { 2 } else { 1 };
+    match (third(best), third(value)) { (a, b) if a == b => "#107c10", (1, _) | (_, 1) => "#ffb900", _ => "#d83b01" }
+}
+
+/// A drawing laid over an element, from the corner of its border.
+struct Laid { tree: usvg::Tree, left: f64, top: f64 }
+impl blitz_dom::Widget for Laid {
+    fn paint(&mut self, _: &mut dyn anyrender::RenderContext, _: &blitz_dom::node::ComputedStyles, _: u32, _: u32, _: f64) -> anyrender::Scene {
+        let mut scene = anyrender::Scene::new();
+        anyrender_svg::render_svg_tree(&mut scene, &self.tree, Affine::scale(DENSITY as f64) * Affine::translate((-self.left, -self.top)));
+        scene
+    }
+}
+
+/// How a browser draws a control, `w` by `h`.
+fn drawn(doc: &BaseDocument, node: &Node, w: f64, h: f64, some: bool) -> Option<String> {
+    let id = node.id;
+    let (off, own) = (off(doc, id), kind(node));
+    let accent = Some(ours(doc, id, "accent-color")).filter(|c| !c.is_empty() && c != "auto" && !c.contains("var(")).unwrap_or("#0075ff".into());
+    let line = if off { "stroke=\"#767676\" stroke-opacity=\".3\"" } else { "stroke=\"#767676\"" };
+    let accent = if off { "#d1d1d1".into() } else { accent };
+    let empty = if off { "#f8f8f8" } else { "#fff" };
+    // Along a bar, the edge is seen through.
+    let bar = |high: f64, inside: &str| {
+        let (y, r) = ((h - high) / 2.0, high / 2.0);
+        let (fill, edge) = if off { ("#fafafa", ".25") } else { ("#efefef", ".5") };
+        format!("<clipPath id=\"c\"><rect y=\"{y}\" width=\"{w}\" height=\"{high}\" rx=\"{r}\"/></clipPath><rect y=\"{y}\" width=\"{w}\" height=\"{high}\" rx=\"{r}\" fill=\"{fill}\"/><g clip-path=\"url(#c)\">{inside}</g><rect x=\".5\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"none\" stroke=\"#767676\" stroke-opacity=\"{edge}\"/>", y + 0.5, w - 1.0, high - 1.0, r - 0.5)
+    };
+    let native = look(doc, id, "appearance") != "none";
+    Some(match own.as_str() {
+        "checkbox" if native => {
+            let on = node.element_data().and_then(|e| e.checkbox_input_checked()).unwrap_or(false);
+            let s = w.min(h);
+            let (x, y) = ((w - s) / 2.0, (h - s) / 2.0);
+            let tick = if off { "#eee" } else { "#fff" };
+            if some { format!("<rect x=\"{x}\" y=\"{y}\" width=\"{s}\" height=\"{s}\" rx=\"2\" fill=\"{accent}\"/><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{tick}\"/>", x + s * 0.2, y + s * 0.42, s * 0.6, s * 0.16, s * 0.04) }
+            else if on { format!("<rect x=\"{x}\" y=\"{y}\" width=\"{s}\" height=\"{s}\" rx=\"2\" fill=\"{accent}\"/><path d=\"M{} {}l{} {}L{} {}\" fill=\"none\" stroke=\"{tick}\" stroke-width=\"{}\"/>", x + s * 0.2, y + s * 0.5, s * 0.2, s * 0.2, x + s * 0.8, y + s * 0.2, s * 0.16) }
+            else { format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"1.5\" fill=\"{empty}\" {line}/>", x + 0.5, y + 0.5, s - 1.0, s - 1.0) }
+        }
+        "radio" if native => {
+            let on = node.element_data().and_then(|e| e.checkbox_input_checked()).unwrap_or(false);
+            let (s, x, y) = (w.min(h), w / 2.0, h / 2.0);
+            if on { format!("<circle cx=\"{x}\" cy=\"{y}\" r=\"{}\" fill=\"{empty}\" stroke=\"{accent}\"/><circle cx=\"{x}\" cy=\"{y}\" r=\"{}\" fill=\"{accent}\"/>", s / 2.0 - 0.5, s * 0.3) }
+            else { format!("<circle cx=\"{x}\" cy=\"{y}\" r=\"{}\" fill=\"{empty}\" {line}/>", s / 2.0 - 0.5) }
+        }
+        // Drawn by its own style and nothing else, where the engine would draw a tick.
+        "checkbox" | "radio" => String::new(),
+        "range" if native => {
+            let at = 8.0 + (w - 16.0) * share(node, "range");
+            let ink = if off { "#cbcbcb" } else { &accent };
+            bar(8.0, &format!("<rect width=\"{at}\" height=\"{h}\" fill=\"{ink}\"/>")) + &format!("<circle cx=\"{at}\" cy=\"{}\" r=\"8\" fill=\"{ink}\"/>", h / 2.0)
+        }
+        "progress" if native => {
+            let at = share(node, "progress");
+            let (x, wide) = if at < 0.0 { (0.078 * w, 0.2 * w) } else { (0.0, w * at) };
+            bar(h / 2.0, &format!("<rect x=\"{x}\" y=\"{}\" width=\"{wide}\" height=\"{}\" rx=\"{}\" fill=\"{accent}\"/>", h / 4.0, h / 2.0, if at < 0.0 { h / 4.0 } else { 0.0 }))
+        }
+        "meter" if native => {
+            let (y, high) = (h / 4.0, h / 2.0);
+            format!("<clipPath id=\"c\"><rect x=\"1\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\"/></clipPath><rect x=\".5\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"#efefef\" stroke=\"#cbcbcb\"/><rect width=\"{}\" height=\"{h}\" fill=\"{}\" clip-path=\"url(#c)\"/>", y + 1.0, w - 2.0, high - 2.0, high / 2.0 - 1.0, y + 0.5, w - 1.0, high - 1.0, high / 2.0 - 0.5, 1.0 + (w - 2.0) * share(node, "meter"), grade(node))
+        }
+        "color" => {
+            let edge = |side: &str, more: f64| px(doc, id, &format!("padding-{side}")) + px(doc, id, &format!("border-{side}-width")) + more;
+            let (left, top) = (edge("left", 2.0), edge("top", 4.0));
+            format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"#777\"/>", left + 0.5, top + 0.5, (w - left - edge("right", 3.0)).max(0.0), (h - top - edge("bottom", 5.0)).max(0.0), attr(node, "value").filter(|v| v.starts_with('#') && v.len() == 7 && v[1..].chars().all(|c| c.is_ascii_hexdigit())).unwrap_or("#000000"))
+        }
+        "select" if native => {
+            let (x, y) = (w - 8.5, h / 2.0);
+            format!("<path d=\"M{} {}l4 4l4 -4\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.1\"/>", x - 4.0, y - 2.0, look(doc, id, "color"))
+        }
+        "fieldset" => {
+            let legend = node.children.iter().find_map(|c| doc.get_node(*c).filter(|n| tag(n) == "legend" && n.has_boxes()))?;
+            let (own, at) = (legend.unrounded_layout(), (crate::dom::rect_of(doc, id)?, crate::dom::rect_of(doc, legend.id)?));
+            let side = |s: &str| (px(doc, id, &format!("border-{s}-width")), look(doc, id, &format!("border-{s}-style")), look(doc, id, &format!("border-{s}-color")));
+            let (wide, style, colour) = side("top");
+            // One line all round is what there nearly always is.
+            if wide == 0.0 || ["right", "bottom", "left"].iter().any(|s| side(s) != side("top")) { return None; }
+            let down = ((own.size.height as f64 - wide) / 2.0).max(0.0);
+            let (from, to) = (at.1.x - at.0.x, at.1.x - at.0.x + own.size.width as f64);
+            let round = px(doc, id, "border-top-left-radius").min(w / 2.0).min((h - down) / 2.0);
+            let ring = |inset: f64, thick: f64, colour: &str| format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"{thick}\"{}/>", inset + thick / 2.0, down + inset + thick / 2.0, w - 2.0 * inset - thick, h - down - 2.0 * inset - thick, (round - inset - thick / 2.0).max(0.0),
+                match style.as_str() { "dashed" => format!(" stroke-dasharray=\"{} {}\"", wide * 2.0, wide), "dotted" => format!(" stroke-dasharray=\"0 {}\" stroke-linecap=\"round\"", wide * 2.0), _ => String::new() });
+            let half = wide / 2.0;
+            let dark = dim(&colour);
+            let lines = match style.as_str() {
+                // Two lines beside each other, each light on two sides and dark on the others.
+                "groove" | "ridge" => {
+                    let (a, b) = if style == "groove" { (&dark, &colour) } else { (&colour, &dark) };
+                    let corner = |inset: f64, colours: (&str, &str)| { let (l, t, r, b, q) = (inset + half / 2.0, down + inset + half / 2.0, w - inset - half / 2.0, h - inset - half / 2.0, half / 2.0); format!("<path d=\"M{l} {}V{t}H{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{half}\"/><path d=\"M{r} {}V{b}H{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{half}\"/>", b - q, r - q, colours.0, t - q, l - q, colours.1) };
+                    corner(0.0, (a, b)) + &corner(half, (b, a))
+                }
+                "double" => ring(0.0, wide / 3.0, &colour) + &ring(wide * 2.0 / 3.0, wide / 3.0, &colour),
+                "none" | "hidden" => return None,
+                _ => ring(0.0, wide, &colour),
+            };
+            let under = look(doc, id, "background-color");
+            format!("<rect x=\"0\" y=\"{down}\" width=\"{w}\" height=\"{}\" rx=\"{round}\" fill=\"{under}\"/><clipPath id=\"c\"><path clip-rule=\"evenodd\" d=\"M0 0H{w}V{h}H0ZM{from} 0V{}H{to}V0Z\"/></clipPath><g clip-path=\"url(#c)\">{lines}</g>", h - down, own.size.height)
+        }
+        _ => return None,
+    })
+}
+
+/// The dark side of a line that looks carved.
+fn dim(colour: &str) -> String {
+    let part: Vec<f64> = colour.split(['(', ')', ',']).filter_map(|p| p.trim().parse().ok()).collect();
+    if part.len() < 3 { return colour.into(); }
+    let [r, g, b] = [0, 1, 2].map(|at| (part[at] * 0.644).round());
+    format!("rgba({r},{g},{b},{})", part.get(3).unwrap_or(&1.0))
+}
+
+/// Dresses the controls for the picture. Everything is where it will be, and nobody asks after this.
+pub fn dress(pages: &mut Pages, count: usize) {
+    for page in 0..=count {
+        let names = pages.named(page);
+        let some: Vec<NodeId> = pages.some.iter().filter(|(at, _)| *at == page).map(|(_, id)| *id).collect();
+        pages.with(page, |doc| {
+            let mut styles = vec![];
+            let mut laid = vec![];
+            let mut hints = vec![];
+            for id in crate::fit::elements(doc, &None) {
+                let Some(node) = doc.get_node(id).filter(|n| n.has_boxes() && matches!(tag(n), "input" | "button" | "select" | "textarea" | "progress" | "meter" | "fieldset" | "hr")) else { continue };
+                let own = kind(node);
+                let (size, off) = (node.unrounded_layout().size, off(doc, id));
+                let mut css = String::new();
+                if own == "hr" {
+                    if look(doc, id, "border-top-style") == "inset" && look(doc, id, "border-top-color") == "rgb(128, 128, 128)" { styles.push((id, format!("{};border-style:solid!important;border-color:#9a9a9a #eee #eee #9a9a9a!important;", attr(node, "style").unwrap_or_default()))); }
+                    continue;
+                }
+                let button = matches!(own.as_str(), "button" | "submit" | "reset");
+                let border = (look(doc, id, "border-top-width"), look(doc, id, "border-top-style"), look(doc, id, "border-top-color"));
+                let all = |what: &str| ["right", "bottom", "left"].iter().all(|s| look(doc, id, &format!("border-{s}-{what}")) == look(doc, id, &format!("border-top-{what}")));
+                let under = look(doc, id, "background-color");
+                let edge = if off { "rgba(118, 118, 118, 0.3)" } else if button || own == "color" { "rgb(0, 0, 0)" } else { "rgb(118, 118, 118)" };
+                let back = if own == "select" || (button || own == "color") && !off { "rgb(239, 239, 239)" } else if off && own != "list" { "rgba(239, 239, 239, 0.3)" } else { "rgb(255, 255, 255)" };
+                // The page has said nothing about its edge or its colour, so it looks as the browser likes it.
+                if !matches!(own.as_str(), "checkbox" | "radio" | "range" | "progress" | "meter" | "file" | "image" | "fieldset") && look(doc, id, "appearance") != "none" && border.1 != "none" && border.2 == edge && under == back && look(doc, id, "background-image") == "none"
+                    && look(doc, id, "border-top-left-radius") == if own == "list" { "2px" } else { "0px" } && all("width") && all("style") && all("color") && border.0 == if button || border.1 == "inset" { "2px" } else { "1px" } && border.1 == if button { "outset" } else if matches!(own.as_str(), "textarea" | "select" | "list" | "color") { "solid" } else { "inset" }
+                {
+                    css.push_str(&format!("border:1px solid rgba(118,118,118,{})!important;border-radius:2px!important;", if off { 0.3 } else { 1.0 }));
+                    if border.0 == "2px" { for side in ["top", "right", "bottom", "left"] { css.push_str(&format!("padding-{side}:{}px!important;", px(doc, id, &format!("padding-{side}")) + 1.0)); } }
+                    // Out of use, it is drawn over what is already there.
+                    if off && own != "select" { css.push_str(if button || own == "color" { "background-color:#eee!important;" } else { "background-color:#f8f8f8!important;" }); }
+                    if own == "select" { css.push_str(if off { "background-color:rgba(239,239,239,0.3)!important;" } else { "background-color:#fff!important;" }); }
+                }
+                else if button && border.1 == "outset" && border.2 == "rgb(0, 0, 0)" && all("color") { css.push_str("border-style:solid!important;border-color:#a8a8a8 #545454 #545454 #a8a8a8!important;"); }
+                // The corner to pull it by. A widget would take the place of the words.
+                if own == "textarea" && ours(doc, id, "resize") != "none" && look(doc, id, "background-image") == "none" {
+// Two strokes across the corner, at so many dots from it. The engine draws no pattern as small as the corner itself.
+                    let across = (size.width as f64 + size.height as f64 - ["top", "right", "bottom", "left"].iter().map(|side| px(doc, id, &format!("border-{side}-width"))).sum::<f64>()) / 2f64.sqrt();
+                    let at = |from: f64| format!("{}%", 100.0 - 100.0 * from / across);
+                    let stroke = |from: f64| format!("transparent {0},#666 {0},#666 {1},transparent {1}", at(from + 0.35), at(from - 0.35));
+                    css.push_str(&format!("background:linear-gradient(135deg,{},{}) padding-box!important;", stroke(7.8), stroke(5.3)));
+                    css.push_str(&format!("background-color:{}!important;", if css.contains("#f8f8f8") { "#f8f8f8" } else { &under }));
+                }
+                if own == "select" && off { css.push_str(&format!("opacity:{}!important;", look(doc, id, "opacity").parse::<f64>().unwrap_or(1.0) * 0.7)); }
+                // What an empty field asks for.
+                if let Some(hint) = attr(node, "placeholder").filter(|h| !h.is_empty() && matches!(own.as_str(), "text" | "textarea"))
+                    && node.element_data().and_then(|e| e.text_input_data()).is_some_and(|t| t.editor.raw_text().is_empty())
+                {
+                    hints.push((id, hint.to_string(), own == "textarea"));
+                    css.push_str("color:#757575;");
+                    css.push_str(&part(doc, id, "words", &names).split_terminator(';').filter(|one| ["color:", "font-size:", "font-style:", "font-weight:", "letter-spacing:", "font-family:", "text-align:"].iter().any(|own| one.starts_with(own))).map(|one| format!("{one}!important;")).collect::<String>());
+                    let faint = look(doc, id, "--da-words-opacity");
+                    if let Ok(faint) = faint.trim().parse::<f64>() && faint < 1.0 { css.push_str(&format!("color:color-mix(in srgb, {} {}%, transparent)!important;", Some(ours(doc, id, "words-color")).filter(|c| !c.is_empty()).unwrap_or("#757575".into()), faint * 100.0)); }
+                }
+                if let Some(svg) = drawn(doc, node, size.width as f64, size.height as f64, own == "checkbox" && some.contains(&id)) {
+                    if own == "fieldset" { css.push_str("border-color:transparent!important;background-color:transparent!important;"); }
+                    let inset = |side: &str| px(doc, id, &format!("padding-{side}")) + px(doc, id, &format!("border-{side}-width"));
+                    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" overflow=\"visible\">{svg}</svg>", (size.width as f64).max(1.0), (size.height as f64).max(1.0));
+                    if let Ok(tree) = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()) { laid.push((id, Laid { tree, left: inset("left"), top: inset("top") })); }
+                }
+                if !css.is_empty() { styles.push((id, format!("{};{css}", attr(node, "style").unwrap_or_default()))); }
+            }
+            for (id, css) in styles { doc.mutate().set_attribute(id, html_name("style"), &css); }
+            for (id, hint, many) in hints {
+                if let Some(own) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()) { own.special_data = SpecialElementData::None; }
+                if many { let words = doc.mutate().create_text_node(&hint); doc.mutate().append_children(id, &[words]); } else { doc.mutate().set_attribute(id, html_name("value"), &hint); }
+            }
+            laid
+        }).into_iter().flatten().for_each(|(id, own)| pages.laid.push((page, id, Box::new(own))));
+    }
+}

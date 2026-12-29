@@ -15,9 +15,12 @@ const SCALE: f64 = crate::dom::DENSITY as f64;
 const DEFAULTS: &str = "li{text-align:inherit}input,select,textarea{color:#000}\
 input,select,button{font-family:Arial;font-size:13.3333px}textarea{font-size:13.3333px;box-sizing:content-box}\
 button,select,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box;border-width:2px}\
-input{width:12.8625em;border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
+input{border-width:2px;padding:1px 2px}input[type=button],input[type=submit],input[type=reset],input[type=image]{width:auto;padding:1px 6px}\
 input[type=checkbox],input[type=radio]{box-sizing:border-box;width:13px;height:13px;margin:3px 3px 3px 4px;padding:0}input[type=radio]{margin:3px 3px 0 5px}\
 input[type=range]{width:129px;margin:2px}input[type=file],input[type=color]{width:auto;padding:0}";
+
+/// How the room round words that flow starts.
+const ROOM: &str = "content:\"\\a0\";";
 
 /// The font of a page that names none.
 const PLAIN: &str = if cfg!(target_os = "macos") { "html{font-family:Times}" } else { "html{font-family:\"Times New Roman\"}" };
@@ -26,6 +29,7 @@ const PLAIN: &str = if cfg!(target_os = "macos") { "html{font-family:Times}" } e
 pub fn allow() {
     stylo_static_prefs::set_pref!("layout.css.text-wrap-style.balance.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.text-wrap-style.pretty.enabled", true);
+    stylo_static_prefs::set_pref!("layout.css.appearance.enabled", true);
 }
 
 /// What one search leaves for the next: how wide each table is whose columns are being measured, and where to look.
@@ -33,12 +37,14 @@ pub fn allow() {
 pub struct Work {
     tables: HashMap<NodeId, f64>,
     /// Where to look, when it isn't the whole page.
-    within: Option<Vec<NodeId>>,
+    pub within: Option<Vec<NodeId>>,
+    /// The properties of our own that the page's style sheets came to. See `controls::read`.
+    pub names: Vec<String>,
 }
 
 #[derive(Default, Clone)]
 pub struct Fix {
-    own: String,
+    pub own: String,
     pub before: String,
     pub after: String,
     /// What the page itself says for what was changed.
@@ -48,8 +54,9 @@ pub struct Fix {
 }
 
 impl Fix {
+    /// Whether there is room put round words that flow.
     pub fn spaced(&self) -> bool {
-        !self.before.is_empty() || !self.after.is_empty()
+        self.before.starts_with(ROOM) || self.after.starts_with(ROOM)
     }
 }
 
@@ -61,6 +68,8 @@ pub struct Fits {
     document: usize,
     size: (f32, f32),
     pub stale: bool,
+    /// The page's own rules that the engine doesn't read, said in a way that it does.
+    echo: (String, Option<UserAgentStylesheet>),
     /// What script put on the page itself, and which of it has changed since last time.
     pub made: HashSet<NodeId>,
     pub touched: Vec<NodeId>,
@@ -73,8 +82,9 @@ impl Fits {
         let fresh = self.document != doc.id();
         if fresh {
             *self = Fits { document: doc.id(), stale: true, ..Default::default() };
-            doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(&format!("{DEFAULTS}{PLAIN}")));
+            doc.add_user_agent_stylesheet(UserAgentStylesheet::parse(&format!("{DEFAULTS}{}{PLAIN}", crate::controls::DEFAULTS)));
         }
+        let mut again = fresh;
         let mut moved = self.stale || (size != self.size && !self.fixes.is_empty());
         self.work.within = None;
         if !moved && !self.touched.is_empty() {
@@ -86,10 +96,20 @@ impl Fits {
                 all.dedup();
             }
         }
+        if moved {
+            let (sheet, names) = crate::controls::read(doc);
+            if sheet != self.echo.0 {
+                if let Some(old) = &self.echo.1 { doc.remove_user_agent_stylesheet(old); }
+                let own = UserAgentStylesheet::parse(&sheet);
+                doc.add_user_agent_stylesheet(own.clone());
+                (self.echo, self.work.names, self.work.within) = ((sheet, Some(own)), names, None);
+                again = true;
+            }
+        }
         self.touched.clear();
         self.size = size;
         self.stale = false;
-        (moved, fresh)
+        (moved, again)
     }
 
     /// The part of the page that script laid over it and that this is in, if it is in one.
@@ -155,6 +175,12 @@ impl Fits {
     }
 }
 
+/// How tall a line of a field with many is.
+pub fn line(doc: &BaseDocument, id: NodeId) -> Option<f64> {
+    let own = doc.get_node(id)?.element_data()?.text_input_data()?.editor.try_layout()?;
+    own.lines().next().map(|l| l.metrics().line_height as f64 / SCALE)
+}
+
 fn look(doc: &BaseDocument, id: NodeId, name: &str) -> String {
     crate::dom::value_of(doc, id, name)
 }
@@ -177,7 +203,7 @@ fn plain(css: f64) -> f64 {
 }
 
 /// Every element that takes part in the page, but for what is in a drawing.
-fn elements(doc: &BaseDocument, within: &Option<Vec<NodeId>>) -> Vec<NodeId> {
+pub fn elements(doc: &BaseDocument, within: &Option<Vec<NodeId>>) -> Vec<NodeId> {
     let mut out = vec![];
     let mut stack: Vec<NodeId> = within.clone().unwrap_or_else(|| doc.find_body_node().map(|n| n.id).into_iter().collect());
     while let Some(id) = stack.pop() {
@@ -219,8 +245,9 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
         // A length here is taken for so many dots.
         if let Some(up) = look(doc, id, "vertical-align").strip_suffix("px").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v != 0.0) {
             let fix = out.entry(id).or_default();
-            keep(doc, id, fix, &["vertical-align"]);
-            fix.own.push_str(&format!("vertical-align:{}px;", plain(up * SCALE)));
+            keep(doc, id, fix, &["vertical-align", "contain"]);
+            // Without the first, the engine doesn't see that there is anything to lay out again.
+            fix.own.push_str(&format!("contain:layout;vertical-align:{}px;", plain(up * SCALE)));
         }
         #[cfg(target_os = "linux")]
         if matches!(name, "svg" | "img" | "canvas" | "video") {
@@ -229,6 +256,8 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work) -> HashMap<NodeId, Fix> {
         if name == "button" || (name == "input" && matches!(kind(node).as_str(), "button" | "submit" | "reset")) {
             hug(doc, node, &mut out);
             sit(doc, node, &mut out);
+        } else if matches!(name, "progress" | "meter") {
+            // Stands where its style says, by its own edge.
         } else if name == "input" || look(doc, id, "display").starts_with("inline-") {
             sit(doc, node, &mut out);
         } else if !matches!(name, "br" | "img" | "textarea" | "select" | "canvas" | "video" | "audio" | "object" | "embed" | "table" | "svg") && look(doc, id, "display") == "inline" {
@@ -337,7 +366,7 @@ fn pad(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
             plain(tall / SCALE), plain((above - over) / SCALE - edge("top")), plain((line - above - under) / SCALE - edge("bottom")));
     } else {
         let space = |wide: f64| if wide == 0.0 { String::new() } else {
-            format!("content:\"\\a0\";display:inline;position:static;float:none;font-size:0;line-height:0;padding:0;margin:0;border:0;letter-spacing:{}px;", plain(wide))
+            format!("{ROOM}display:inline;position:static;float:none;font-size:0;line-height:0;padding:0;margin:0;border:0;letter-spacing:{}px;", plain(wide))
         };
         fix.before = space(ml + pl);
         fix.after = space(mr + pr);
@@ -370,10 +399,14 @@ fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     }
     let button = tag(node) == "button" || matches!(kind(node).as_str(), "button" | "submit" | "reset");
     let own = node.unrounded_layout();
-    let below = if matches!(kind(node).as_str(), "checkbox" | "radio") {
+    let below = if matches!(kind(node).as_str(), "checkbox" | "radio" | "range") {
+        // One that the page draws is a plain box, and stands on its margin.
+        if look(doc, id, "appearance") == "none" { return; }
         0.0
+    } else if kind(node) == "color" {
+        px(doc, id, "padding-bottom") + px(doc, id, "border-bottom-width") + 5.0
     } else if let Some(field) = node.element_data().and_then(|e| e.text_input_data()) && !button {
-        if matches!(kind(node).as_str(), "range" | "color" | "file" | "image" | "hidden") || field.is_multiline {
+        if matches!(kind(node).as_str(), "file" | "image" | "hidden") || field.is_multiline {
             return;
         }
         // Set in the middle of the box, whether or not there is anything in it.
@@ -382,11 +415,12 @@ fn sit(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
         let inside = own.size.height as f64 - edge("top") - edge("bottom");
         edge("bottom") + (((inside * SCALE - over - under) / 2.0).ceil() + under) / SCALE
     } else {
-        if !button && look(doc, id, "overflow-y") != "visible" {
+        if !button && !matches!(tag(node), "select" | "input") && look(doc, id, "overflow-y") != "visible" {
             return;
         }
         let Some(at) = crate::dom::rect_of(doc, id) else { return };
-        let Some(line) = crate::dom::stands_on(doc, id, display == "inline-block" && !button) else { return };
+        let empty = button.then(|| at.y + own.size.height as f64 - px(doc, id, "padding-bottom") - px(doc, id, "border-bottom-width"));
+        let Some(line) = crate::dom::stands_on(doc, id, display == "inline-block").or(empty) else { return };
         at.y + own.size.height as f64 - line
     };
     let below = below + px(doc, id, "margin-bottom");

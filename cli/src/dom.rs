@@ -67,6 +67,10 @@ pub struct Pages {
     canvases: HashMap<(usize, NodeId), String>,
     /// What script wrote in a field of more than one line, which leaves what is in the page as it was.
     pub words: HashMap<(usize, NodeId), String>,
+    /// The checkboxes that are neither on nor off.
+    pub some: std::collections::HashSet<(usize, NodeId)>,
+    /// What is drawn over the controls, for the picture.
+    pub laid: Vec<(usize, NodeId, Box<dyn blitz_dom::Widget>)>,
     pub width: u32,
     pub height: u32,
 }
@@ -91,7 +95,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), width, height }
+        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -194,7 +198,7 @@ impl Pages {
             if self.with(page, |doc| own.clear(doc)) == Some(true) || fresh {
                 self.main.resolve_at_frame_time();
             }
-            for find in [fit::from_style, fit::widest, fit::columns, fit::snug, fit::from_lines] {
+            for find in [crate::controls::fill, crate::controls::settle, fit::from_style, fit::widest, fit::columns, fit::snug, fit::from_lines] {
                 let changed = self.with(page, |doc| {
                     let all = find(doc, &mut own.work);
                     let any = !all.is_empty();
@@ -208,6 +212,8 @@ impl Pages {
         }
         self.fits.insert(page, own);
     }
+
+    pub fn named(&self, page: usize) -> Vec<String> { self.fits.get(&page).map(|own| own.work.names.clone()).unwrap_or_default() }
 
     fn fix(&self, page: usize, id: NodeId) -> Option<&Fix> {
         self.fits.get(&page).and_then(|own| own.fixes.get(&id))
@@ -492,6 +498,8 @@ impl Pages {
                 let low = lowest(doc, id, true) - own.y - border.top as f64;
                 spill[1] = spill[1].max(whole(low));
             }
+            // The words in a field are not the page's to scroll.
+            if node.element_data().is_some_and(|e| matches!(&*e.name.local, "input" | "select")) { spill = [wide, tall]; }
             let mut out = vec![whole(at.x), whole(at.y), whole(at.width), whole(at.height), border.left as f64, border.top as f64, wide, tall, spill[0], spill[1]];
             if Some(id) == root {
                 let (width, height) = doc.viewport().logical_size();
@@ -659,6 +667,10 @@ impl Pages {
         self.ink();
         self.dress();
         self.reveal();
+        crate::controls::dress(self, self.frames.len());
+        self.dirty = true;
+        self.settle();
+        for (page, id, own) in std::mem::take(&mut self.laid) { self.with(page, |doc| doc.set_custom_widget(id, own)); }
         self.fade_shadows();
         self.make_room();
         self.flatten();
@@ -946,8 +958,11 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
         let metrics = line.metrics();
         let mut found: Option<Rect> = None;
         let end = line.text_range().end;
+        // Where each run stands: one that is raised or lowered has a line of its own.
+        let stands: Vec<_> = line.items().filter_map(|item| match item { parley::PositionedLayoutItem::GlyphRun(own) => Some((own.run().text_range(), own.baseline())), _ => None }).collect();
         for run in line.runs() {
             let font = run.font_metrics();
+            let baseline = stands.iter().find(|(range, _)| *range == run.text_range()).map_or(metrics.baseline, |(_, at)| *at);
             for cluster in run.visual_clusters() {
                 let range = cluster.text_range();
                 if !wanted(range.start..range.end) || cluster.is_hard_line_break() {
@@ -959,7 +974,7 @@ fn run_boxes(doc: &BaseDocument, root: &Node, wanted: impl Fn(std::ops::Range<us
                 }
                 let Some(left) = cluster.visual_offset() else { continue };
                 let (left, wide) = (left as f64, cluster.advance() as f64);
-                let own = Rect::new(left, (metrics.baseline - font.ascent.round()) as f64, left + wide, (metrics.baseline + font.descent.round()) as f64);
+                let own = Rect::new(left, (baseline - font.ascent.round()) as f64, left + wide, (baseline + font.descent.round()) as f64);
                 found = Some(found.map_or(own, |all| all.union(own)));
             }
         }
@@ -991,12 +1006,20 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     }
     let px = |name: &str| value_of(doc, id, name).trim_end_matches("px").parse::<f64>().unwrap_or(0.0);
     let (up, down) = (px("padding-top") + px("border-top-width"), px("padding-bottom") + px("border-bottom-width"));
+    // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
+    let origin = text_origin(doc, first).zip(typeface(doc, id));
+    let bare = whole.iter().filter(|r| r.width > 0.0 && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
+        let ((_, top, scale), (over, under)) = origin?;
+        let line = text.layout.lines().map(|l| *l.metrics()).find(|m| { let mid = r.y + r.height / 2.0; top + m.block_min_coord as f64 / scale <= mid && top + m.block_max_coord as f64 / scale > mid })?;
+        let at = top + line.baseline as f64 / scale;
+        Some(Rect::new(r.x, at - over / scale - up, r.x + r.width, at + under / scale + down))
+    }).collect::<Vec<_>>();
     // Across, the engine's own fragment has the padding and any picture in it; up and down it has the whole line.
     Some(words.iter().map(|w| {
         let line = whole.iter().find(|r| w.y0 < r.y + r.height && w.y1 > r.y);
         let (x0, x1) = line.map_or((w.x0, w.x1), |r| (w.x0.min(r.x), w.x1.max(r.x + r.width)));
         Rect::new(x0, w.y0 - up, x1, w.y1 + down)
-    }).collect())
+    }).chain(bare).collect())
 }
 
 pub fn placed(doc: &BaseDocument, id: NodeId) -> bool {
