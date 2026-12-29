@@ -1185,6 +1185,15 @@ pub fn baseline(doc: &BaseDocument, id: NodeId) -> Option<f64> {
 
 /// How far the typeface an element asks for goes below the line, and how high its small letters are, for each dot of its size.
 pub fn primary(doc: &BaseDocument, id: NodeId) -> Option<(f64, f64)> {
+    // One that flows with the words, such as a <code>, has none of its own.
+    if doc.get_node(id)?.element_data()?.inline_layout_data.is_none() {
+        let own = doc.get_node(id)?.children.iter().copied().find(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node()) && first_words(doc, *c).is_some())?;
+        let (root, wanted) = first_words(doc, own)?;
+        let text = root.element_data()?.inline_layout_data.as_ref()?;
+        let run = text.layout.lines().flat_map(|line| line.runs()).find(|run| run.text_range().start < wanted.end && run.text_range().end > wanted.start)?;
+        let (own, size) = (run.font_metrics(), run.font_size() as f64);
+        return Some((own.descent as f64 / size, own.x_height.unwrap_or(0.0) as f64 / size));
+    }
     let text = doc.get_node(id)?.element_data()?.inline_layout_data.as_ref()?;
     let runs = || text.layout.lines().flat_map(|line| line.items()).filter_map(|item| match item { parley::PositionedLayoutItem::GlyphRun(run) => Some(run), _ => None });
     // Its own words, and not those of a <code> in it, if it has any.
@@ -1382,7 +1391,7 @@ fn inline_boxes(doc: &BaseDocument, id: NodeId) -> Option<Vec<Rect>> {
     let lent = !doc.get_node(id)?.children.iter().any(|c| doc.get_node(*c).is_some_and(|n| n.is_text_node()) && !empty(doc, *c));
     // A line of it that has no words, but a field or a picture, is as tall as its typeface all the same.
     let origin = text_origin(doc, first).zip(style);
-    let bare = whole.iter().filter(|r| r.width > 0.0 && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
+    let bare = whole.iter().filter(|r| (r.width > 0.0 || whole.len() == 1) && !words.iter().any(|w| w.y0 < r.y + r.height && w.y1 > r.y)).filter_map(|r| {
         let ((_, top, scale), style) = origin?;
         let line = text.layout.lines().find(|l| { let (m, mid) = (l.metrics(), r.y + r.height / 2.0); top + m.block_min_coord as f64 / scale <= mid && top + m.block_max_coord as f64 / scale > mid })?;
         let (at, over, under) = line.span_box(style).map(|(at, over, under)| (top + at as f64 / scale, over.round() as f64, under.round() as f64))?;

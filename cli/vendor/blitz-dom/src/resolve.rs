@@ -298,6 +298,14 @@ impl BaseDocument {
             if damage.intersects(CONSTRUCT_FC | CONSTRUCT_BOX) {
                 //} || flags.contains(NodeFlags::IS_INLINE_ROOT) {
 
+                // diff-anything: what is put together anew has to be laid out anew, and so has all that it is in. Damage
+                // that came up only now, inside an inline element, has not been passed up.
+                let mut at = Some(node_id);
+                while let Some(node) = at.and_then(|id| doc.nodes.get_mut(id)) {
+                    node.invalidate_layout_cache();
+                    at = node.layout_parent.get().or(node.parent);
+                }
+
                 // Deallocate the anonymous blocks created for this node in the
                 // previous construction round. They live only in the slab, so
                 // reconstructing without freeing them would leak a slab entry per

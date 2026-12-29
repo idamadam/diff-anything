@@ -332,16 +332,23 @@ pub fn from_style(doc: &BaseDocument, work: &mut Work, _: &HashMap<NodeId, Fix>)
     out
 }
 
+/// Whether there are only plain boxes in an element, and no words or pictures or fields.
+fn hollow(doc: &BaseDocument, node: &Node) -> bool {
+    node.children.iter().all(|c| doc.get_node(*c).is_none_or(|n| if n.is_element() { (tag(n) == "hr" || (!n.children.is_empty() && look(doc, *c, "display") == "block" && hollow(doc, n))) && n.before().is_none() && n.after().is_none() } else { crate::dom::empty(doc, *c) }))
+}
+
 /// The mark of a list item stands on a line, also where there is nothing else on it.
 fn marked(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
     if look(doc, id, "display") != "list-item" || look(doc, id, "list-style-position") != "outside" || (look(doc, id, "list-style-type") == "none" && look(doc, id, "list-style-image") == "none") { return }
     if node.before().is_some() || node.after().is_some() { return }
     let l = node.unrounded_layout();
-    if l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom > 0.01 { return }
+    let none = l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom < 0.01;
+    // Something with no line in it, such as a rule, leaves the mark its line too.
+    if !none && !hollow(doc, node) { return }
     if node.children.iter().all(|c| crate::dom::empty(doc, *c)) { return add(out, id, Fix { before: "content:\"\u{200b}\";".into(), ..Default::default() }) }
-    let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().unwrap_or(px(doc, id, "font-size") * 1.15);
-    let mut fix = Fix { own: format!("min-height:{}px;", line + if look(doc, id, "box-sizing") == "border-box" { (l.size.height) as f64 } else { 0.0 }), ..Default::default() };
+    let line = look(doc, id, "line-height").trim_end_matches("px").parse::<f64>().unwrap_or((px(doc, id, "font-size") * 1.15 * SCALE).round() / SCALE);
+    let mut fix = Fix { own: format!("min-height:{}px;", line + if look(doc, id, "box-sizing") == "border-box" { (l.padding.top + l.padding.bottom + l.border.top + l.border.bottom) as f64 } else { 0.0 }), ..Default::default() };
     keep(doc, id, &mut fix, &["min-height"]);
     add(out, id, fix);
 }
@@ -499,7 +506,9 @@ fn pad(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
         || ways.iter().any(|w| px(doc, id, &format!("border-{w}-width")) > 0.0);
     let taken = node.before().is_some() || node.after().is_some();
     let mut fix = Fix::default();
-    if ((ml != 0.0 || mr != 0.0) && seen) || taken {
+    // With nothing in it there is nothing to see but its padding.
+    let bare = !taken && pl + pr == 0.0 && node.children.iter().all(|c| crate::dom::empty(doc, *c));
+    if ((ml != 0.0 || mr != 0.0) && seen && !bare) || taken {
         // The space would be painted too. On one line, a box of its own comes out the same.
         let Some((over, under)) = crate::dom::typeface(doc, id) else { return };
         if crate::dom::lines_of(doc, id) != 1 {
@@ -552,11 +561,11 @@ fn sit(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<Nod
     let button = tag(node) == "button" || matches!(kind(node).as_str(), "button" | "submit" | "reset");
     let own = node.unrounded_layout();
     let below = if matches!(kind(node).as_str(), "checkbox" | "radio" | "range") {
-        // One that the page draws is a plain box, and stands on its margin.
-        if look(doc, id, "appearance") == "none" { return; }
+        // One that the page draws is a plain box, and stands on its margin. A slider stands on its edge all the same.
+        if look(doc, id, "appearance") == "none" && kind(node) != "range" { return; }
         0.0
     } else if kind(node) == "color" {
-        px(doc, id, "padding-bottom") + px(doc, id, "border-bottom-width") + 5.0
+        px(doc, id, "padding-bottom") + px(doc, id, "border-bottom-width") + 4.0
     } else if let Some(field) = node.element_data().and_then(|e| e.text_input_data()) && !button {
         if matches!(kind(node).as_str(), "file" | "image" | "hidden") || field.is_multiline {
             return;

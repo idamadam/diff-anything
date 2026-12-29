@@ -1282,6 +1282,23 @@ impl LayoutPassState<'_> {
                 else {
                     continue;
                 };
+                // diff-anything: where the line is broken at the space before it, it stays at the end of the line
+                // above, unless words or a box come right after it.
+                let start = line.text_range().start;
+                let own = &self.nodes[inline_box.node_id];
+                let (line, caret_x) = (|| {
+                    let before = inline_layout.text.get(..start)?;
+                    if !is_inline_level || !before.ends_with(' ') || inline_layout.offset_map.layout_range(inline_box.node_id.as_u64())?.start > start { return None; }
+                    let up = &self.nodes[own.parent?];
+                    let at = up.children.iter().position(|c| *c == own.id)?;
+                    let opens = at == 0 || up.children[..at].iter().all(|c| self.nodes[*c].is_whitespace_node());
+                    let next = up.children[at + 1..].iter().map(|c| &self.nodes[*c]).find(|n| !n.is_whitespace_node());
+                    let tag = opens && up.is_non_atomic_inline() || next.is_some_and(|n| n.is_element() && n.is_non_atomic_inline()) && up.children.get(at.wrapping_sub(1)).is_some_and(|c| self.nodes[*c].is_element());
+                    if !tag { return None; }
+                    let above = inline_layout.layout.lines().take_while(|l| l.text_range().start < start).last()?;
+                    let end = above.runs().flat_map(|r| r.visual_clusters().collect::<Vec<_>>()).filter(|c| inline_layout.text.get(c.text_range()) != Some(" ")).filter_map(|c| Some(c.visual_offset()? + c.advance())).fold(above.metrics().offset, f32::max);
+                    Some((above, end))
+                })().unwrap_or((line, caret_x));
                 let line_has_in_flow_content = !is_inline_level
                     && (preceding_inline_index
                         .is_some_and(|index| line.text_range().contains(&index))

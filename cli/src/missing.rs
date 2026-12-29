@@ -113,8 +113,9 @@ pub fn lay(own: &mut Fits, step: &mut dyn FnMut(&mut dyn FnMut(&mut BaseDocument
             let mut set = |doc: &BaseDocument, css: String, names: &[&str]| { fix.own.push_str(&css); for name in names { fix.said.insert(name.to_string(), look(doc, gap.id, name)); } };
             let edges = around(doc, gap.id, ["left", "right"]);
             if gap.flows {
-                let most = room(doc, gap.id) - edges - px(doc, gap.id, "margin-left") - px(doc, gap.id, "margin-right");
-                set(doc, format!("box-sizing:content-box;min-width:0px;max-width:none;min-height:0px;max-height:none;aspect-ratio:auto;width:{}px;", likes.min(most.max(0.0))), &["box-sizing", "min-width", "max-width", "min-height", "max-height", "aspect-ratio"]);
+                // No more than there is room for, but for what goes by what is in it.
+                let beside = edges + px(doc, gap.id, "margin-left") + px(doc, gap.id, "margin-right");
+                set(doc, format!("box-sizing:content-box;min-width:0px;max-width:calc(100% - {beside}px);min-height:0px;max-height:none;aspect-ratio:auto;width:{likes}px;"), &["box-sizing", "min-width", "max-width", "min-height", "max-height", "aspect-ratio"]);
             } else {
                 if gap.auto[0] {
                     let up_id = doc.get_node(gap.id).and_then(|n| n.parent).unwrap_or(gap.id);
