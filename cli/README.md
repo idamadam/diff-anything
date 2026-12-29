@@ -10,8 +10,8 @@ On 167 pairs of pages it reports exactly the same data as Chrome. No picture is 
 
 On purpose:
 
-- On a picture that somebody has annotated, a note's line goes on to the thing it is about. In the Chrome version it stops at the edge of the page. `REACH` in `src/main.rs` turns this off.
-- Nothing is loaded from the web, so Google Fonts and remote images are left out. It says so when that happens.
+- On a picture that somebody has annotated, a note's line goes on to the thing it is about when there is a clear way. It never crosses the design's content. Where there is no clear way it stops at the edge of the page, as in the Chrome version, or the notes stand beside the page. `REACH` in `src/main.rs` turns this off.
+- Style sheets, fonts and images that a page links to on the web are loaded. Scripts on the web are not, and a script in a page cannot load anything from the web. It says what it left out.
 - Scripts in a compared page run, but get no network and no files.
 
 Not drawn as Chrome draws it:

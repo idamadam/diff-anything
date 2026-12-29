@@ -41,6 +41,9 @@ rquickjs = "0.15"
 svgtypes = "0.16"
 # The notes, the settings and the saved state are JSON.
 serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+url = "2"
+web_atoms = "0.3.0"
 
 # Asks fontconfig which font the system gives for a name. It is looked for when the program runs, not linked: a machine
 # without it can run the program too. The versions are the ones parley uses.

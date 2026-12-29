@@ -44,7 +44,7 @@ pub enum Ask {
     /// A compare page that is already made.
     Render { page: PathBuf, png: Option<PathBuf> },
     /// `wide` is whether a width was given: else the page's own is used.
-    Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, page: Option<PathBuf>, notes: Option<String>, json: bool },
+    Compare { before: PathBuf, after: PathBuf, look: Look, wide: bool, picture: PathBuf, /** Whether somebody gave it that name. */ named: bool, page: Option<PathBuf>, notes: Option<String>, json: bool },
     /// `out`: another place for the annotated picture than over the one that was drawn.
     Annotate { picture: PathBuf, out: Option<PathBuf>, page: Option<PathBuf>, notes: Option<String>, json: bool, set: Vec<Set> },
 }
@@ -144,12 +144,13 @@ pub fn read(args: &[String]) -> Result<Ask, Failure> {
     let mut look = Look::default();
     if !set.iter().any(|(name, _)| name == "--theme") { look.theme = nearest_theme(); }
     dress(&mut look, &set)?;
+    let given = out.is_some() || page.is_some();
     // As with the scripts, --out can name the page: then the picture goes beside it.
     let out = place(out.as_deref().unwrap_or(match &page { Some(p) => p, None => "diff.png" }), &["png", "html", "htm"])?;
     let page = match page { Some(p) => Some(place(&p, &["html", "htm"])?), None => (!out.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))).then(|| out.clone()) };
     let picture = out.with_extension("png");
     if [Some(&picture), page.as_ref()].into_iter().flatten().any(|p| *p == before || *p == after) { return Err(wrong("That would write over one of the two files. Choose another --out.")); }
-    Ok(Ask::Compare { before, after, look, wide: set.iter().any(|(name, _)| name == "--width"), picture, page, notes, json })
+    Ok(Ask::Compare { before, after, look, wide: set.iter().any(|(name, _)| name == "--width"), picture, named: given, page, notes, json })
 }
 
 #[cfg(test)]

@@ -45,7 +45,8 @@ at reading size. The only thing that varies is where they go.
   changed from the same colour to the same colour are said once.
 - What the change broke has an annotation of its own, or a line in the one
   about that thing: “Now wraps to 2 lines”, “Dropped to a line of its own”,
-  “Its words are cut short now”, “Now 4 taller than the box beside it”, “Hard to read: contrast 5.2 → 2.4”. The data
+  “Its words are cut short now”, “Now 4 taller than the box beside it”, “Hard to read: contrast 5.2 → 2.4”,
+  “No longer visible: same colour as what is behind”. The data
   lists the same under `broke`. The caption's count leaves these out.
 - A note of yours that covers both something removed and something added
   or changed is shown once, beside the after. A note goes on the before side

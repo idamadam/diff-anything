@@ -126,7 +126,7 @@ impl Fits {
             }
         }
         if moved {
-            let sheets: Vec<(NodeId, String)> = crate::dom::find(doc, None, "style", usize::MAX).into_iter().map(|id| (id, crate::dom::text_of(doc, id))).collect();
+            let sheets: Vec<(NodeId, String)> = crate::dom::sheets(doc);
             if self.containers.read(doc, &sheets) { (self.work.within, again) = (None, true); }
             let new = (self.heard.as_ref() != Some(&sheets)).then(|| crate::controls::read(&sheets));
             self.heard = Some(sheets);
@@ -353,10 +353,8 @@ fn clamp(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
 /// The names of the fonts that a page brings along.
 #[cfg(target_os = "linux")]
 fn faces(doc: &BaseDocument) -> Vec<String> {
-    let sheets = crate::dom::find(doc, None, "style", usize::MAX);
     let mut out = vec![];
-    for sheet in sheets {
-        let text = crate::dom::text_of(doc, sheet);
+    for (_, text) in crate::dom::sheets(doc) {
         for rule in text.split("@font-face").skip(1) {
             let rule = &rule[..rule.find('}').unwrap_or(rule.len())];
             if let Some(name) = rule.split("font-family").nth(1).and_then(|r| r.trim_start().strip_prefix(':')).and_then(|r| r.split(';').next()) {

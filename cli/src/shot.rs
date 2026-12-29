@@ -3,7 +3,7 @@ use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 
 use crate::{dom, fonts, picture, script};
 
-/// What a page may load: what is written in it, and nothing else. Local files are put in before it gets here.
+/// What a page may load: what is written in it, and what it links to on the web. Local files are put in before it gets here.
 pub struct Inside;
 impl NetProvider for Inside {
     fn fetch(&self, _page: usize, request: Request, handler: Box<dyn NetHandler>) {
@@ -12,7 +12,13 @@ impl NetProvider for Inside {
         match read {
             Some((bytes, _)) => handler.bytes(url, Bytes::from(picture::plain(bytes))),
             None => {
-                if url.starts_with("http:") || url.starts_with("https:") { crate::guest::say(format!("Not loaded, it is on the web: {url}")); }
+                if crate::web::is_web(&url) {
+                    match crate::web::get(&url) {
+                        crate::web::Got::File(bytes, from) => return handler.bytes(from, Bytes::from(picture::plain(bytes.to_vec()))),
+                        crate::web::Got::Not(why) => crate::guest::say(format!("Not loaded, it is on the web: {url} ({why})")),
+                        crate::web::Got::Spare => {}
+                    }
+                }
                 handler.error(url, "not loaded".into())
             }
         }
