@@ -42,7 +42,7 @@ DATA      --json: check and broke first (what is easily missed), charts, then ch
   notes (grouped, in the order of the letters). consequence: true means it only moved because of something else.
 
 LIMITS    It compares what is on screen: one state, nothing hidden, a canvas only as "redrawn". 2,500 elements a side.
-  Scripts a page links to are not run. A whole page comes out small: compare the part that changed.
+  Script files that a page names run if they lie beside it. A whole page comes out small: compare the part that changed.
   For source code a text diff is better.
 
 EXIT      0 drawn, 1 something in the input is wrong and nothing was drawn, 2 it could not run

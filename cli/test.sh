@@ -287,6 +287,12 @@ PAGE
 printf '%s' "[...'abcdef'].map(n=>document.getElementById(n).getBoundingClientRect().width*128).join()+' '+getComputedStyle(b).paddingLeft+' '+getComputedStyle(c).paddingLeft" > parts.js
 if [ "$("$program" probe parts.html parts.js 1200)" = '57029,23762,20271,30929,12800,83327 46.24px 7.5px' ]; then ok; else no "fractions of a pixel as in Chrome"; fi
 
+# A script file beside each page runs, each side its own. One that no tag names is not read, and no module from a file.
+mkdir -p old new; echo '<p id=a>a</p><p id=m>m</p><script src="js/own.js?v=1"></script><script type=module src="js/module.js"></script>' | tee old/page.html > new/page.html
+mkdir -p old/js new/js; echo 'a.textContent = "It says ten"; var s = document.createElement("script"); s.src = "js/other.js"; document.body.append(s)' > old/js/own.js; sed 's/says ten/says twelve/' old/js/own.js > new/js/own.js
+for side in old new; do echo "m.textContent = '$side module'" > $side/js/module.js; echo "m.textContent = '$side other'" > $side/js/other.js; done
+check "script files beside the pages" 0 '1 difference' 'twelve' 'as a browser runs no module from a file: js/module.js' -- old/page.html new/page.html --out own.png < /dev/null
+
 # Script that cuts words in the middle of an emoji leaves half a letter.
 printf 'document.body.textContent = "ab\\u{1F4E3}".slice(0, 3); String(document.body.textContent.length)' > half.js
 if [ "$("$program" probe gone.html half.js 640 2>&1)" = 3 ]; then ok; else no "half an emoji"; fi

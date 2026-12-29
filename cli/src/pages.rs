@@ -42,6 +42,7 @@ fn picture(path: &Path, kind: &str) -> Result<String, String> {
 fn filled(path: &Path) -> Result<String, String> {
     let (html, missing) = inline::inline(path).map_err(|e| format!("{}: {e}", path.display()))?;
     for link in missing { eprintln!("Not found, so not shown: {link}"); }
+    crate::beside::note(path.parent().filter(|at| !at.as_os_str().is_empty()).unwrap_or(Path::new(".")), &html);
     Ok(html)
 }
 /// A script's end inside a script is not its end.

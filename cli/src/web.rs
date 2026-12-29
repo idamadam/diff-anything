@@ -36,7 +36,7 @@ pub fn prepare(html: &str) {
     if !html.contains("http:") && !html.contains("https:") && !html.contains("HTTP") { return }
     let own = crate::guest::print(html);
     if LAST.swap(own, Relaxed) == own { return }
-    let used = LazyCell::new(|| letters(html));
+    let used = LazyCell::new(|| letters(&(html.to_string() + &crate::beside::all())));
     let (mut todo, mut lazy) = (vec![], vec![]);
     links(html, &mut todo, &mut lazy);
     styles(html, None, &used, &mut todo, &mut lazy, true);
@@ -103,6 +103,9 @@ fn named(name: &str, base: Option<&Url>, names: &Names) -> Vec<String> {
 }
 /// The same, from inside a script file that was loaded.
 pub fn named_in(name: &str, base: &str, names: &Names) -> Option<String> { named(name, is_web(base).then(|| Url::parse(&came(base)).ok()).flatten().as_ref(), names).into_iter().next() }
+
+/// The files that the script tags of a page name.
+pub fn script_names(html: &str) -> Vec<String> { script_tags(html).into_iter().flat_map(|(all, _)| all.into_iter().filter(|(k, _)| k == "src").map(|(_, v)| v.trim().replace("&amp;", "&"))).collect() }
 
 fn script_tags(html: &str) -> Vec<(Vec<(String, &str)>, &str)> {
     let mut out = vec![];

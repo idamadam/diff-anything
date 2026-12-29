@@ -264,7 +264,7 @@ impl Page {
             let offered = offer(&c, &own.pages).map_err(|e| e.to_string())?;
             // What is written in the page in a frame runs in an engine of its own: see guest.rs.
             let (pages, guests) = (own.pages.clone(), own.guests.clone());
-            let guest = Function::new(c.clone(), move |page: usize, name: String, now: f64| guests.begin(&pages, page, &name, now)).map_err(|e| e.to_string())?;
+            let guest = Function::new(c.clone(), move |page: usize, name: String, now: f64, shown: String| guests.begin(&pages, page, &name, now, &crate::beside::of(&shown))).map_err(|e| e.to_string())?;
             offered.set("guest", guest).map_err(|e| e.to_string())?;
             offered.set("rank", Function::new(c.clone(), crate::rank::rank)).map_err(|e| e.to_string())?;
             offered.set("boxesNear", crate::rank::near(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;

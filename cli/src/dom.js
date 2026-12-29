@@ -338,7 +338,7 @@
   // for one there waits until its patience runs out, and that is when such a page is read.
   let lively = false;
   const load = (frame) => {
-    const at = $.frame(frame.$page.at, frame.$id); if ($.guest(at, frame.title || "a close-up", now)) lively = true;
+    const at = $.frame(frame.$page.at, frame.$id); if ($.guest(at, frame.title || "a close-up", now, frame.srcdoc)) lively = true;
     const page = open(at, frame.$page, frame);
     page.url = "about:srcdoc"; page.window.location.href = "about:srcdoc";
     page.document.readyState = "complete"; page.window.dispatchEvent(new Event("load")); frame.dispatchEvent(new Event("load"));

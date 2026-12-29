@@ -31,6 +31,7 @@ mod strips;
 mod times;
 mod tiles;
 mod turns;
+mod beside;
 mod web;
 mod words;
 
@@ -86,6 +87,9 @@ fn probe(args: &[String]) -> Result<String, String> {
     Ok(answer)
 }
 
+/// The folder a file is in.
+fn folder(file: &Path) -> &Path { file.parent().filter(|at| !at.as_os_str().is_empty()).unwrap_or(Path::new(".")) }
+
 /// The two inputs as the page takes them, and the options that go with them.
 #[derive(Clone)]
 struct Pair { before: String, after: String, look: cli::Look, theme: Value }
@@ -102,7 +106,11 @@ impl Pair {
             None => Value::Null,
             Some(file) => std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).map_err(|e| wrong(format!("{} is not a theme: {e}. --theme none leaves it out.", file.display())))?,
         };
-        let (before, after) = (read(before)?, read(after)?);
+        let (folders, before, mut after) = ([folder(before), folder(after)], read(before)?, read(after)?);
+        // Only a file beside them was changed. A space that shows nowhere tells the two pages apart.
+        if before == after && folders[0] != folders[1] && let Some(at) = after.to_ascii_lowercase().find("<script ") { after.insert(at + 7, ' '); }
+        beside::note(folders[0], &before);
+        beside::note(folders[1], &after);
         fonts::begin();
         Ok(Pair { before, after, look: look.clone(), theme })
     }
@@ -373,6 +381,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
         cli::Ask::Help(text) => Ok(text.into()),
         cli::Ask::Render { page, png } => {
             let html = std::fs::read_to_string(&page).map_err(|e| wrong(format!("{} could not be read: {e}", page.display())))?;
+            beside::note(folder(&page), &html);
             Ok(with_places(&draw(&html, png.as_deref())?, png.as_deref(), Some(&page)))
         }
         cli::Ask::Compare { before, after, mut look, wide, picture, named, page, notes, json } => {

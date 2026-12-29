@@ -12,8 +12,13 @@ On purpose:
 
 - On a picture that somebody has annotated, a note's line goes on to the thing it is about when there is a clear way. It never crosses the design's content. Where there is no clear way it stops at the edge of the page, as in the Chrome version, or the notes stand beside the page. `REACH` in `src/main.rs` turns this off.
 - Style sheets, fonts, images and script files on the web are loaded, such as Google Fonts, Tailwind's CDN or a module from esm.sh, when their address is written out in the page or in a file that it links to. A script gets nothing else from the web: an address that it puts together, `fetch` and the like are refused. It says what it left out.
-- Scripts in a compared page run, but get no network and no files.
+- Scripts in a compared page run, and so do the script files that its tags name, on the web or beside the page. Chrome only finds those beside the page if the compare page is in the same folder. As in Chrome, no module runs from a file. A script gets no network and no other file, and is stopped after 5 seconds, which a page with some twenty charts can need.
 - CSS transitions are drawn at their end, while Chrome's picture can catch one halfway.
+
+Known, and not worked on while this is an experiment:
+
+- "After · N changes" can be lower than the changes that the notes name, for example where divider lines went.
+- Without `--width` a page that says no width of its own is drawn at 640, as by the skill. A whole page needs `--width 1200` or so.
 
 Not drawn as Chrome draws it:
 

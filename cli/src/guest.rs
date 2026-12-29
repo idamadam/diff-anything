@@ -323,13 +323,13 @@ pub struct Guests(RefCell<Vec<Rc<Guest>>>);
 
 impl Guests {
     /// Runs what is written in the page inside a frame, up to its load event. Says whether there was anything.
-    pub fn begin(&self, pages: &Shared, page: usize, name: &str, now: f64) -> bool {
+    pub fn begin(&self, pages: &Shared, page: usize, name: &str, now: f64, beside: &crate::beside::Of) -> bool {
         let Some((scripts, frames)) = pages.borrow_mut().with(page, |doc| { quiet(doc); (has_scripts(doc), frames(doc)) }) else { return false };
         // The page in it is another one now.
         self.0.borrow_mut().retain(|own| own.page != page);
         let mut any = scripts;
         if scripts {
-            match self.open(pages, page, name, now) {
+            match self.open(pages, page, name, now, beside) {
                 Ok(guest) => { let guest = Rc::new(guest); self.0.borrow_mut().push(guest.clone()); guest.go(pages, "begin", 0.0); }
                 // One that is left out: that was said when it was found out.
                 Err(why) if why.is_empty() => {}
@@ -338,12 +338,12 @@ impl Guests {
         }
         for id in if scripts { pages.borrow_mut().with(page, |doc| self::frames(doc)).unwrap_or_default() } else { frames } {
             let inner = pages.borrow_mut().frame(page, id);
-            any |= self.begin(pages, inner, name, now);
+            any |= self.begin(pages, inner, name, now, beside);
         }
         any
     }
 
-    fn open(&self, pages: &Shared, page: usize, name: &str, now: f64) -> Result<Guest, String> {
+    fn open(&self, pages: &Shared, page: usize, name: &str, now: f64, beside: &crate::beside::Of) -> Result<Guest, String> {
         let held: usize = self.0.borrow().iter().map(|own| own.runtime.memory_usage().malloc_size.max(0) as usize).sum();
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
         runtime.set_max_stack_size(STACK);
@@ -371,7 +371,7 @@ impl Guests {
         let step = own.held(pages, || own.context.with(|c| -> Result<_, String> {
             let failed = |e: rquickjs::CaughtError| e.to_string();
             let offered = script::offer(&c, pages).map_err(|e| e.to_string())?;
-            more(&c, &offered, pages).map_err(|e| e.to_string())?;
+            more(&c, &offered, pages, beside).map_err(|e| e.to_string())?;
             // Neither is a name that script can reach: they are only handed to each other.
             c.globals().set("$", offered.clone()).map_err(|e| e.to_string())?;
             crate::ready::run::<()>(&c, crate::ready::SORT).catch(&c).map_err(failed)?;
@@ -510,7 +510,7 @@ impl rquickjs::loader::Loader for Files {
 }
 
 /// What only a compared page's script is given.
-fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Result<()> {
+fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared, beside: &crate::beside::Of) -> rquickjs::Result<()> {
     for name in ["frame", "dots", "guest"] { out.remove(name)?; }
     // A script is run as a page's own: what it declares is there for the next one.
     out.set("run", Function::new(c.clone(), |c: Ctx<'js>, code: String, name: String| -> rquickjs::Result<()> {
@@ -520,6 +520,8 @@ fn more<'js>(c: &Ctx<'js>, out: &Object<'js>, pages: &Shared) -> rquickjs::Resul
         c.eval_with_options::<Value, _>(code, how).map(|_| ())
     })?)?;
     // A script file that a tag in the page links to: its code, or an `!` and why not.
+    let beside = beside.clone();
+    out.set("ownFile", Function::new(c.clone(), move |link: String| beside.script(&link).map_or_else(String::new, |code| format!("={code}")))?)?;
     out.set("load", Function::new(c.clone(), |url: String| crate::web::script(&url).map_or_else(|why| format!("!{why}"), |code| format!("={code}")))?)?;
     out.set("module", Function::new(c.clone(), |c: Ctx<'js>, code: String, name: String| -> rquickjs::Result<Value<'js>> {
         Ok(Module::evaluate(c, name.replace('\0', ""), code)?.into_value())

@@ -62,7 +62,7 @@ END
 check "a canvas" 5 '"tag": "canvas"' -- 'stopped' <<'END'
 <script>const c = document.createElement("canvas"); c.width = c.height = 50; o.append(c); const x = c.getContext("2d"); x.fillStyle = "red"; x.fillRect(5, 5, 40, 40);</script>
 END
-check "web links are told once each" 5 'Not loaded, it is on the web: https://a.example/x.png' 'Not loaded, it is on the web: https://a.example/x.js' 'Not loaded, it is on the web: https://a.example/data' 'Not run, it is in a file of its own: near.js' <<'END'
+check "web links are told once each" 5 'Not loaded, it is on the web: https://a.example/x.png' 'Not loaded, it is on the web: https://a.example/x.js' 'Not loaded, it is on the web: https://a.example/data' 'Not run, there is no such script beside the page: near.js' <<'END'
 <img src="https://a.example/x.png"><img src="https://a.example/x.png"><script src="https://a.example/x.js"></script><script src="near.js"></script><script>fetch("https://a.example/data").catch(() => {})</script>
 END
 [ "$(grep -c x.png err)" = 1 ] || no "a link told more than once"
