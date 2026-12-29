@@ -368,6 +368,7 @@ impl Guests {
             more(&c, &offered, pages).map_err(|e| e.to_string())?;
             // Neither is a name that script can reach: they are only handed to each other.
             c.globals().set("$", offered.clone()).map_err(|e| e.to_string())?;
+            c.eval::<(), _>(include_str!("sort.js")).catch(&c).map_err(failed)?;
             let inside: Object = c.eval(include_str!("dom.js")).catch(&c).map_err(failed)?;
             c.globals().remove("$").map_err(|e| e.to_string())?;
             let ours: Function = c.eval(include_str!("guest.js")).catch(&c).map_err(failed)?;
