@@ -307,16 +307,17 @@ diff-callout.ask .note-title {{ color: #a34700 !important }}  :root[data-dark] d
     let all: Vec<usize> = (0..files.len()).collect();
     for row in all.chunks(across) {
         out += "<main>\n";
-        for &at in row {
+        // A last row can be short, so each says which column it is in.
+        for (column, &at) in row.iter().enumerate().map(|(n, at)| (n + 1, at)) {
             let idea = said.ideas[at].as_ref();
             let name = idea.map(|i| i.name.as_str()).filter(|n| !n.is_empty());
             let title = if at == 0 { name.unwrap_or("Today").to_string() } else { name.map_or(format!("Idea {at}"), |n| format!("{at}. {n}")) };
             let line = idea.map(|i| i.line.as_str()).unwrap_or_default();
-            out += &format!("<div><h2>{}</h2>{}</div>\n", safe(&title), if line.is_empty() { "<p class=\"sub\"></p>".into() } else { format!("<p class=\"sub\">{}</p>", safe(line)) });
+            out += &format!("<div style=\"grid-area: 1 / {column}\"><h2>{}</h2>{}</div>\n", safe(&title), if line.is_empty() { "<p class=\"sub\"></p>".into() } else { format!("<p class=\"sub\">{}</p>", safe(line)) });
         }
-        for &at in row {
-            if at == 0 { out += &format!("<div><diff-view of=\"v0\" width=\"{view}\"{more}></diff-view></div>\n"); continue; }
-            out += &format!("<div class=\"pair\"><diff-view of=\"v{at}\" id=\"p{at}\" width=\"{view}\"{more}></diff-view>");
+        for (column, &at) in row.iter().enumerate().map(|(n, at)| (n + 1, at)) {
+            if at == 0 { out += &format!("<div style=\"grid-area: 2 / {column}\"><diff-view of=\"v0\" width=\"{view}\"{more}></diff-view></div>\n"); continue; }
+            out += &format!("<div class=\"pair\" style=\"grid-area: 2 / {column}\"><diff-view of=\"v{at}\" id=\"p{at}\" width=\"{view}\"{more}></diff-view>");
             let notes: Vec<String> = said.ideas[at].iter().flat_map(|i| &i.notes).zip(read[at - 1]["places"].as_array().into_iter().flatten()).map(|(note, place)| {
                 format!("<diff-callout about=\"{}\" name=\"{}\"{}>{}</diff-callout>", safe(&text(&place["path"])), safe(&note.title), if note.ask { " class=\"ask\"" } else { "" }, safe(&note.say))
             }).collect();
