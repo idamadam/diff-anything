@@ -61,6 +61,8 @@ pub struct Pages {
     undressed: HashMap<(usize, NodeId), Vec<(&'static str, Option<String>)>>,
     /// What stands in for the parts of CSS that the engine leaves out, for each page.
     fits: HashMap<usize, Fits>,
+    /// What of each page is somewhere else for as long as it is laid out.
+    pub folds: HashMap<usize, crate::shadow::Folds>,
     /// Set while a compared page's own script runs: the one page it may name. And the page it named last.
     pub held: Option<crate::guest::Hold>,
     pub looking: usize,
@@ -97,7 +99,7 @@ impl Pages {
                 ..Default::default()
             },
         );
-        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
+        Self { main, frames: vec![], dirty: true, dressed: false, fits: HashMap::new(), folds: HashMap::new(), undressed: HashMap::new(), held: None, looking: 0, canvases: HashMap::new(), words: HashMap::new(), some: Default::default(), laid: vec![], width, height, moves: html.contains("@keyframes") }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -140,6 +142,7 @@ impl Pages {
     /// Something was changed: the layout is worked out again when next asked for.
     pub fn change<R>(&mut self, page: usize, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
+        self.unfold(page);
         self.dirty = true;
         if let Some(own) = self.fits.get_mut(&page) {
             own.stale = true;
@@ -150,6 +153,7 @@ impl Pages {
     /// The same, where all that changes is one node and what is in it.
     pub fn change_in<R>(&mut self, page: usize, id: NodeId, act: impl FnOnce(&mut BaseDocument) -> R) -> Option<R> {
         self.undress();
+        self.unfold(page);
         self.dirty = true;
         self.fits.entry(page).or_default().touched.push(id);
         self.with(page, act)
@@ -162,6 +166,27 @@ impl Pages {
         self.fits.insert(page, fits);
         if over { self.change_in(page, id, |doc| doc.mutate().remove_node(id)) } else { self.change(page, |doc| doc.mutate().remove_node(id)) };
     }
+
+    /// Takes what was moved for the layout back to where the page has it.
+    pub fn unfold(&mut self, page: usize) {
+        if !self.folds.get(&page).is_some_and(|own| own.any()) { return }
+        let mut own = self.folds.remove(&page).unwrap_or_default();
+        self.with(page, |doc| own.unfold(doc));
+        self.fits.entry(page).or_default().stale = true;
+        self.dirty = true;
+    }
+
+    /// Puts what is in shadow roots on the page.
+    fn fold(&mut self, page: usize) {
+        if self.folds.get(&page).is_some_and(|own| own.any()) { return }
+        let mut own = crate::shadow::Folds::default();
+        let mut first = true;
+        while self.with(page, |doc| own.fold(doc, first)) == Some(true) { self.main.resolve_at_frame_time(); first = false; }
+        if own.any() { self.fits.entry(page).or_default().stale = true; self.folds.insert(page, own); }
+    }
+
+    /// What stands for a node in the layout.
+    fn stand(&self, page: usize, id: NodeId) -> NodeId { self.folds.get(&page).map_or(id, |own| own.stand(id)) }
 
     /// Script made this node.
     pub fn made(&mut self, page: usize, id: NodeId) {
@@ -176,9 +201,11 @@ impl Pages {
 
     pub fn settle(&mut self) {
         if self.dirty {
+            for page in 0..=self.frames.len() { self.with(page, crate::shadow::quiet); }
             self.main.resolve_at_frame_time();
             // A frame takes its size from its element, and what it holds can only be laid out after that.
             for page in 0..=self.frames.len() {
+                self.fold(page);
                 self.fit(page);
             }
             self.dirty = false;
@@ -356,7 +383,7 @@ impl Pages {
         }
         self.with(page, |doc| {
             let found = doc.get_node(id)?.attrs()?.iter().find(|a| qualified(&a.name) == name).map(|a| a.value.to_string())?;
-            ((name != "id" || !found.starts_with(MARK)) && name != FIT).then_some(found)
+            ((name != "id" || !found.starts_with(MARK)) && name != FIT && !crate::shadow::ours(name)).then_some(found)
         })?
     }
 
@@ -364,13 +391,14 @@ impl Pages {
         let ours: Vec<&str> = self.undressed.get(&(page, id)).into_iter().flatten().filter(|(_, own)| own.is_none()).map(|(name, _)| *name).collect();
         self.with(page, |doc| {
             let attrs = doc.get_node(id).and_then(|n| n.attrs()).unwrap_or(&[]);
-            attrs.iter().filter(|a| &*a.name.local != FIT && !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !ours.contains(&&*a.name.local)).map(|a| qualified(&a.name)).collect()
+            attrs.iter().filter(|a| &*a.name.local != FIT && !crate::shadow::ours(&a.name.local) && !(&*a.name.local == "id" && a.value.starts_with(MARK)) && !ours.contains(&&*a.name.local)).map(|a| qualified(&a.name)).collect()
         })
         .unwrap_or_default()
     }
 
     /// An element as a browser writes it, without what was put on it here.
     pub fn markup(&mut self, page: usize, id: NodeId) -> String {
+        self.unfold(page);
         const EMPTY: [&str; 18] = ["area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"];
         const RAW: [&str; 7] = ["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext"];
         fn write(doc: &BaseDocument, node: &Node, raw: bool, own: &dyn Fn(NodeId, &str) -> Option<Option<String>>, out: &mut String) {
@@ -404,6 +432,7 @@ impl Pages {
 
     pub fn style(&mut self, page: usize, id: NodeId, name: &str, pseudo: &str) -> String {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return String::new(); }
         if let Some(fix) = self.fix(page, id) {
             // What a counter came to is not what the page says.
@@ -458,6 +487,7 @@ impl Pages {
     /// x, y, width, height for each box of an element, in its own window's pixels.
     pub fn boxes(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let drawn = self.with(page, |doc| doc.get_node(id).is_some_and(|n| is_svg(n) && drawing_of(doc, id) != Some(id))).unwrap_or(false);
         if drawn {
@@ -506,6 +536,7 @@ impl Pages {
     /// The boxes of part of a text node: one a line.
     pub fn text_boxes(&mut self, page: usize, id: NodeId, from: usize, to: usize) -> Vec<f64> {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let inside = self.with(page, |doc| doc.get_node(id).and_then(|n| n.parent).and_then(|p| doc.get_node(p)).is_some_and(is_svg)).unwrap_or(false);
         if inside {
@@ -518,6 +549,7 @@ impl Pages {
     /// offset left, top, width, height; client left, top, width, height; scroll width, height.
     pub fn metrics(&mut self, page: usize, id: NodeId) -> Vec<f64> {
         self.settle();
+        let id = self.stand(page, id);
         if !self.placed(page, id) { return vec![]; }
         let part = self.part(page, id);
         let (nudge, spaced) = (self.nudge(page, id), self.fix(page, id).is_some_and(|f| f.spaced()));
@@ -1162,7 +1194,7 @@ pub fn set_attribute(doc: &mut BaseDocument, id: NodeId, name: &str, value: Opti
 }
 
 /// Words as a browser writes them in markup.
-fn escaped(words: &str, quoted: bool) -> String {
+pub fn escaped(words: &str, quoted: bool) -> String {
     let out = words.replace('&', "&amp;").replace('\u{a0}', "&nbsp;").replace('<', "&lt;").replace('>', "&gt;");
     if quoted { out.replace('"', "&quot;") } else { out }
 }
@@ -1182,7 +1214,8 @@ fn way_to(doc: &BaseDocument, id: NodeId) -> String {
 
 /// What a selector is about inside a node, or on the page, in order: the first so many. The engine's own way there counts through
 /// a node's neighbours at every step.
-pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> {
+pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> { find_in(doc, None, inside, selector, most) }
+pub fn find_in(doc: &BaseDocument, folds: Option<&crate::shadow::Folds>, inside: Option<NodeId>, selector: &str, most: usize) -> Vec<NodeId> {
     let root = inside.unwrap_or(doc.root_node().id);
     // The engine takes `:scope` for the top of the page, so where the node is gets written out.
     let own = selector.contains(":scope").then(|| selector.replace(":scope", &way_to(doc, root)));
@@ -1192,7 +1225,7 @@ pub fn find(doc: &BaseDocument, inside: Option<NodeId>, selector: &str, most: us
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else { continue };
         if id != root && node.matches_selector_raw(&list) { out.push(id); if out.len() == most { break } }
-        stack.extend(node.children.iter().rev().copied());
+        match folds { Some(own) => stack.extend(own.children(doc, id).into_iter().rev()), None => stack.extend(node.children.iter().rev().copied()) }
     }
     out
 }

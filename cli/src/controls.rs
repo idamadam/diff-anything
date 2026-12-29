@@ -90,7 +90,7 @@ fn echo(css: &str, names: &mut Vec<String>) -> String {
 }
 
 /// Where the first of some characters is that is not in a string, a comment or brackets.
-fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
+pub fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
     let (mut deep, mut quote, mut skip) = (0i32, None, 0);
     for (at, c) in css.get(from..)?.char_indices() {
         if at < skip { continue; }
@@ -107,14 +107,14 @@ fn until(css: &str, from: usize, wanted: &[char]) -> Option<usize> {
     None
 }
 
-fn split(css: &str, by: char) -> Vec<&str> {
+pub fn split(css: &str, by: char) -> Vec<&str> {
     let (mut out, mut at) = (vec![], 0);
     while let Some(end) = until(css, at, &[by]) { out.push(&css[at..end]); at = end + by.len_utf8(); }
     out.push(&css[at..]);
     out
 }
 
-fn without_comments(css: &str) -> String {
+pub fn without_comments(css: &str) -> String {
     let (mut out, mut rest) = (String::new(), css);
     while let Some((before, after)) = rest.split_once("/*") { out.push_str(before); rest = after.split_once("*/").map_or("", |(_, r)| r); }
     out + rest

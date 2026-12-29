@@ -242,8 +242,8 @@
   };
   const shades = new WeakMap();
   const shade = (host, init) => {
-    if (shades.has(host)) throw wrong("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError"); gap("drawing what is in a shadow root");
-    const root = document.createDocumentFragment(); root.$host = host; Object.assign(root, { host, mode: (init && init.mode) || "closed", adoptedStyleSheets: [], activeElement: null }); shades.set(host, { root, mode: root.mode }); return root;
+    if (shades.has(host)) throw wrong("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
+    const root = document.createDocumentFragment(); root.$host = host; Object.assign(root, { host, mode: (init && init.mode) || "closed", adoptedStyleSheets: [], activeElement: null }); shades.set(host, { root, mode: root.mode }); $.shade(at, host.$id, root.$id); return root;
   };
 
   // ---- elements of the web ----

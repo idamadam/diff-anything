@@ -15,6 +15,7 @@ mod rank;
 mod reader;
 mod ruby;
 mod script;
+mod shadow;
 mod shot;
 mod tiles;
 mod words;
