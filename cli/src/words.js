@@ -124,7 +124,7 @@ globalThis.Words = (() => {
     const owner = (n, properties) => groups.find((one) => (one.pairs[n] || []).some((property) => properties.includes(property))) || groups.find((one) => one.n.includes(n));
 
     // Warnings, each on the line it concerns.
-    const faint = new Map(), loose = [];
+    const faint = new Map(), loose = [], apart = [];
     for (const item of data.check || []) if (item.why.startsWith("Harder to read")) { const one = owner(item.n, ["Text color", "Background"]); if (one) faint.set(one, [...(faint.get(one) || []), item]); }
     for (const [one, items] of faint) {
       const span = (side) => { const sorted = items.map((item) => Number(item[side])).sort((a, b) => a - b); return sorted[0] === sorted.at(-1) ? String(sorted[0]) : sorted[0] + "-" + sorted.at(-1); };
@@ -134,6 +134,8 @@ globalThis.Words = (() => {
       if (!clean(item.what).replace(/^[“”" ]+|[“”" ]+$/g, "")) continue;
       if (item.kind === "faint" && [...faint.values()].flat().some((other) => other.n === item.change)) continue;
       const line = quoted(item.what, 40) + ": " + item.says.replace(/→/g, "->"), one = item.change && owner(item.change, ["Text", "Font size", "Width", "Padding", "Font weight"]);
+      // A change like the others, told as one: nothing here says whether it was meant.
+      if (item.kind === "unseen") { const fact = clean(item.what) + ": " + lower(item.says); if (one) one.hint.push(fact); else apart.push(fact); continue; }
       if (one) one.warn.push("it also broke something: " + line); else loose.push(line);
     }
 
@@ -242,7 +244,7 @@ globalThis.Words = (() => {
     if (groups.length > MOST) lines.push("... and " + (groups.length - MOST) + " more, " + groups[MOST].id + " to " + groups.at(-1).id + ". --json lists them all, in this order, under notes");
     if (loose.length > MEMBERS) loose.push("and " + loose.splice(MEMBERS).length + " more like these. --json lists them all, under check and broke");
     const heads = all.filter((node) => /^h[1-3]$/.test(node.localName) && shown(node)), top = heads.find((node) => node.localName === "h1"), title = page.querySelector("head > title");
-    return { lines, loose, page: text, was: clean(textOf(old)), top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
+    return { lines: [...lines, ...apart.map((words) => "= " + words)], loose, page: text, was: clean(textOf(old)), top: clean((top && textOf(top)) || (title && title.textContent)), parts: heads.filter((node) => node.localName !== "h1").map((node) => cut(ownText(node), 28)),
       groups: groups.map(({ id, title, quote, rows, n, pairs, warn, hint }) => ({ id, title, quote, rows, n, pairs, warn, hint })) };
   }
 

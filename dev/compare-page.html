@@ -238,7 +238,7 @@ PASTE THE AFTER HTML HERE
     // Rects are for drawing; the data an agent reads does without them.
     const boards = [...document.querySelectorAll(".board")];
     const { also, small, count, closeUps, closeUpsLost, ...measured } = result;
-    const data = { ...measured, notes: grouped, check: secondLook({ changes: result.changes, recorded }), changes: result.changes.map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest), layout: stack ? "stack" : "side", ...(scale < 1 ? { scale: Number(scale.toFixed(2)) } : {}),
+    const data = { ...measured, notes: grouped, check: secondLook({ changes: result.changes, recorded }), changes: result.changes.filter((change) => !change.place).map(({ beforeId, afterId, beforeRect, afterRect, unmarked, ...rest }) => rest), layout: stack ? "stack" : "side", ...(scale < 1 ? { scale: Number(scale.toFixed(2)) } : {}),
       // How many of the notes are on the picture. Fewer than notes.length when a
       // removal is labelled on the element itself and needs no note.
       drawn: document.querySelectorAll(".note-box").length,
@@ -266,10 +266,11 @@ PASTE THE AFTER HTML HERE
   function sayBroke(result, facts, recorded, written) {
     // What only moved to make room has no callout, so nothing can be said there.
     const shown = new Set(result.notes.flatMap((note) => note.changes)), changes = result.changes.filter((change) => shown.has(change.n) && change.afterRect);
-    const out = [], elements = recorded.after.elements, value = (row, which) => String(row[which]);
+    const out = [], places = [], elements = recorded.after.elements, value = (row, which) => String(row[which]);
     const says = { wraps: (rows) => "Now wraps to " + value(rows[0], "after") + " lines", drops: () => "Dropped to a line of its own", cut: () => "Its words are cut short now",
       sideways: (rows) => "Wider than its window: " + value(rows[0], "after") + " in " + value(rows[0], "before"), covers: (rows) => "Now covers " + value(rows[0], "after"),
-      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), uneven: (rows) => "Now " + value(rows[0], "after") + " than the one beside it", fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before") };
+      faint: (rows) => "Hard to read: contrast " + value(rows[0], "before") + " → " + value(rows[0], "after"), uneven: (rows) => "Now " + value(rows[0], "after") + " than the one beside it", fewer: (rows) => "Only " + value(rows[1], "after") + " in view, was " + value(rows[1], "before"),
+      unseen: (rows) => (rows[0].property === "Visible" ? "No longer visible" : "Background no longer visible") + ": same colour as what is behind" + (rows[1] ? ". " + value(rows[1], "before") + (/^1 /.test(value(rows[1], "before")) ? " lost its" : " lost their") + " background the same way" : "") };
     for (const fact of facts) {
       const about = fact.about.filter(({ was, now }) => !(fact.kind === "wraps" && was && was.textContent !== now.textContent)); if (!about.length || !says[fact.kind]) continue;
       let say = says[fact.kind](fact.rows); const at = (node) => changes.find((change) => elements.get(change.afterId) === node);
@@ -277,7 +278,14 @@ PASTE THE AFTER HTML HERE
       const beside = fact.kind === "uneven" && !at(about[0].now) && [...about[0].now.parentElement.children].map(at).find(Boolean);
       if (beside) say = "Now " + (/shorter/.test(say) ? say.match(/[0-9]+/)[0] + " taller" : say.match(/[0-9]+/)[0] + " shorter") + " than the box beside it";
       const change = beside || about.map(({ now }) => at(now)).find(Boolean) || about.map(({ now }) => changes.find((one) => elements.get(one.afterId) && (now.contains(elements.get(one.afterId)) || elements.get(one.afterId).contains(now)))).find(Boolean);
+      // It is pointed at itself, even where nothing about it changed: only what is behind it did.
+      if (fact.kind === "unseen") for (const { was, now } of about) if (!at(now)) {
+        const idOf = (side, node) => ([...recorded[side].elements].find(([, one]) => one === node) || [])[0], [beforeId, afterId] = [idOf("before", was), idOf("after", now)], side = (name, id) => recorded[name].records.find((one) => one.id === id); if (!beforeId || !afterId) continue;
+        const [old, own] = [side("before", beforeId), side("after", afterId)]; places.push({ n: 1 + Math.max(...result.changes.map((one) => one.n), ...places.map((one) => one.n)), kind: "appearance", label: "No longer visible", details: [], place: true, beforeId, afterId, beforeRect: old.rect, afterRect: own.rect });
+      }
+      const itself = places.filter((one) => about.some(({ now }) => elements.get(one.afterId) === now));
       out.push({ kind: fact.kind, what: fact.name.replace(/[“”]/g, ""), says: say, ...(change ? { change: change.n } : {}) });
+      if (itself.length) { result.notes.unshift({ kind: "changed", changes: itself.map((one) => one.n), tier: 1, broke: fact.kind, rows: [{ property: say }], calm: { lead: "Changed", where: fact.name, phrases: [say] } }); continue; }
       // Somebody's own words about that place already say it, and a callout about that one thing can say this too.
       if (!change || (written && result.notes.some((note) => note.written && note.changes.includes(change.n)))) continue;
       const all = [...new Set(about.map(({ now }) => at(now)).filter(Boolean).map((one) => one.n))], many = all.length > 1 ? all : [change.n];
@@ -286,6 +294,7 @@ PASTE THE AFTER HTML HERE
       const node = elements.get(change.afterId), noun = node && (node.tagName === "BUTTON" || /(^|[ -])(btn|button)/i.test(String(node.className))) ? " button" : "";
       result.notes.unshift({ kind: "changed", changes: many, tier: 1, broke: fact.kind, rows: [{ property: say }], calm: { lead: "Changed", where: about.length > 1 ? about.length + (noun ? " buttons" : " places") : noun ? fact.name + noun : /^“/.test(fact.name) ? fact.name : "“" + fact.name + "”", phrases: [say] } });
     }
+    result.changes.push(...places);
     return out;
   }
   // A fill and an edge that went from the same colour to the same colour are one change of colour.
