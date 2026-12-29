@@ -197,9 +197,11 @@ impl Page {
             let (pages, guests) = (own.pages.clone(), own.guests.clone());
             let guest = Function::new(c.clone(), move |page: usize, name: String, now: f64| guests.begin(&pages, page, &name, now)).map_err(|e| e.to_string())?;
             offered.set("guest", guest).map_err(|e| e.to_string())?;
+            offered.set("rank", Function::new(c.clone(), crate::rank::rank)).map_err(|e| e.to_string())?;
             c.globals().set("$", offered).map_err(|e| e.to_string())?;
             crate::reader::offer(&c).map_err(|e| e.to_string())?;
             c.eval::<(), _>(include_str!("sort.js")).catch(&c).map_err(|e| failed(&c, "sort", e))?;
+            c.eval::<(), _>(include_str!("rank.js")).catch(&c).map_err(|e| failed(&c, "rank", e))?;
             c.eval::<(), _>(include_str!("dom.js")).catch(&c).map_err(|e| failed(&c, "dom", e))?;
             let scripts: Vec<String> = c.eval("$scripts()").catch(&c).map_err(|e| failed(&c, "scripts", e))?;
             for script in scripts {

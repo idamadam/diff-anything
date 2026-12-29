@@ -9,6 +9,7 @@ mod inline;
 mod pages;
 mod picture;
 mod pictures;
+mod rank;
 mod reader;
 mod script;
 mod shot;

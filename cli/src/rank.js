@@ -1,0 +1,38 @@
+// The page scores everything on one side of a pair against everything on the other, and keeps the best two for each. In
+// this engine that is most of the time a long page takes, so rank.rs does the same sums. Only these very lines are
+// replaced: in a page where they read otherwise, the page's own run.
+globalThis.$quick = (() => {
+  const best = $.rank, FEW = 12;
+  const rank = (left, right, how, siblings) => {
+    if (left.length < 2 || left.length * right.length < FEW * FEW) return null;
+    const ids = new Map(), words = new Map(), id = (value) => { let at = ids.get(value); if (!at) ids.set(value, at = value ? ids.size + 1 : -ids.size - 1); return at; };
+    const list = (text, out) => {
+      if (typeof text !== "string" || !text) return out.push(0);
+      let all = words.get(text); if (!all) words.set(text, all = [...new Set(text.toLowerCase().split(/\s+/))].map(id).sort((a, b) => a - b));
+      out.push(all.length); for (const one of all) out.push(one);
+    };
+    const flat = (records) => {
+      const out = [];
+      for (const { identity: own, content, relativeRect: near, rect, siblingIndex } of records) {
+        const text = typeof content === "string" ? content : content.text, at = [siblingIndex, near.x, near.y, near.width, near.height, rect.width, rect.height];
+        if (!at.every(Number.isFinite)) return null;
+        out.push(id(own.tag), ["div", "span", "section", "article", "main", "aside"].includes(own.tag) ? 1 : 0, id(own.testId), id(own.name), id(own.elementId), id(own.role), id(own.type),
+          id(own.subtreeText), id(text), how ? id(typeof content === "string" ? content : JSON.stringify(content)) : 0, ...at);
+        const classes = [...new Set(own.classes)].map(id).sort((a, b) => a - b); out.push(classes.length, ...classes); list(own.subtreeText, out); list(text, out);
+      }
+      return out;
+    };
+    const a = flat(left), b = a && flat(right); return b && best(how, siblings, a, b);
+  };
+  globalThis.G$rank = rank;
+  globalThis.G$two = (all, at, from, name) => { const out = []; for (let i = at * 4; i < at * 4 + 4; i += 2) if (all[i] >= 0) out.push({ [name]: from[all[i]], score: all[i + 1] }); return out; };
+  const swaps = [
+    ["const proposals = [];\n            for (const a of left) {\n                const scores = right.map((b) => ({ b, score: scorePair(a, b, siblingCount) })).sort(",
+      "const proposals = [], $all = G$rank(left, right, 0, siblingCount);\n            for (const [$at, a] of left.entries()) {\n                const scores = $all ? G$two($all, $at, right, 'b') : right.map((b) => ({ b, score: scorePair(a, b, siblingCount) })).sort("],
+    ["for (const a of unmatchedReference) {\n            const ranked = unmatchedCandidate.map((b) =>",
+      "const $all = G$rank(unmatchedReference, unmatchedCandidate, 1, 0), $back = G$rank(unmatchedCandidate, unmatchedReference, 1, 0);\n        for (const [$at, a] of unmatchedReference.entries()) {\n            const ranked = $all ? G$two($all, $at, unmatchedCandidate, 'record') : unmatchedCandidate.map((b) =>"],
+    ["for (const b of unmatchedCandidate) {\n            const ranked = unmatchedReference.map((a) =>",
+      "for (const [$at, b] of unmatchedCandidate.entries()) {\n            const ranked = $back ? G$two($back, $at, unmatchedReference, 'record') : unmatchedReference.map((a) =>"],
+  ];
+  return (script) => swaps.every(([from]) => script.includes(from)) ? swaps.reduce((text, [from, to]) => text.replace(from, () => to), script) : script;
+})();
