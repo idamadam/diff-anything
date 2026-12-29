@@ -347,13 +347,20 @@ fn lift(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<No
             Some((_, tall)) => size * tall / 2.0 - (node.unrounded_layout().size.height as f64 + px(doc, id, "margin-top") + px(doc, id, "margin-bottom")) * SCALE / 2.0,
             None => return,
         },
+        part if part.ends_with('%') => match (part.trim_end_matches('%').parse::<f64>(), look(doc, id, "line-height").trim_end_matches("px").parse::<f64>()) { (Ok(part), Ok(line)) => part / 100.0 * line * SCALE, _ => return },
         length => match length.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) { Some(v) => v * SCALE, None => return },
     };
     // One that stands by its own words has them moved too, and `sit` sees to it.
+    // The engine takes a length in the screen's dots for a box, and in CSS pixels for words.
     let own = own + moved(doc, up, metrics) - if whole { 0.0 } else { moved(doc, id, metrics) };
     if own == 0.0 && said == "baseline" { return }
-    let mut fix = Fix { own: format!("vertical-align:{}px;", plain(own)), ..Default::default() };
+    let mut fix = Fix { own: format!("vertical-align:{}px;", plain(if whole { own } else { own / SCALE })), ..Default::default() };
     keep(doc, id, &mut fix, &["vertical-align"]);
+    // Words are only put on their line again when something about their font is new. This is how they are set anyway.
+    if !whole && look(doc, id, "font-feature-settings") == "normal" {
+        fix.own.push_str("font-feature-settings:\"kern\" 1;");
+        keep(doc, id, &mut fix, &["font-feature-settings"]);
+    }
     add(out, id, fix);
 }
 
@@ -422,9 +429,13 @@ fn hug(doc: &BaseDocument, node: &Node, out: &mut HashMap<NodeId, Fix>) {
 fn sit(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<NodeId, Fix>) {
     let id = node.id;
     let display = look(doc, id, "display");
-    if !matches!(display.as_str(), "inline-block" | "inline-flex" | "inline-grid") || look(doc, id, "vertical-align") != "baseline" {
+    if !matches!(display.as_str(), "inline-block" | "inline-flex" | "inline-grid") {
         return;
     }
+    let said = look(doc, id, "vertical-align");
+    let Some(raised) = (if said == "baseline" { Some(0.0) } else { said.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) }) else { return };
+    // Without words, or cut off at its edge, it stands on its foot.
+    let mut foot = false;
     let button = tag(node) == "button" || matches!(kind(node).as_str(), "button" | "submit" | "reset");
     let own = node.unrounded_layout();
     let below = if matches!(kind(node).as_str(), "checkbox" | "radio") {
@@ -439,24 +450,22 @@ fn sit(doc: &BaseDocument, node: &Node, metrics: &Metrics, out: &mut HashMap<Nod
         let inside = own.size.height as f64 - edge("top") - edge("bottom");
         edge("bottom") + (((inside * SCALE - over - under) / 2.0).ceil() + under) / SCALE
     } else {
-        if !button && look(doc, id, "overflow-y") != "visible" {
-            return;
-        }
         let Some(at) = crate::dom::rect_of(doc, id) else { return };
         // One that lays out its parts in a row stands by the first of them, by its foot if it has no words.
         let first = node.layout_children.borrow().as_ref().filter(|_| display == "inline-flex").and_then(|all| all.iter().copied().find(|c| !matches!(look(doc, *c, "position").as_str(), "absolute" | "fixed")));
         let line = match first.filter(|_| node.element_data().is_none_or(|e| e.inline_layout_data.is_none())) {
             Some(first) => crate::dom::stands_on(doc, first, false).or_else(|| crate::dom::rect_of(doc, first).map(|r| r.y + r.height + moved(doc, id, metrics) / SCALE)),
+            None if !button && look(doc, id, "overflow-y") != "visible" => None,
             None => crate::dom::stands_on(doc, id, display == "inline-block" && !button),
         };
-        let Some(line) = line else { return };
-        at.y + own.size.height as f64 - line
+        foot = line.is_none();
+        line.map_or(0.0, |line| at.y + own.size.height as f64 - line)
     };
-    let shift = node.parent.map_or(0.0, |up| moved(doc, up, metrics)) - moved(doc, id, metrics);
+    let shift = node.parent.map_or(0.0, |up| moved(doc, up, metrics)) - if foot { 0.0 } else { moved(doc, id, metrics) };
     let below = below + px(doc, id, "margin-bottom") - shift / SCALE;
     let fix = out.entry(id).or_default();
     keep(doc, id, fix, &["vertical-align", "contain"]);
-    fix.own.push_str(&format!("contain:layout;vertical-align:-{}px;", plain(below * SCALE)));
+    fix.own.push_str(&format!("contain:layout;vertical-align:{}px;", plain((raised - below) * SCALE)));
 }
 
 #[derive(Clone, Default)]
