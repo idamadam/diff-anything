@@ -2077,7 +2077,7 @@ function describeElement(recorded, id) {
     ...(text ? {} : (() => {
       const parent = recorded.records.find((item) => item.id === entry.parentId);
       const around = parent ? parent.identity.subtreeText : "";
-      return around ? { within: around.length > 60 ? around.slice(0, 59) + "…" : around } : {};
+      return around ? { within: around.length > 60 ? around.slice(0, 59).replace(/[\ud800-\udbff]$/, "") + "…" : around } : {};
     })()),
   };
 }
@@ -2835,7 +2835,7 @@ function notes(result, written, options = {}) {
       if (note.quote || note.count || !note.title || !(moved || mechanical.some((other) => other !== note && other.title === note.title && other.kind === note.kind))) continue;
       const described = byNumber.get(note.changes[0]).after || byNumber.get(note.changes[0]).before;
       const words = (described.text || described.within || "").split(" ").slice(0, 3).join(" ");
-      if (words) note.quote = words.length > 24 ? words.slice(0, 23) + "…" : words + (words.length < (described.text || "").length ? "…" : "");
+      if (words) note.quote = words.length > 24 ? words.slice(0, 23).replace(/[\ud800-\udbff]$/, "") + "…" : words + (words.length < (described.text || "").length ? "…" : "");
     }
     out.push(...mechanical);
   }
@@ -2848,7 +2848,7 @@ function notes(result, written, options = {}) {
 function copyRow(change) {
   const detail = (change.details || []).find((item) => item.property === "Text");
   if (!detail) return null;
-  const short = (value, limit) => value.length > limit ? value.slice(0, limit - 1).trimEnd() + "…" : value;
+  const short = (value, limit) => value.length > limit ? value.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, "").trimEnd() + "…" : value;
   const whole = [change.before && change.before.ownText ? change.before.text : "", change.after && change.after.ownText ? change.after.text : ""];
   if (whole[0] && whole[1] && whole[0].length <= 44 && whole[1].length <= 44) return { property: "Copy", before: whole[0], after: whole[1], text: true };
   if (change.words && change.words.rewritten) return { property: "Copy rewritten" };
@@ -2965,7 +2965,7 @@ globalThis.DiffAnything = { version: KIT_VERSION, record, diff, draw, compare, n
     readDrawings(result, recorded);
     // What a change is about, in the reader's words: the text they can see on it and a plain noun,
     // never the name the code gives it.
-    const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).trim() + "…" : flat; };
+    const tidy = (text) => { const flat = String(text || "").replace(/\s+/g, " ").trim(); return flat.length > 30 ? flat.slice(0, 26).replace(/[\ud800-\udbff]$/, "").trim() + "…" : flat; };
     const NOUNS = { td: "cell", th: "cell", textarea: "field", select: "menu", label: "label", button: "button", a: "link", h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", img: "image", svg: "icon", li: "item", p: "text", table: "table", form: "form", nav: "navigation", aside: "sidebar", header: "header", footer: "footer", line: "line", polyline: "line" };
     const SOFT = { help: "hint", hint: "hint", desc: "hint", caption: "caption", pill: "badge", tag: "tag", chip: "chip", cta: "button", btn: "button", box: "bar", row: "row", tile: "tile", card: "card", badge: "badge", link: "link", line: "line", notice: "notice", section: "section", paragraph: "text", heading: "heading", button: "button", input: "field", label: "label", panel: "panel", message: "message", chart: "chart", sidebar: "sidebar", form: "form", table: "table", list: "list", column: "column", total: "total", price: "price", status: "status", owner: "owner", date: "date", time: "time", bar: "bar", dot: "dot", seat: "seat", desk: "desk", room: "room" };
     const classOf = (own) => String((own.getAttribute && own.getAttribute("class")) || "");
